@@ -78,6 +78,10 @@ All notable changes to this project are documented here. The format follows
 - Wave window: **dividers stand out**: a band across the name, value and wave columns with a line on top and bold text (was a thin
   line through the wave area), with both renderers.
 - docs/building-linux.md: the kernel clone works without `kernel/nvc` (URL of the fork), and the native Debian 13 run is recorded.
+- Kernel (change set 47, upstream bug, new pull request 11): Verilog `a || b` / `a && b` of two real comparisons stored a plain bool into
+  a 4-state temporary. Since the upstream optimiser change merged for this release this crashed the compiler on the Xilinx `MMCME2/3/4`
+  and `PLLE3/4` models; before, it gave random values (false duty-cycle warnings on `PLLE2`, false `SIM_CCLK_FREQ` error on `STARTUPE2/3`).
+  New regress test `shortcircuit1`.
 - GUI: **Stop during a run** ended the simulator only by killing it after 3 s (the shell read `exit` only when the run ended, which on a
   free-running clock is never; coverage counts and the end of the waveform were lost). Stop now breaks the run first, so the simulator exits
   normally.

@@ -37,6 +37,10 @@ Mapping old to new: 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 30, 35, 36 (and the later 
 32, 33, 34 -> 06; 18, 19, 23, 27 -> 05; 38 -> 09. Each group patch is the diff from `0b2837794` + its prerequisites to that tree plus the
 group's change sets applied in their original order. All 18144 dependency-respecting orders of 01 to 09 give one tree, identical to the fork
 working tree in all 163 changed files (`kernel/upstream/VERIFY.md`, "2026-11-14, regrouped patches 04 to 09").
+On 2026-12-04 the folders 04 to 10 were rebased onto `d12ca57dd`, so the whole series 01 to 11 has that base (same code; 06 and 07
+needed new context; the new test files of 07 and 10 are mode `100644`). All 665280 dependency-respecting orders give one tree, identical to
+`9e4e99cc5` in the 180 files the patches touch except the lines of the fork-only change sets 44 to 46 (`kernel/upstream/VERIFY.md`, "2026-12-04,
+rebase of 04 to 10 onto d12ca57dd").
 
 ## Change sets (history; 4 to 39 are now part of pull requests 04 to 09)
 
