@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 - Wave window: **cursor magnet**. A cursor placed or dragged with the mouse snaps to the nearest transition of the selected row(s) within
   8 pixels (a click selects its row first, so clicking next to an edge lands on it), as in the Vivado simulator. Cursors moved by commands,

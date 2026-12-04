@@ -250,6 +250,7 @@ end;
                             "if {1} { return }\n"
                             "puts not_reached\n");
         auto r = sb.run("vsim", {"-c", "-do", "do show.do; quit -f", "v"});
+        std::erase(r.output, '\r'); // Tcl writes CRLF on Windows; the checks below span lines
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         // one result per command, also after ;

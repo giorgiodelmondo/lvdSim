@@ -1,0 +1,6 @@
+# lvdsim project (format: docs/projects.md)
+[project]
+name = project
+vhdl = 08
+
+[library work]

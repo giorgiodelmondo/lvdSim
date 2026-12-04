@@ -121,7 +121,7 @@ NVC_BUILD=$HOME/build/nvc-linux OUT_DIR=$HOME/build/lvdsim/appdir scripts/packag
 
 `--skip-build` reuses the build of section 3 in `~/build/lvdsim/linux-release` (the script's fixed build directory; without it the script
 configures and builds that preset itself). `NVC_BUILD` must be a build of the branch `lvdsim` of the kernel (section 2). The output is
-`$OUT_DIR/lvdsim-0.1.5-linux-x86_64/` (the bundle, run it with `AppRun`) and `lvdsim-0.1.5-linux-x86_64.run` (the installer). The script
+`$OUT_DIR/lvdsim-0.2.0-linux-x86_64/` (the bundle, run it with `AppRun`) and `lvdsim-0.2.0-linux-x86_64.run` (the installer). The script
 never overwrites: pick a new `OUT_DIR` or move the old outputs away first. `COMPRESS=gz` avoids xz.
 
 What is inside and what comes from the host:

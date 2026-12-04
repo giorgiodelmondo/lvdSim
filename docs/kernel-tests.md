@@ -69,6 +69,23 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `3aa848bbf` (2026-12-04, merge of upstream `d12ca57dd`)
+
+The branch after merging 25 upstream commits into `ebceaba13` (change sets 43 to 46); 1591 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13, 48 cores) |
+|---|---|---|
+| build | `kernel/build/build-nvc-msys2.sh` (rebuilt in place); the MinGW `%z` warnings plus the two new upstream warnings of the Linux column and a few other format warnings in `jit-exits.c`, `model.c`, `mspace.c` | fresh clone `~/build/nvc-fork-src-m4`, `~/build/nvc-fork-linux-m4`; 2 warnings, both upstream: `vhdl-lower.c:409` control reaches end of non-void function, `vhdl-lower.c:895` unused `has_value` |
+| `nvc --version` | `nvc 1.24-devel (1.23.0.r99.g3aa848bbf) (Using LLVM 23.1.5)` | `nvc 1.24-devel (1.23.0.r99.g3aa848bbf) (Using LLVM 19.1.7)` |
+| regress | not run: `test/run_regr.c` does not compile against the current MSYS2 headers (they now declare `strndup`) | 1590 ok, 1 failed: `cover17` (XML mismatch), only because its gold file was committed with CRLF in `cba6b4e3c`; with an LF copy of the gold file it passes |
+| unit tests | not run | 24 suites, 0 failures, 0 errors |
+
+After `64bd9ebe0` (the ten files `cba6b4e3c` had committed with CRLF stored as LF again, identical to upstream): Linux `make check`
+1591 of 1591 regress tests, unit tests 24 suites, 1184 checks, 0 failures. Logs: WSL `~/build/nvc-fork-m4-check.log`, `~/build/nvc-fork-m4-check2.log`.
+Since 2026-12-04 the Git for Windows system configuration has `core.autocrlf=false`. lvdsim against the Windows build: `ctest --preset mingw-debug` 336 of 336 (the
+`examine ... do scripts` integration test needed a CRLF fix in the test; `test_break_run` failed once in one of three `-j8` runs, it passed
+alone three times and in the other two full runs).
+
 ### Change set 42 (2026-11-14, PR 10: `describe -location`)
 
 New tests `descloc1` (tcl, VHDL), `descloc2` (shell, Verilog) and `descloc3` (shell, mixed); 1578 entries. Windows (`kernel/nvc/build`,

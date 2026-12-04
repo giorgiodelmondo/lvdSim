@@ -79,7 +79,7 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
 
 Download `lvdsim-<version>-linux-x86_64.run` and run it with sh (no root needed, nothing is downloaded):
 
-    sh lvdsim-0.1.5-linux-x86_64.run
+    sh lvdsim-0.2.0-linux-x86_64.run
 
 It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vcom vlog vsim` to
 `~/.local/bin`, and a menu entry with an icon. It does **not** edit your `PATH` or shell startup files unless asked: if `~/.local/bin`
@@ -92,11 +92,11 @@ notices: [docs/packaging.md](docs/packaging.md#linux).
 
 ### From the package
 
-Unzip `lvdsim-0.1.5-win64-portable.zip` (a portable copy: settings and compiled libraries stay in its `data` folder), or run the installer (its "Add lvdsim to the PATH" box is ticked by default). Nothing else is needed:
+Unzip `lvdsim-0.2.0-win64-portable.zip` (a portable copy: settings and compiled libraries stay in its `data` folder), or run the installer (its "Add lvdsim to the PATH" box is ticked by default). Nothing else is needed:
 nvc, its libraries and the Tcl package are inside. In a terminal, for this session:
 
 ```bat
-set PATH=C:\tools\lvdsim-0.1.5-win64-portable;%PATH%
+set PATH=C:\tools\lvdsim-0.2.0-win64-portable;%PATH%
 cd examples\mixed_language
 vlib work
 vlog -work work src\avg_filter.v
@@ -195,7 +195,7 @@ Thanks also to the authors of Qt, fstapi (libfst) and Catch2.
 
 ## Status and limitations
 
-lvdsim is at version 0.1.5. What does not work yet:
+lvdsim is at version 0.2.0. What does not work yet:
 
 - **Platforms**: Windows and Linux
 - **SystemVerilog** is supported for vendor models only: modules, `logic`, `always_ff` and `always_comb`, enums, packed structs, generate,

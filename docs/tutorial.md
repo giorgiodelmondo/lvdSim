@@ -27,10 +27,10 @@ use the packaged programs.
 
 ### From the zip
 
-`lvdsim-0.1.5-win64-portable.zip` is a self-contained folder (about 215 MB unpacked, most of it LLVM for the NVC JIT). Unpack it anywhere:
+`lvdsim-0.2.0-win64-portable.zip` is a self-contained folder (about 215 MB unpacked, most of it LLVM for the NVC JIT). Unpack it anywhere:
 
 ```powershell
-Expand-Archive lvdsim-0.1.5-win64-portable.zip -DestinationPath C:\tools
+Expand-Archive lvdsim-0.2.0-win64-portable.zip -DestinationPath C:\tools
 ```
 
 Nothing is installed and nothing is written to the registry (see [Portable use](#portable-use)). The programs find `nvc`, its libraries
@@ -38,7 +38,7 @@ and the Tcl command package relative to their own location, so no environment va
 terminal, put the folder on `PATH` for that terminal only:
 
 ```bat
-set PATH=C:\tools\lvdsim-0.1.5-win64-portable;%PATH%
+set PATH=C:\tools\lvdsim-0.2.0-win64-portable;%PATH%
 ```
 
 Put the folder **before** the rest of `PATH` (see [problem 1](#7-common-problems)). Do not put `nvcin` on `PATH`: nvc uses MSYS2
@@ -46,7 +46,7 @@ runtime DLLs that clash with the Qt runtime of the other programs.
 
 ### From the installer
 
-`lvdsim-0.1.5-win64-setup.exe` installs the same folder, per user by default (`%LOCALAPPDATA%\Programs\lvdsim`, no administrator
+`lvdsim-0.2.0-win64-setup.exe` installs the same folder, per user by default (`%LOCALAPPDATA%\Programs\lvdsim`, no administrator
 rights) or for all users if you choose that in the first dialog. The **Select Additional Tasks** page has two check boxes:
 
 - **Add lvdsim to the PATH (vlib, vmap, vcom, vlog, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
@@ -74,11 +74,11 @@ per-user settings.
 
 ### From the Linux installer
 
-`lvdsim-0.1.5-linux-x86_64.run` is a shell script with the program bundle appended (about 70 MB, Qt and nvc included; it needs glibc 2.38
+`lvdsim-0.2.0-linux-x86_64.run` is a shell script with the program bundle appended (about 70 MB, Qt and nvc included; it needs glibc 2.38
 or newer, for example Ubuntu 24.04 or Debian 13, and `xz` to unpack). Run it as your normal user:
 
 ```sh
-sh lvdsim-0.1.5-linux-x86_64.run
+sh lvdsim-0.2.0-linux-x86_64.run
 ```
 
 It prints the licence summary (GPL-3.0-or-later), checks its checksum and installs into `~/.local/opt/lvdsim`. It creates symlinks
@@ -92,8 +92,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 (or install with `--add-path`, which appends a clearly marked block to `~/.profile` and `~/.bashrc`). Other options: `--prefix DIR`,
 `--yes`, `--no-symlinks`, `--no-desktop`, `--extract DIR` (unpack without installing), `--check`, `--list`, `--license`.
-To remove lvdsim: `sh lvdsim-0.1.5-linux-x86_64.run --uninstall` (add `--prefix DIR` if you used one); it removes exactly what the
-installer created. Without installing you can also run `sh lvdsim-0.1.5-linux-x86_64.run --extract ~/lvdsim` and then `~/lvdsim/AppRun`
+To remove lvdsim: `sh lvdsim-0.2.0-linux-x86_64.run --uninstall` (add `--prefix DIR` if you used one); it removes exactly what the
+installer created. Without installing you can also run `sh lvdsim-0.2.0-linux-x86_64.run --extract ~/lvdsim` and then `~/lvdsim/AppRun`
 (the GUI) or `~/lvdsim/AppRun --run vsim ...`. On a machine without a desktop session use `QT_QPA_PLATFORM=offscreen lvdsim-gui ...`.
 
 ### From source

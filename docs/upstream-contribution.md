@@ -37,6 +37,7 @@ Since 2026-11-08 the lvdsim kernel is the branch `lvdsim` of the fork `giorgiode
 | `08-generic-overrides` | `-g` paths through generate statements and blocks, every match, `*` patterns, `--generic-default`; `-g` of a physical subtype; changed meaning of dotted `-g` paths; independent | none (former 10, 39) | `genpath1`, `genpath2`, `genphys1` |
 | `09-sdf-annotation` | SDF back-annotation of VITAL generics and Verilog timing checks; **needs PR 1, 4, 5 and 8** | none (former 38) | `sdf1`, `vsdf1`, unit tests `test_values1`, `test_values2` |
 | `10-shell-describe-locations` | shell `describe -location`: file, line and column of declarations, design unit and instantiation line of regions, a collapsed port reports its own port declaration; generics, constants and process variables by path; the block of a Verilog module instance gets the instance location; **needs PR 3 and 7** (applies and builds on 3 alone, its Verilog tests need the Verilog `describe` of 7) | none (change set 42, 2026-11-14) | `descloc1`, `descloc2`, `descloc3` |
+| `11-verilog-short-circuit-store` | Verilog `\|\|`/`&&` of non-vector operands with the short-circuit temporary: cast the scalar result to `Vec4<1>` before the store (ill-typed MIR; since upstream `982b739f1` a crash in `irgen_get_slot()` with the Xilinx MMCM/PLL unisim models); a bug in upstream code, made against `d12ca57dd`; independent | none (change set 47, 2026-12-04) | `shortcircuit1` |
 
 On 2026-11-14 the thirty-six change sets that were prepared as PRs 04 to 39 were merged into the six pull requests above, so that the
 maintainer gets fewer, topic sized pull requests. Each `PR.md` keeps the motivation, changes, compatibility notes, tests and limitations of
@@ -213,7 +214,7 @@ saying so in the description), 07 from master with PR 3, 09 from a branch holdin
 
 ## 8. The order of the pull requests, and why
 
-01 to 03 have been sent. Of the rest, 05, 06 and 08 are independent; 04 needs 01, 07 needs 03, 09 needs 01, 04, 05 and 08, 10 needs 03 and 07. A suggested
+01 to 03 have been sent. Of the rest, 05, 06 and 08 are independent; 04 needs 01, 07 needs 03, 09 needs 01, 04, 05 and 08, 10 needs 03 and 07, 11 is independent. A suggested
 order, by risk (rows 2, 1, 3 kept for the record):
 
 | # | Folder | Lines (src/test) | Risk | Why here |
@@ -227,6 +228,7 @@ order, by risk (rows 2, 1, 3 kept for the record):
 | 4 | `04-verilog-timing` | src +195 -36, test +134 | low to medium (once PR 1 is in) | needs PR 1; `$setuphold`/`$recrem` now report violations, limits follow the timescale |
 | 7 | `07-interactive-debugger` | src +3570 -212, test +1743 -15 | high (once PR 3 is in) | needs PR 3; large: JIT debug hook, `restart` (brings back a command upstream disabled), new commands; ask first, offer the listed series |
 | 10 | `10-shell-describe-locations` | src +230 -4, test +268 | low (once PR 3 and 7 are in) | small; a new option of `describe`, replies without it unchanged; one elaboration line (location of a Verilog instance block) |
+| 11 | `11-verilog-short-circuit-store` | src +3 -1, test +49 | low | a crash fix in upstream code, independent of all others; can be sent at any time, first if you like |
 | 9 | `09-sdf-annotation` | src +1120 -101, test +379 | medium to high (once PR 1, 4, 5, 8 are in) | large; new option semantics for `--sdf`; ask first |
 
 The maintainer has little review time: smaller, clearly correct changes first build trust. Open one pull request at a time or a few at a time. Because no patch touches `NEWS.md` and the test
