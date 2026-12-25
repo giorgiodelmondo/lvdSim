@@ -39,6 +39,7 @@ class BreakpointPane;
 class CallStackPane;
 class CompileLibsDialog;
 class CoveragePane;
+class DesignFlow;
 class DocumentViewer;
 class LibraryPane;
 class ListWindow;
@@ -270,6 +271,9 @@ public:
     static constexpr const char* kRecentProjectsKey = "project/recent";
     static constexpr int kRecentProjectsLimit = 8;
 
+    /// The Compile and Start Simulation dialogs and the work on libraries (Tools menu, Library pane).
+    DesignFlow* flow() const noexcept { return flow_; }
+
     LibraryPane* library() const noexcept { return library_; }
     StructurePane* structure() const noexcept { return structure_; }
 
@@ -395,6 +399,7 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    friend class DesignFlow;
     /// The wait policy of the session: a Wait / Kill dialog, or the automatic answer when dialogs are off.
     NvcSession::WaitDecision askWaitOrKill(NvcSession::Unresponsive what, int waitedMs);
     void applyRenderDecision(const RenderDecision& d);
@@ -448,7 +453,6 @@ private:
     bool saveWaveFormatDialog();
     void loadWaveFormatDialog();
     void loadLayout();
-    void startDialog();
     void cleanupTemp();
     void openDatasetDialog();
     // wave setup (sim_window_wave_setup.cpp)
@@ -517,6 +521,7 @@ private:
     QStringList writtenFiles_; ///< waveform files the running simulation writes (never opened as datasets)
     bool dialogs_ = true;
     LibraryPane* library_ = nullptr;
+    DesignFlow* flow_ = nullptr;
     StructurePane* structure_ = nullptr;
     QString settingsFile_;
     WaveToolBar* waveToolBar_ = nullptr;

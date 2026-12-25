@@ -66,6 +66,14 @@ add_library(lvdgui_app STATIC
     app/unit_source.cpp
     app/coverage_pane.cpp
     app/compile_libs_dialog.cpp
+    app/dialog_parts.cpp
+    app/generics_table.cpp
+    app/unit_finder.cpp
+    app/start_sim_dialog.cpp
+    app/compile_job.cpp
+    app/compile_dialog.cpp
+    app/library_dialog.cpp
+    app/design_flow.cpp
     app/palette_repair.cpp
     app/portable_mode.cpp
     app/vhdl_highlighter.cpp

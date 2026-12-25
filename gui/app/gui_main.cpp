@@ -9,6 +9,7 @@
 #include "app/compile_libs_dialog.hpp"
 #include "app/console_input.hpp"
 #include "app/coverage_pane.hpp"
+#include "app/design_flow.hpp"
 #include "app/gui_options.hpp"
 #include "app/objects_pane.hpp"
 #include "app/palette_repair.hpp"
@@ -33,6 +34,7 @@
 #include <QMenuBar>
 #include <QPainter>
 #include <QStringList>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTreeWidget>
 
@@ -108,6 +110,30 @@ int main(int argc, char** argv) {
             wait.start();
             while (!d->nvcVersionKnown() && wait.elapsed() < 15000)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            const bool saved = d->grab().save(o.screenshot);
+            d->close();
+            w.close();
+            return saved ? 0 : 1;
+        }
+    }
+
+    if (!o.showDialog.isEmpty() && o.showDialog != "about" && o.showDialog != "compile-libs") {
+        QDialog* d = w.flow()->openNamed(o.showDialog);
+        if (d == nullptr) {
+            w.transcript()->appendNote(
+                QCoreApplication::translate("main", "** Warning: (lvdsim) no dialog named %1")
+                    .arg(o.showDialog));
+            if (headless)
+                return 13;
+        } else {
+            if (auto* pages = d->findChild<QTabWidget*>())
+                pages->setCurrentIndex(o.dialogPage);
+            if (o.dialogSize.isValid())
+                d->resize(o.dialogSize);
+        }
+        if (headless) {
+            w.flow()->finder().waitForIdle();
+            QCoreApplication::processEvents();
             const bool saved = d->grab().save(o.screenshot);
             d->close();
             w.close();

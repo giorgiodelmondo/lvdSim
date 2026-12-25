@@ -1,0 +1,594 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Start Simulation and Compile dialogs: what they show, the commands they stand for, the keyboard and
+// small sizes; then the whole way from source files to a running simulation with the real nvc, in a folder
+// with spaces and accented letters.
+#include "app/compile_dialog.hpp"
+#include "app/compile_job.hpp"
+#include "app/design_flow.hpp"
+#include "app/dialog_parts.hpp"
+#include "app/generics_table.hpp"
+#include "app/library_dialog.hpp"
+#include "app/library_pane.hpp"
+#include "app/problems_pane.hpp"
+#include "app/project_session.hpp"
+#include "app/sim_window.hpp"
+#include "app/source_pane.hpp"
+#include "app/start_sim_dialog.hpp"
+#include "app/transcript_widget.hpp"
+#include "nvc_test_design.hpp"
+#include "sim/tool_text.hpp"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QTreeWidget>
+#include <QtTest>
+
+using namespace lvd::gui;
+using lvd::gui::testing::findNvc;
+using lvd::gui::testing::Nvc;
+
+namespace {
+
+const char* kPackage = "package util_pkg is\n"
+                       "  type mode_t is (idle, fast, slow);\n"
+                       "end package;\n";
+const char* kBench =
+    "library ieee; use ieee.std_logic_1164.all;\n"
+    "library util; use util.util_pkg.all;\n"
+    "entity tb is\n"
+    "  generic (WIDTH : positive := 8; OFFSET : integer := 0; TITLE : string := \"none\";\n"
+    "           PERIOD : time := 10 ns; MODE : mode_t := idle; LEVEL : std_logic := '1';\n"
+    "           INIT : std_logic_vector(7 downto 0) := x\"00\"; GAIN : real := 1.0; ON_OFF : boolean := "
+    "false);\n"
+    "end;\n"
+    "architecture sim of tb is\n"
+    "  signal clk : std_logic := '0';\n"
+    "begin\n"
+    "  clk <= not clk after PERIOD / 2 when now < 10 * PERIOD;\n"
+    "  process begin\n"
+    "    report \"[\" & TITLE & \"|\" & integer'image(WIDTH) & \"|\" & integer'image(OFFSET) & \"|\"\n"
+    "      & time'image(PERIOD) & \"|\" & mode_t'image(MODE) & \"|\" & std_logic'image(LEVEL) & \"|\"\n"
+    "      & to_string(INIT) & \"|\" & to_string(GAIN, 2) & \"|\" & boolean'image(ON_OFF) & \"]\";\n"
+    "    wait;\n"
+    "  end process;\n"
+    "end;\n";
+const char* kConfig = "configuration tb_cfg of tb is for sim end for; end;\n";
+const char* kSecond = "entity other is end; architecture a of other is begin end;\n";
+
+void put(const QString& file, const char* text) {
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(text);
+}
+
+/// The current directory is `<temporary>/prova è` with the sources of the test design in src/.
+struct Folder {
+    QTemporaryDir dir;
+    Nvc nvc = findNvc();
+    QString before = QDir::currentPath();
+    Folder() {
+        QDir().mkpath(dir.path() + QStringLiteral("/prova \u00e8"));
+        QDir::setCurrent(dir.path() + QStringLiteral("/prova \u00e8"));
+        put("src/util_pkg.vhd", kPackage);
+        put(QStringLiteral("src/b\u00e0nc tb.vhd"), kBench);
+        put("src/cfg.vhd", kConfig);
+        put("src/other.vhd", kSecond);
+    }
+    ~Folder() { QDir::setCurrent(before); }
+    lvd::tools::Environment environment() const {
+        lvd::tools::Environment e = lvd::tools::discoverEnvironment();
+        e.nvc = nvc.exe.toStdString();
+        e.nvcDllDir = nvc.dllDir.toStdString();
+        e.ctx.nvcGlobalArgs = {"-L", nvc.libDir.toStdString()};
+        return e;
+    }
+};
+
+#define NEED_NVC(f)                                                                                          \
+    if (!(f).nvc.found)                                                                                      \
+    QSKIP("nvc not found (set LVDSIM_NVC)")
+
+StartSimDialog::Services someLibraries() {
+    StartSimDialog::Services s;
+    lvd::tools::LibraryInfo work, util;
+    work.name = "work";
+    for (const char* n : {"alu", "tb", "tb_cfg"}) {
+        work.units.push_back({});
+        work.units.back().name = n;
+    }
+    util.name = "util";
+    util.units.push_back({});
+    util.units.back().name = "util_pkg";
+    s.libraries = {work, util};
+    return s;
+}
+
+QTreeWidgetItem* unitItem(StartSimDialog& d, const QString& name) {
+    const auto l = d.unitList()->findItems(name, Qt::MatchExactly);
+    return l.isEmpty() ? nullptr : l.front();
+}
+
+/// Every Alt key of what a page shows, with the buttons under the pages: each must be there once.
+QStringList doubleMnemonics(QDialog& d, QTabWidget* pages) {
+    QMap<QChar, QStringList> keys;
+    const auto add = [&](const QString& text) {
+        const QKeySequence k = QKeySequence::mnemonic(text);
+        if (!k.isEmpty())
+            keys[k.toString().back()] << text;
+    };
+    if (pages != nullptr)
+        for (int i = 0; i < pages->count(); ++i)
+            add(pages->tabText(i));
+    for (QWidget* w : d.findChildren<QWidget*>()) {
+        if (!w->isVisibleTo(&d))
+            continue;
+        if (const auto* b = qobject_cast<QAbstractButton*>(w))
+            add(b->text());
+        else if (const auto* l = qobject_cast<QLabel*>(w); l != nullptr && l->buddy() != nullptr)
+            add(l->text());
+        else if (const auto* g = qobject_cast<QGroupBox*>(w))
+            add(g->title());
+    }
+    QStringList bad;
+    for (const QStringList& l : std::as_const(keys))
+        if (l.size() > 1)
+            bad << l.join(" / ");
+    return bad;
+}
+
+/// Tab goes through every page and comes back; the widget with the focus is always inside its scroll area.
+bool tabReachesEverything(QDialog& d, QString* why) {
+    QSet<QWidget*> seen;
+    QWidget* first = d.focusWidget();
+    for (int i = 0; i < 200; ++i) {
+        QTest::keyClick(d.focusWidget(), Qt::Key_Tab);
+        QWidget* w = d.focusWidget();
+        seen.insert(w);
+        for (QWidget* p = w; p != nullptr; p = p->parentWidget())
+            if (auto* area = qobject_cast<QScrollArea*>(p)) {
+                const QRect r(w->mapTo(area->viewport(), QPoint(0, 0)), w->size());
+                if (!area->viewport()->rect().intersects(r)) {
+                    *why = QString("%1 has the focus but is not visible").arg(w->objectName());
+                    return false;
+                }
+            }
+        if (w == first)
+            break;
+    }
+    if (d.focusWidget() != first) {
+        *why = "Tab is caught in " + d.focusWidget()->objectName();
+        return false;
+    }
+    for (QWidget* w : d.findChildren<QWidget*>())
+        if (w->isVisibleTo(&d) && w->isEnabled() && (w->focusPolicy() & Qt::TabFocus) != 0 &&
+            w->focusProxy() == nullptr && !seen.contains(w) && !w->objectName().startsWith("qt_")) {
+            *why = QString("Tab does not reach %1 %2").arg(w->metaObject()->className(), w->objectName());
+            return false;
+        }
+    return true;
+}
+
+} // namespace
+
+class TestDesignDialogs : public QObject {
+    Q_OBJECT
+private slots:
+    void toolTextInTwoEncodings() {
+        QCOMPARE(decodeToolText("a \xc3\xa8\r\nb\n"), QStringLiteral("a \u00e8\nb\n"));
+#ifdef Q_OS_WIN
+        const QByteArray local = QStringLiteral("> src/\u00e8.vhd:3\n").toLocal8Bit();
+        QCOMPARE(decodeToolText(local + "ok \xc3\xa8\n"), QStringLiteral("> src/\u00e8.vhd:3\nok \u00e8\n"));
+#endif
+    }
+
+    void unitsAndTheCommand() {
+        StartSimDialog d(someLibraries());
+        QCOMPARE(d.libraryCombo()->currentText(), QString("work"));
+        QVERIFY(!d.startButton()->isEnabled());
+        QVERIFY(d.problem().contains("design unit"));
+        unitItem(d, "tb")->setCheckState(0, Qt::Checked);
+        QCOMPARE(d.words(), QStringList({"-L", "util", "work.tb"}));
+        QVERIFY(d.startButton()->isEnabled());
+        // a second top level, in the order they were chosen
+        unitItem(d, "alu")->setCheckState(0, Qt::Checked);
+        QCOMPARE(d.topsEdit()->text(), QString("tb alu"));
+        QCOMPARE(d.command()->toPlainText(), QString("vsim -L util work.tb work.alu"));
+        unitItem(d, "tb")->setCheckState(0, Qt::Unchecked);
+        QCOMPARE(d.topsEdit()->text(), QString("alu"));
+        // typed names tick the units, an unknown one is refused
+        d.topsEdit()->clear();
+        QTest::keyClicks(d.topsEdit(), "tb_cfg nope");
+        QCOMPARE(unitItem(d, "tb_cfg")->checkState(0), Qt::Checked);
+        QVERIFY(!d.startButton()->isEnabled());
+        QVERIFY2(d.problem().contains("nope"), qPrintable(d.problem()));
+        d.unitFilter()->setText("cfg");
+        QVERIFY(unitItem(d, "tb")->isHidden() && !unitItem(d, "tb_cfg")->isHidden());
+    }
+
+    void wordsGoInAndComeOut() {
+        StartSimDialog d(someLibraries());
+        put(QDir::tempPath() + "/lvd_dlg.sdf", "x");
+        const QString sdf = QDir::tempPath() + "/lvd_dlg.sdf";
+        const QStringList w = {"-L",
+                               "util",
+                               "-coverage",
+                               "-lvdcover",
+                               "statement,branch",
+                               "-lvdcoverfile",
+                               "my cover.ncdb",
+                               "-sdfmax",
+                               "/tb/dut=" + sdf,
+                               "+notimingchecks",
+                               "-lvdarrays",
+                               "-gTITLE=a \"b\" c",
+                               "-g/tb/dut/N=-3",
+                               "-lvdlive",
+                               "x.lvw",
+                               "-do",
+                               "add wave *; run 1 us",
+                               "work.tb"};
+        d.setWords(w);
+        QCOMPARE(d.words(), w);
+        QCOMPARE(d.problem(), QString());
+        QFile::remove(sdf);
+        QVERIFY(d.problem().contains("lvd_dlg.sdf"));
+        d.setWords(
+            {"-L", "util", "nolib.top"}); // a library that is gone: shown, and refused by the unit check
+        QCOMPARE(d.words(), QStringList({"-L", "util", "nolib.top"}));
+    }
+
+    void valuesOfGenericsAreChecked() {
+        StartSimDialog d(someLibraries());
+        d.setWords({"work.tb"});
+        d.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
+        QVERIFY(d.generics()->setValue("WIDTH", "0"));
+        QVERIFY2(d.problem().startsWith("WIDTH"), qPrintable(d.problem()));
+        QVERIFY(!d.startButton()->isEnabled());
+        d.generics()->setValue("WIDTH", "16");
+        d.generics()->setValue("OFFSET", "-5");
+        d.generics()->setValue("TITLE", "two words");
+        d.generics()->setValue("PERIOD", "-3 ns");
+        QCOMPARE(d.problem(), QString());
+        QCOMPARE(d.words(), QStringList({"-L", "util", "-gWIDTH=16", "-gOFFSET=-5", "-gTITLE=\"two words\"",
+                                         "-gPERIOD=-3 ns", "work.tb"}));
+        d.generics()->setValue("PERIOD", "3 lightyears");
+        QVERIFY(d.problem().startsWith("PERIOD"));
+    }
+
+    void compileChoicesAndCommands() {
+        Folder f;
+        CompileDialog d;
+        QVERIFY(!d.compileButton()->isEnabled());
+        d.setLibraries({"util", "work"});
+        d.addFiles({QDir::current().absoluteFilePath("src/cfg.vhd"), "src/util_pkg.vhd", "src/cfg.vhd",
+                    QStringLiteral("src/b\u00e0nc tb.vhd")});
+        QCOMPARE(d.fileList()->count(), 3); // the same file once, shown relative
+        QCOMPARE(d.fileList()->item(0)->text(), QString("src/cfg.vhd"));
+        d.findChild<QPushButton*>("sortFiles")->click();
+        QCOMPARE(d.choices().files.front(), std::string("src/util_pkg.vhd"));
+        QCOMPARE(d.choices().files.back(), std::string("src/cfg.vhd"));
+        d.standard()->setCurrentIndex(3);
+        QCOMPARE(d.command()->toPlainText(),
+                 QStringLiteral("vcom -work work -L util -2019 src/util_pkg.vhd {src/b\u00e0nc tb.vhd} "
+                                "src/cfg.vhd"));
+        // keyboard: Delete removes the current file, the buttons move it
+        d.show();
+        QVERIFY(QTest::qWaitForWindowActive(&d));
+        d.fileList()->setFocus();
+        d.fileList()->setCurrentRow(1);
+        d.findChild<QPushButton*>("moveUp")->click();
+        QCOMPARE(d.fileList()->currentRow(), 0);
+        QTest::keyClick(d.fileList(), Qt::Key_Delete);
+        QCOMPARE(d.fileList()->count(), 2);
+        put("src/m.sv", "module m; endmodule\n");
+        d.addFiles({"src/m.sv"});
+        d.defines()->setLines({"DEPTH=4", "NAME=\"a b\""});
+        d.includeFolders()->setLines({"inc dir"});
+        QVERIFY2(d.command()->toPlainText().endsWith(
+                     "vlog -work work -L util -sv +define+DEPTH=4 {+define+NAME=\"a b\"} {+incdir+inc dir} "
+                     "src/m.sv"),
+                 qPrintable(d.command()->toPlainText()));
+        d.addFiles({"src/missing.vhd"});
+        QVERIFY(!d.compileButton()->isEnabled());
+        QVERIFY(d.status()->text().contains("missing.vhd"));
+    }
+
+    void keyboardAndSmallScreens() {
+        StartSimDialog s(someLibraries());
+        s.setWords({"work.tb"});
+        s.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
+        CompileDialog c;
+        c.setLibraries({"util", "work"});
+        c.addFiles({"a.vhd", "b.vhd"});
+        for (QDialog* d : {static_cast<QDialog*>(&s), static_cast<QDialog*>(&c)}) {
+            auto* pages = d->findChild<QTabWidget*>();
+            d->show();
+            d->resize(480, 360); // a small screen, or a large font
+            QVERIFY2(d->width() <= 640 && d->height() <= 420,
+                     qPrintable(QString("%1x%2").arg(d->width()).arg(d->height())));
+            QVERIFY(QTest::qWaitForWindowActive(d));
+            for (int i = 0; i < pages->count(); ++i) {
+                pages->setCurrentIndex(i);
+                pages->tabBar()->setFocus();
+                QVERIFY2(doubleMnemonics(*d, pages).isEmpty(),
+                         qPrintable(doubleMnemonics(*d, pages).join("; ")));
+                QString why;
+                QVERIFY2(tabReachesEverything(*d, &why), qPrintable(pages->tabText(i) + ": " + why));
+            }
+        }
+    }
+
+    void libraryDialogChecks() {
+        Folder f;
+        LibraryDialog n(LibraryDialog::Kind::New);
+        QVERIFY(!n.okButton()->isEnabled());
+        n.nameEdit()->setText("my lib");
+        QVERIFY(n.problem().contains("letters"));
+        n.nameEdit()->setText("src");
+        QVERIFY(n.problem().contains("not empty"));
+        n.nameEdit()->setText("lib1");
+        QVERIFY(n.okButton()->isEnabled());
+        LibraryDialog m(LibraryDialog::Kind::Map);
+        m.nameEdit()->setText("v");
+        m.folderEdit()->setText("src");
+        QVERIFY(m.problem().contains("no library"));
+        put("other place/_NVC_LIB", "lvdsim\n");
+        m.folderEdit()->setText("other place");
+        QVERIFY(m.okButton()->isEnabled());
+    }
+
+    void fromSourcesToASimulation() {
+        Folder f;
+        NEED_NVC(f);
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        const QString bench = QStringLiteral("src/b\u00e0nc tb.vhd");
+
+        // the package into a library that does not exist yet, then the rest into work
+        CompileDialog* c = w.flow()->showCompile({"src/util_pkg.vhd"});
+        c->libraryCombo()->setEditText("util");
+        QVERIFY(QTest::qWaitForWindowActive(c));
+        c->fileList()->setFocus();
+        QTest::keyClick(c->fileList(), Qt::Key_Return); // the default button
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY2(w.flow()->job()->succeeded(), qPrintable(w.transcript()->text()));
+        QVERIFY(w.transcript()->text().contains("> vlib util"));
+        QVERIFY(w.transcript()->text().contains("> vcom -work util"));
+        c->setChoices({});
+        c->libraryCombo()->setEditText("work");
+        c->addFiles({bench, "src/cfg.vhd", "src/other.vhd"});
+        c->compileButton()->click();
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY2(w.flow()->job()->succeeded(), qPrintable(w.transcript()->text()));
+        QVERIFY(c->status()->text().startsWith("Compiled"));
+        QCOMPARE(w.flow()->compiledSets().size(), std::size_t(2));
+
+        // on with Simulate...
+        c->simulateButton()->click();
+        QTRY_VERIFY(!w.findChildren<StartSimDialog*>().isEmpty());
+        StartSimDialog* s = w.findChildren<StartSimDialog*>().front();
+        QCOMPARE(s->libraryCombo()->currentText(), QString("work"));
+        unitItem(*s, "tb")->setCheckState(0, Qt::Checked);
+        QVERIFY(s->settle());
+        QCOMPARE(unitItem(*s, "tb_cfg")->text(1), QString("Configuration"));
+        QCOMPARE(s->generics()->rowCount(), 9);
+        const std::pair<const char*, const char*> values[] = {{"TITLE", "say \"hi there\", ok"},
+                                                              {"WIDTH", "16"},
+                                                              {"OFFSET", "-12"},
+                                                              {"PERIOD", "4 ns"},
+                                                              {"MODE", "slow"},
+                                                              {"LEVEL", "0"},
+                                                              {"INIT", "x\"A5\""},
+                                                              {"GAIN", "-2.5"},
+                                                              {"ON_OFF", "true"}};
+        for (const auto& [n, v] : values)
+            QVERIFY(s->generics()->setValue(n, v));
+        s->startupEdit()->setText("add wave /clk; run 5 ns");
+        QCOMPARE(s->problem(), QString());
+        QSignalSpy started(&w, &SimWindow::simulationStarted);
+        s->startButton()->click();
+        QTRY_COMPARE(started.count(), 1);
+        QVERIFY(w.waitUntilIdle());
+        const QString text = w.transcript()->text();
+        QVERIFY2(text.contains("[say \"hi there\", ok|16|-12|4000000 fs|slow|'0'|10100101|-2.50|true]") ||
+                     text.contains("[say \"hi there\", ok|16|-12|4 ns|slow|'0'|10100101|-2.50|true]"),
+                 qPrintable(text));
+
+        // the choices are kept for the unit and offered again, also to Simulate now
+        s = w.flow()->showStart("work.tb");
+        QVERIFY(s->settle());
+        QCOMPARE(s->generics()->value("OFFSET"), QString("-12"));
+        QCOMPARE(s->startupEdit()->text(), QString("add wave /clk; run 5 ns"));
+        QTest::keyClick(s, Qt::Key_Escape);
+        w.transcript()->clear();
+        QVERIFY(w.flow()->simulateNow("work.tb"));
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("|16|-12|"), qPrintable(w.transcript()->text()));
+        // another unit has its own; a configuration shows and takes the generics of its entity
+        s = w.flow()->showStart("work.tb_cfg");
+        QVERIFY(s->settle());
+        QCOMPARE(s->generics()->rowCount(), 9);
+        QCOMPARE(s->generics()->value("OFFSET"), QString());
+        s->generics()->setValue("OFFSET", "7");
+        s->topsEdit()->setText("tb_cfg other"); // two tops
+        s->startupEdit()->setText("run 5 ns");
+        w.transcript()->clear();
+        s->startButton()->click();
+        QTRY_COMPARE(started.count(), 3);
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("[none|8|7|"), qPrintable(w.transcript()->text()));
+
+        // a script and a breakpoint in files with such names
+        put(QStringLiteral("avvio \u00e8.do"), "add wave /clk\nputs \"script ran\"\n");
+        w.transcript()->clear();
+        QVERIFY(w.flow()->start({"-L", "util", "-do", QStringLiteral("avvio \u00e8.do"), "work.tb"}));
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("script ran"), qPrintable(w.transcript()->text()));
+        // (nvc does not find an accented file name by its name on Windows: spaces only)
+        put("src/two words.vhd",
+            "entity two is end;\narchitecture a of two is begin\n  process begin\n"
+            "    wait for 1 ns;\n    report \"here\";\n    wait;\n  end process;\nend;\n");
+        lvd::tools::CompileChoices two;
+        two.files = {"src/two words.vhd"};
+        QVERIFY(w.flow()->compile(two) && w.flow()->job()->wait() && w.flow()->job()->succeeded());
+        QVERIFY(w.flow()->start({"work.two"}));
+        QVERIFY(w.waitUntilIdle());
+        w.addLineBreakpoint("two words.vhd", 5);
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.lineBreakpoints().size() == 1, qPrintable(w.transcript()->text()));
+        QVERIFY(sameSourceFile(w.lineBreakpoints().items().front().file, "src/two words.vhd"));
+        w.sendCommand("run 5 ns");
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.stoppedAtSource(), qPrintable(w.transcript()->text()));
+    }
+
+    void errorsAreShownAndClickable() {
+        Folder f;
+        NEED_NVC(f);
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        const QString bad = QStringLiteral("src/errore \u00f9.vhd");
+        put(bad, "entity e is end;\narchitecture a of e is\nbegin\n  x <= '1';\nend;\n");
+        CompileDialog* c = w.flow()->showCompile({"src/other.vhd", bad, "src/util_pkg.vhd"});
+        c->compileButton()->click();
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY(!w.flow()->job()->succeeded());
+        QVERIFY2(c->status()->text().contains("1 error"), qPrintable(c->status()->text()));
+        QCOMPARE(w.problems()->count(), 1);
+        w.problems()->activateRow(0);
+        QCOMPARE(w.source()->filePath(), QDir::current().absoluteFilePath(bad));
+        // repaired and compiled again, from the menu entry's function
+        put(bad, "entity e is end;\narchitecture a of e is\nbegin\nend;\n");
+        QVERIFY(w.flow()->compileAgain());
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY(w.flow()->job()->succeeded());
+        QCOMPARE(w.problems()->count(), 0);
+    }
+
+    void workOnLibraries() {
+        Folder f;
+        NEED_NVC(f);
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        const auto ini = [] {
+            return QString::fromStdString(lvd::tools::readTextFile("lvdsim.ini").value_or(""));
+        };
+        const auto item = [&](const QString& name) -> QTreeWidgetItem* {
+            const auto l = w.library()->tree()->findItems(name, Qt::MatchExactly);
+            return l.isEmpty() ? nullptr : l.front();
+        };
+        QVERIFY(w.flow()->createLibrary("aux", QStringLiteral("libs/\u00e0ux lib")));
+        QVERIFY(ini().contains("aux"));
+        QVERIFY(item("aux") != nullptr);
+        lvd::tools::CompileChoices c;
+        c.library = "aux";
+        c.files = {"src/other.vhd"};
+        QVERIFY(w.flow()->compile(c) && w.flow()->job()->wait() && w.flow()->job()->succeeded());
+        QCOMPARE(item("aux")->childCount(), 1);
+
+        std::unique_ptr<QMenu> menu(w.library()->createContextMenu(item("aux")->child(0)));
+        QVERIFY(!menu->findChild<QAction*>("deleteUnit")->isEnabled());
+        QVERIFY(!menu->findChild<QAction*>("deleteUnit")->toolTip().isEmpty());
+        QVERIFY(menu->findChild<QAction*>("simulateWith")->isEnabled());
+        // the source changed: compile the unit again from the pane
+        put("src/other.vhd", "entity other is end; architecture b2 of other is begin end;\n");
+        menu->findChild<QAction*>("recompileUnit")->trigger();
+        QVERIFY(w.flow()->finder().waitForIdle() && w.flow()->job()->wait());
+        QVERIFY2(w.transcript()->text().contains("> vcom -work aux"), qPrintable(w.transcript()->text()));
+        QVERIFY(w.flow()->job()->succeeded());
+
+        // in use: not deleted
+        QVERIFY(w.flow()->simulateNow("aux.other"));
+        QVERIFY(w.waitUntilIdle());
+        int asked = 0;
+        bool answer = false;
+        w.flow()->setQuestion([&](const QString&) {
+            ++asked;
+            return answer;
+        });
+        QVERIFY(!w.flow()->deleteLibrary("aux"));
+        QCOMPARE(asked, 0);
+        w.stopSimulation();
+        QTRY_VERIFY(!w.simulationRunning());
+        QVERIFY(!w.flow()->deleteLibrary("aux")); // the answer is no
+        QCOMPARE(asked, 1);
+        QVERIFY(QFileInfo::exists(QStringLiteral("libs/\u00e0ux lib/_NVC_LIB")));
+        QVERIFY(w.flow()->unmapLibrary("aux"));
+        QVERIFY(item("aux") == nullptr);
+        QVERIFY(w.flow()->mapLibrary("aux2", QStringLiteral("libs/\u00e0ux lib")));
+        QCOMPARE(item("aux2")->childCount(), 1);
+        answer = true;
+        QVERIFY(w.flow()->deleteLibrary("aux2"));
+        QVERIFY(!QFileInfo::exists(QStringLiteral("libs/\u00e0ux lib")));
+        QVERIFY(!ini().contains("aux2"));
+        // a library with something else in it is refused
+        QVERIFY(w.flow()->createLibrary("mine"));
+        put("mine/notes.txt", "keep");
+        QVERIFY(!w.flow()->deleteLibrary("mine"));
+        QVERIFY(QFileInfo::exists("mine/notes.txt"));
+    }
+
+    void verilogTopLevel() {
+        Folder f;
+        NEED_NVC(f);
+        put("src/inc dir/size.svh", "`define SIZE 12\n");
+        put("src/m.sv", "`include \"size.svh\"\nmodule m #(parameter W = 4) ();\n"
+                        "  initial $display(\"W=%0d S=%0d D=%0d\", W, `SIZE, `DEPTH);\nendmodule\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        CompileDialog* c = w.flow()->showCompile({"src/m.sv"});
+        c->includeFolders()->setLines({"src/inc dir"});
+        c->defines()->setLines({"DEPTH=9"});
+        c->compileButton()->click();
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY2(w.flow()->job()->succeeded(), qPrintable(w.transcript()->text()));
+        StartSimDialog* s = w.flow()->showStart("work.m");
+        QVERIFY(s->settle());
+        QCOMPARE(s->generics()->rowCount(), 1);
+        QVERIFY(s->findChild<QLabel*>("genericsNote")->text().contains("Verilog"));
+        QVERIFY((s->generics()->item(0, GenericsTable::ValueColumn)->flags() & Qt::ItemIsEditable) == 0);
+        s->startupEdit()->setText("run 1 ns");
+        s->startButton()->click();
+        QTRY_VERIFY(w.simulationRunning());
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("W=4 S=12 D=9"), qPrintable(w.transcript()->text()));
+    }
+
+    void aProjectUnitIsCompiledWithTheProject() {
+        Folder f;
+        NEED_NVC(f);
+        put("p.lvdproj", "[project]\nname = p\n[library util]\nfile = src/util_pkg.vhd\n[library work]\n"
+                         "file = \"src/b\u00e0nc tb.vhd\"\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        QVERIFY(w.openProject("p.lvdproj"));
+        QVERIFY(w.project()->compile(lvd::tools::build::Mode::OutOfDate) && w.project()->waitForCompile());
+        QCOMPARE(w.project()->lastCompileFailures(), 0);
+        StartSimDialog* s = w.flow()->showStart("work.tb");
+        QVERIFY(s->settle());
+        QCOMPARE(s->generics()->rowCount(), 9);
+        QCOMPARE(s->words(), QStringList({"work.tb"})); // the project's libraries need no -L
+        s->close();
+        QSignalSpy done(w.project(), &ProjectSession::compileFinished);
+        QVERIFY(w.flow()->recompileUnit("work", "tb"));
+        QVERIFY(w.project()->waitForCompile());
+        QCOMPARE(done.count(), 1);
+        QVERIFY(w.flow()->simulateNow("work.tb"));
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(!w.transcript()->text().contains("rror"), qPrintable(w.transcript()->text()));
+    }
+};
+
+QTEST_MAIN(TestDesignDialogs)
+#include "test_design_dialogs.moc"

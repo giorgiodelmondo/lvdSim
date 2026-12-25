@@ -133,8 +133,9 @@ real-valued (analog-style) signals next to digital logic; there is no analog sol
 
 ### 2.1 Prepare the design (once)
 
-The window simulates compiled libraries, and it does not compile your sources when it starts. Compile from a terminal first;
-Verilog and SystemVerilog before VHDL, so that VHDL can instantiate them:
+The window simulates compiled libraries, and it does not compile your sources when it starts. Compile them from a terminal as below,
+or start `lvdsim-gui` in this folder and use the [Compile files dialog](#from-source-files-to-a-simulation-without-typing). Verilog and
+SystemVerilog come before VHDL, so that VHDL can instantiate them:
 
 ```sh
 cd examples/mixed_language
@@ -147,7 +148,7 @@ vcom -2008 -work work src/adc_model.vhd src/tb_mixed.vhd
 `vlib` prints `Creating library 'work'.` (`Library 'work' already exists.` if you run it again); the compilers print nothing when
 everything is fine. This is all the preparation there is: you do **not** run a simulation at this point. (Once a simulation is
 running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` can also be typed in the transcript line of the window; they run the same tools and the
-Library dock refreshes. The window itself cannot start without a compiled design.)
+Library dock refreshes.)
 
 The example folder has `run.sh` and `run.bat` that do this compile step and then start the window of section 2.2 with `sim.do` in one go
 (`examples/mixed_language/run.sh`, or `run.bat`); closing the window ends the run. `run.sh --batch` is the batch flow of
@@ -552,13 +553,46 @@ appears in the Breakpoints and Source docks.
 
 ![The transcript with coloured report lines, links to the source, and a three-line command being completed: Tab after /u_sub/ lists a and y](images/console_completion.png)
 
+### From source files to a simulation without typing
+
+![The Compile files dialog with the four sources of the mixed_language example](images/compile_files.png)
+
+**Tools > Compile files...** compiles VHDL, Verilog and SystemVerilog files. Add the files (or drop them on the dialog) and put them in the
+order they are compiled in; **Sort** puts each file after the files it uses. Choose the library: a new name is created in the current
+folder. The Options page has the VHDL standard, defines, include folders and the other common options, the Libraries page the other
+libraries the files use. The box at the bottom shows the `vcom` and `vlog` commands. **Compile** runs them; the output goes to the
+Transcript, errors and warnings also to the Problems dock, where a double-click opens the source. The dialog stays open for the next try,
+**Earlier** brings back one of the last ten compilations of this folder, and **Tools > Compile the last files again** repeats the last one
+without the dialog.
+
+![The Start simulation dialog: design units with their kinds, and the generics of the top unit](images/start_simulation.png)
+
+**Simulate...** in that dialog, **Simulation > Start simulation...** and **Simulate...** in the context menu of the Library dock open the
+Start simulation dialog:
+
+- **Design**: tick the unit to simulate, an entity, a module or a configuration. Several top units are possible; the first is the root. The
+  generics appear with their types and defaults. Write a value the way you would in the source; strings need no quotes, and an empty value
+  keeps the default. A value of the wrong type is explained at once. **Add by name** is for a generic of an instance (`/tb/dut/WIDTH`).
+  nvc cannot change the parameters of a Verilog top module: they are shown, but not editable.
+- **Libraries and coverage**: the libraries the design uses (`-L`), code coverage, memories in the waveform.
+- **Timing (SDF)**: SDF files with the instance they belong to and the delays to use; timing checks off.
+- **Script and options**: a script or commands to run when the design is loaded, and any other `vsim` option.
+
+The dialog shows the `vsim` command it stands for. The choices are remembered for each design in each folder: the dialog offers them again,
+**Simulate now** in the Library dock starts with them at once, and **Defaults** forgets them. There is no option for the time resolution, because
+nvc always works in femtoseconds.
+
+The context menu of the Library dock also creates, maps, unmaps and deletes libraries (it asks first, and refuses a library the running
+simulation uses or a folder that holds other files), and **Compile again** compiles the file of a unit with the options it was compiled with
+in the project or in the Compile dialog. A single unit cannot be deleted from a library: delete the library and compile again.
+
 ### Library, Sim and Objects docks
 
 ![Library, Objects and Sim docks side by side](images/docks_left.png)
 
 - **Library** lists the compiled units of `work` (and of every library folder, see [section 5](#5-vendor-libraries)): entity,
-  elaborated design. Double-click a unit or an architecture to see its source (it never starts a simulation; **Simulate** in the
-  context menu does).
+  elaborated design. Double-click a unit or an architecture to see its source (it never starts a simulation; **Simulate...** and
+  **Simulate now** in the context menu do, see the next section).
 - **Sim** is the instance tree of the elaborated design (`design` > `tb_mixed`, expandable). Selecting a scope chooses what Objects
   lists; double-click an instance to see its architecture (or module, or the block / generate statement).
 - **Objects** lists signals with their type and width; the filter box accepts `*` and `?`. Rows are added to the wave window with `add wave`. The left column is
@@ -1059,7 +1093,8 @@ in this order as soon as the simulator is idle, and the window stays. `lvdsim-gu
 
 Other options: `--send "cmd"` (repeatable, runs once the kernel is idle), `--process NAME`, `--transcript out.txt`, `--size W H`,
 `--hide-dock NAME` and `--show-dock NAME` (library, structure, objects, transcript, processes, breakpoints, source),
-`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog compile-libs [--dialog-vendor altera]
+`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog NAME` (`about`, `compile`, `simulate:work.tb`, `new-library`, `map-library`;
+with `--dialog-page N` and `--dialog-size WxH`), `--show-dialog compile-libs [--dialog-vendor altera]
 [--dialog-install DIR] [--dialog-out DIR] [--dialog-run]`. For the GPU renderer use the real platform: `QT_QPA_PLATFORM=windows`, the default policy (no
 `LVDSIM_RENDERER`) and no `QT_QPA_FONTDIR`; a window opens for a moment and `--screenshot` waits for the first GPU frame.
 

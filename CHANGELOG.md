@@ -6,7 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- GUI: **Start simulation** dialog: top units with their kinds (configurations and several tops too), generics with types and defaults, SDF files,
+  coverage, libraries, startup script and other options. It shows the `vsim` command and remembers the choices of each design. Library >
+  Simulate... opens it, Simulate now starts at once.
+- GUI: **Compile files** dialog (Tools menu) for VHDL, Verilog and SystemVerilog: order, library, standard, defines, include folders, options.
+  It shows the `vcom` and `vlog` commands, errors go to the Problems dock, and the last compilations can be repeated.
+- GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
+
+### Changed
+- GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
+
 ### Fixed
+- File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
+- GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.
 - GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
 
 ## [0.2.1] - 2026-12-25

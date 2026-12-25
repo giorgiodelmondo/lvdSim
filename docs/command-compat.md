@@ -272,7 +272,12 @@ the window; never in headless runs).
   **Source** is on the right, **Transcript**, **Processes** | **Breakpoints** | **Call Stack** and **Locals** are at the bottom. Library is in front until a design is
   loaded, then Sim. View > Reset layout restores this arrangement; the layout is otherwise saved in the session file.
 - The **Library** dock lists libraries and design units. Double-click (or the arrow) only expands or collapses a row. To simulate a unit
-  right-click it and choose **Simulate** (same as `vsim work.unit`), or type `vsim` as usual. Refresh rescans the libraries.
+  right-click it and choose **Simulate...** (the Start simulation dialog) or **Simulate now**, or type `vsim` as usual. Refresh rescans the libraries.
+- The dialogs only fill in commands; the translation to nvc is the one of the tools. Start simulation gives `vsim` with `-L`, `-coverage`, `-lvdcover`,
+  `-lvdcoverfile`, `-sdfmin/-sdftyp/-sdfmax`, `+notimingchecks`, `-lvdarrays`, `-g`, `-do` and the options typed; Compile files gives `vcom` and `vlog`
+  with `-work`, `-L`, the standard, `-explicit`, `-check_synthesis`, `-lvdpsl`, `-sv`, `-mfcu`, `+define+` and `+incdir+`, one command for each run of
+  files in the same language; the Library dock gives `vlib`, `vmap`, `vmap -del` and `vdel -all`. The commands are printed in the Transcript.
+- A string value goes to `vsim` in double quotes inside `-g` (`-gTITLE="two words"`), a quote in it is doubled. An empty string cannot be given: nvc refuses it.
 
 ### Navigation, Find value and the List dock (GUI)
 

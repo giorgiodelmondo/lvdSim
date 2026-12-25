@@ -110,6 +110,8 @@ public:
     /// Library name -> absolute directory of every project library (and its external mappings).
     std::vector<std::pair<std::string, std::string>> libraryMappings() const;
     const lvd::tools::Environment& environment() const noexcept { return env_; }
+    /// The mappings of lvdsim.ini, after they changed.
+    void setMappings(const lvd::tools::LibraryMap& libs) { env_.ctx.libs = libs; }
 
 signals:
     void projectChanged(); ///< opened, closed or edited
