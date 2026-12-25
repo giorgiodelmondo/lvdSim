@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Kernel: merged upstream NVC up to `2e35844c9` (2026-12-13): elaboration option `--no-timing-checks`, basic checks of VITAL models, fixes for record
+  conversions and aggregates, `'ACTIVE` in delta cycles and enumeration subtypes with `downto`. **Libraries compiled with an earlier kernel must be
+  compiled again** (vendor libraries too).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

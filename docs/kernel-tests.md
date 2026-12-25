@@ -69,6 +69,25 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `6c7e96dd1` (2026-12-25, merge of upstream `2e35844c9`)
+
+The branch after merging 10 upstream commits into `9e4e99cc5`; 1599 entries in `testlist.txt`. Tested on a scratch commit with the same tree
+(`4fddc538b01c`).
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) |
+|---|---|---|
+| build | no errors; the MinGW format warnings and the two upstream warnings of `vhdl-lower.c` | 2 warnings, both upstream (`vhdl-lower.c:409`, `:895`) |
+| regress | 1511 ok, 88 skipped (`disabled on windows`), 0 failed | 1598 ok, 1 failed (`cmdline5`, see below); `-r` the same |
+| unit tests | not run (no fork support) | 24 suites, 1187 checks, 0 failures |
+
+`cmdline5` depends on the directory names: `--print-deps` lists the paths in reverse alphabetical order and the test expects the source file first, so
+the source directory must sort after the build directory. It failed with `nvc-merge-1225-src` / `nvc-merge-1225` and passes with a source path that
+sorts later. Choose the names accordingly. The MinGW `run_regr.o` of the workaround above must be made after the first `make check TESTS=`
+attempt in a fresh build directory, else `make` compiles it again.
+
+lvdsim against the Windows build (`build/mingw-debug-020`): `ctest` 336 of 336 (`scripts_libs_compile` needs the Unix tools of Git on `PATH`). Not
+run: lvdsim on Linux, the vendor model scans.
+
 ### Commit `3aa848bbf` (2026-12-04, merge of upstream `d12ca57dd`)
 
 The branch after merging 25 upstream commits into `ebceaba13` (change sets 43 to 46); 1591 entries in `testlist.txt`.

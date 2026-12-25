@@ -29,6 +29,10 @@ math functions"; `git ls-remote` in WSL on 2026-12-04 still showed it as master)
 11 was made against it, and 01 to 03 are unchanged: they apply to `d12ca57dd` alone without offsets. The text below that names `4e41ba459` or
 `0b2837794` as the base describes the earlier state.
 
+**Update 2026-12-25: the base is now upstream `master` `2e35844c90d3261b720031e616b53bd4820c36ba`** ("Fix data corruption in record conversion
+function", 2026-12-13), merged into the fork as `6c7e96dd1`. 04 to 11 were regenerated on it (06, 08, 09 and 11 no longer applied), 01 to 03 are
+unchanged and still apply. All 665280 allowed orders apply; all eleven pass `make check` on Linux (1187 unit checks, `run_regr` 1595 of 1595).
+
 ## 2. What is in the folder
 
 | Folder | What | retired lvdsim patches (mapped in `kernel/PATCHES.md`) | Tests |
@@ -211,7 +215,7 @@ The patches carry no identity and no sign-off. For each pull request, in your cl
 ```
 git config user.name "Your Real Name"
 git config user.email "you@your-real-address"
-git checkout -b verilog-time d12ca57dd                  # or the current master of nickg/nvc, see section 10
+git checkout -b verilog-time 2e35844c9                  # or the current master of nickg/nvc, see section 10
 git apply /path/to/lvdsim/kernel/upstream/01-verilog-time-delay-timeformat/01-verilog-time-delay-timeformat.patch
 git add -A
 git commit -s                                           # paste "Suggested commit message" of PR.md; -s adds Signed-off-by from your identity
@@ -221,7 +225,7 @@ Use `git apply --3way` or `patch -p1` if the base is newer. Do the same for `02-
 base: the patches do not depend on each other. Check the result with `git log --format='%h %an <%ae> %s' -1` and `git show --stat`. The disclosure line of `PR.md` is not in the commit message
 unless you add it.
 
-04 to 11 are made against `d12ca57dd` plus their prerequisites: start the branch of 04 from master once PR 1 is merged (or from your PR 1 branch,
+04 to 11 are made against `2e35844c9` plus their prerequisites: start the branch of 04 from master once PR 1 is merged (or from your PR 1 branch,
 saying so in the description), 07 from master with PR 3, 10 from a branch holding 03 and 07, 09 from a branch holding 01, 04, 05 and 08. 05, 06,
 08 and 11 start from master.
 
@@ -246,8 +250,8 @@ order, by risk (rows 2, 1, 3 kept for the record):
 
 The maintainer has little review time: smaller, clearly correct changes first build trust. Open one pull request at a time or a few at a time. Because no patch touches `NEWS.md` and the test
 lists are edited at different places, a merge of one does not make the next one conflict; after a merge you still do `git fetch upstream && git rebase upstream/master` on the others.
-On `d12ca57dd` the `testlist.txt` hunks of 07 (`tcl7`, `live2` after `issue1730`), 10 (after `issue590`) and 11 (at the end) are far enough
-apart that every order applies; but new upstream tests appended after `issue1779` will conflict with 11 (and entries put after `issue1730`
+On `2e35844c9` the `testlist.txt` hunks of 07 (`tcl7`, `live2` after `issue1730`), 10 (after `issue590`) and 11 (at the end) are far enough
+apart that every order applies; but new upstream tests appended after `issue1792` will conflict with 11 (and entries put after `issue1730`
 with 07): rebase each branch onto master when its turn comes and keep both sides.
 
 ## 9. Submitting
@@ -286,7 +290,7 @@ Paste the motivation and the verification of `PR.md` into the cover text. Do not
 
 ```
 git fetch upstream                          # read only
-git ls-remote upstream master               # compare with d12ca57dd04e0ba9662c9aaf55bbce2cdc212c85 (the base of the patches)
+git ls-remote upstream master               # compare with 2e35844c90d3261b720031e616b53bd4820c36ba (the base of the patches)
 git checkout verilog-time
 git rebase upstream/master                  # conflicts are most likely in test/regress/testlist.txt; keep both sides
 # rebuild; after a node layout change in upstream or in PR 1: make clean-libs && make bootstrap
@@ -301,7 +305,7 @@ pull request in step, or document the difference as in the table of section 2.
 
 ### Rebuilding from the patches
 
-Clone `https://github.com/nickg/nvc.git` (or your fork), check out `d12ca57dd`, and apply `kernel/upstream/NN-*/*.patch` as in section 7. Each patch applies to the base plus exactly its prerequisites without offsets (`git apply -v`); on a newer commit
+Clone `https://github.com/nickg/nvc.git` (or your fork), check out `2e35844c9`, and apply `kernel/upstream/NN-*/*.patch` as in section 7. Each patch applies to the base plus exactly its prerequisites without offsets (`git apply -v`); on a newer commit
 use `git apply --3way` and fix the context of `test/regress/testlist.txt` by hand if needed.
 
 ## 11. Likely reviewer questions and answers
@@ -386,7 +390,7 @@ to prepare today. In that case PR 3 is sent without the live stream: remove `src
 
 - [ ] Account, fork of `nickg/nvc`, `gh auth login` done
 - [ ] Read README "Contributing", `contrib/STYLE.md`, `AGENTS.md`
-- [ ] `git ls-remote https://github.com/nickg/nvc.git master` compared with `d12ca57dd04e0ba9662c9aaf55bbce2cdc212c85` (the base of the patches); if different: fetch and rebase
+- [ ] `git ls-remote https://github.com/nickg/nvc.git master` compared with `2e35844c90d3261b720031e616b53bd4820c36ba` (the base of the patches); if different: fetch and rebase
 - [ ] Decided about AI disclosure (ask the maintainer, or state it in the PR text); line `AI-DISCLOSURE: decide before submitting` replaced or removed in every `PR.md` text you paste
 - [ ] Identity set in the repository you commit from; `git log --format='%an <%ae>' -1` shows your name
 - [ ] Decided about the header of `src/rt/wave-live.[ch]` (section 4) before PR 3
