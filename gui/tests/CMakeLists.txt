@@ -65,6 +65,7 @@ lvd_gui_test(test_session_errors)
 lvd_gui_test(test_gui_options)
 add_dependencies(test_gui_options lvdsim-gui) # runs it with --version and --help
 lvd_gui_test(test_design_dialogs)
+lvd_gui_test(test_project_editing)
 lvd_gui_test(test_help_about)
 lvd_gui_test(test_verilog_source)
 lvd_gui_test(test_wave_setup)

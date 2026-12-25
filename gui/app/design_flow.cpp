@@ -8,6 +8,7 @@
 #include "app/library_pane.hpp"
 #include "app/portable_mode.hpp"
 #include "app/problems_pane.hpp"
+#include "app/project_pane.hpp"
 #include "app/project_session.hpp"
 #include "app/sim_window.hpp"
 #include "app/start_sim_dialog.hpp"
@@ -559,6 +560,12 @@ QDialog* DesignFlow::openNamed(const QString& text) {
     }
     if (name == QLatin1String("new-library") || name == QLatin1String("map-library"))
         return libraryDialog(name == QLatin1String("new-library"));
+    if (name == QLatin1String("project-settings"))
+        return window_->projectPane_->projectSettingsDialog();
+    if (name == QLatin1String("project-options")) // of what --project-select selected
+        return window_->projectPane_->editSelected();
+    if (name == QLatin1String("project-test"))
+        return window_->projectPane_->addTestDialog();
     return nullptr;
 }
 

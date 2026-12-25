@@ -67,7 +67,8 @@ public:
     UnitFinder& finder() noexcept { return finder_; }
 
     /// Opens a dialog by name for --show-dialog: compile[:file,file], simulate[:library.unit], new-library,
-    /// map-library. nullptr for an unknown name.
+    /// map-library, project-settings, project-options (of the selection), project-test. nullptr for an unknown
+    /// name or without a project.
     QDialog* openNamed(const QString& text);
     /// Replaces the question dialogs (tests). Without it nothing is confirmed when dialogs are off.
     using Question = std::function<bool(const QString& text)>;

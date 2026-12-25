@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/project_pane.hpp"
 
+#include "app/project_dialogs.hpp"
 #include "app/project_session.hpp"
 
 #include <QAction>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+
+#include <algorithm>
+#include <set>
+#include <utility>
 
 namespace lvd::gui {
 
@@ -117,15 +128,22 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
         [this] { session_->compile(build::Mode::OutOfDate); });
     add("compileAll", tr("All"), tr("Analyse every file of the project"),
         [this] { session_->compile(build::Mode::All); });
-    add("compileSelected", tr("Selected"), tr("Analyse the selected file and the files that depend on it"),
+    add("compileSelected", tr("Selected"), tr("Analyse the selected files and the files that depend on them"),
         [this] { compileSelected(); });
     toolBar_->addSeparator();
     add("addFiles", tr("Add..."), tr("Add source files to the selected library"),
         [this] { addFilesDialog(); });
-    add("removeItem", tr("Remove"), tr("Remove the selected file or test from the project"),
+    add("removeItem", tr("Remove"),
+        tr("Remove what is selected from the project; the files stay on the disk"),
         [this] { removeSelected(); });
-    add("moveUp", tr("Up"), tr("Move the file up in the compile order"), [this] { moveSelected(-1); });
-    add("moveDown", tr("Down"), tr("Move the file down in the compile order"), [this] { moveSelected(1); });
+    add("moveUp", tr("Up"), tr("Move the file up in the compile order, or the library or test in its list"),
+        [this] { moveSelected(-1); });
+    add("moveDown", tr("Down"),
+        tr("Move the file down in the compile order, or the library or test in its list"),
+        [this] { moveSelected(1); });
+    add("editOptions", tr("Options..."),
+        tr("Options of the selected files, library or test; of the project when nothing is selected"),
+        [this] { editSelected(); });
     toolBar_->addSeparator();
     add("simulateTest", tr("Simulate"), tr("Start the selected test in the simulator"), [this] {
         if (!selectedTest().isEmpty())
@@ -137,6 +155,42 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
             emit regressionRequested(t.isEmpty() ? QStringList() : QStringList{t});
         });
 
+    const auto addToMenu = [this](const char* name, const QString& text, auto fn) {
+        auto* a = new QAction(text, this);
+        a->setObjectName(name);
+        connect(a, &QAction::triggered, this, fn);
+        menuActions_ << a;
+    };
+    addToMenu("addLibrary", tr("Add library..."), [this] { addLibraryDialog(); });
+    addToMenu("addTest", tr("Add test..."), [this] { addTestDialog(); });
+    addToMenu("projectSettings", tr("Project settings..."), [this] { projectSettingsDialog(); });
+
+    diskBar_ = new QFrame(this);
+    diskBar_->setObjectName("diskBar");
+    diskBar_->setFrameShape(QFrame::StyledPanel);
+    diskBar_->setAutoFillBackground(true);
+    diskBar_->setBackgroundRole(QPalette::ToolTipBase);
+    diskBar_->setForegroundRole(QPalette::ToolTipText);
+    diskText_ = new QLabel;
+    diskText_->setWordWrap(true);
+    diskText_->setForegroundRole(QPalette::ToolTipText);
+    auto* reload = new QPushButton(tr("Reload"));
+    reload->setObjectName("diskReload");
+    auto* keep = new QPushButton(tr("Keep mine"));
+    keep->setObjectName("diskKeep");
+    auto* barLayout = new QHBoxLayout(diskBar_);
+    barLayout->setContentsMargins(6, 3, 6, 3);
+    barLayout->addWidget(diskText_, 1);
+    barLayout->addWidget(reload);
+    barLayout->addWidget(keep);
+    diskBar_->hide();
+    connect(reload, &QPushButton::clicked, this, [this] {
+        if (!session_->reload())
+            diskText_->setText(tr("It cannot be read again: %1").arg(session_->lastError()));
+    });
+    connect(keep, &QPushButton::clicked, session_, &ProjectSession::keepMine);
+    connect(session_, &ProjectSession::diskChanged, this, [this] { updateDiskBar(); });
+
     tree_ = new QTreeWidget(this);
     tree_->setColumnCount(2);
     tree_->setHeaderLabels({tr("Library / file / test"), tr("Status")});
@@ -144,11 +198,11 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
     tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    tree_->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     // The same actions as the tool bar in a context menu (the tool bar may be cut off in a narrow dock).
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tree_, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        if (QTreeWidgetItem* it = tree_->itemAt(pos))
+        if (QTreeWidgetItem* it = tree_->itemAt(pos); it != nullptr && !it->isSelected())
             tree_->setCurrentItem(it);
         QMenu menu(this);
         for (QAction* a : toolBar_->actions())
@@ -156,6 +210,8 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
                 menu.addSeparator();
             else if (qobject_cast<QWidgetAction*>(a) == nullptr)
                 menu.addAction(a);
+        menu.addSeparator();
+        menu.addActions(menuActions_.toList());
         menu.exec(tree_->viewport()->mapToGlobal(pos));
     });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { updateActions(); });
@@ -175,9 +231,13 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(toolBar_);
+    layout->addWidget(diskBar_);
     layout->addWidget(tree_);
 
-    connect(session_, &ProjectSession::projectChanged, this, [this] { rebuild(); });
+    connect(session_, &ProjectSession::projectChanged, this, [this] {
+        rebuild();
+        updateDiskBar();
+    });
     connect(session_, &ProjectSession::statusChanged, this, [this] { updateStatus(); });
     connect(session_, &ProjectSession::compileProgress, this, [this](int) { updateStatus(); });
     connect(session_, &ProjectSession::compileStarted, this, [this](int) { updateActions(); });
@@ -189,11 +249,15 @@ QAction* ProjectPane::action(const QString& objectName) const {
     for (QAction* a : toolBar_->actions())
         if (a->objectName() == objectName)
             return a;
+    for (QAction* a : menuActions_)
+        if (a->objectName() == objectName)
+            return a;
     return nullptr;
 }
 
 void ProjectPane::rebuild() {
     const auto sel = selectedFile();
+    const int selLibrary = selectedLibrary();
     const QString selTest = selectedTest();
     tree_->clear();
     if (!session_->isOpen()) {
@@ -225,6 +289,12 @@ void ProjectPane::rebuild() {
                              : tr("Verilog"));
             else
                 opts << tr("VHDL-%1").arg(QString::fromStdString(p.vhdlOf(sf)));
+            if (sf.relaxed)
+                opts << tr("relaxed");
+            for (const std::string& d : sf.defines)
+                opts << QStringLiteral("+define+") + QString::fromStdString(d);
+            for (const std::string& d : sf.incdirs)
+                opts << QStringLiteral("+incdir+") + QString::fromStdString(d);
             fi->setToolTip(0, session_->absolute(QString::fromStdString(sf.path)) + "\n" + opts.join(", "));
         }
     }
@@ -251,6 +321,8 @@ void ProjectPane::rebuild() {
     updateStatus();
     if (sel.first >= 0)
         selectFile(sel.first, sel.second);
+    else if (selLibrary >= 0)
+        selectLibrary(selLibrary);
     else if (!selTest.isEmpty())
         selectTest(selTest);
     updateActions();
@@ -312,6 +384,34 @@ std::pair<int, int> ProjectPane::selectedFile() const {
     return {sel.front()->data(0, kLibRole).toInt(), sel.front()->data(0, kFileRole).toInt()};
 }
 
+QVector<std::pair<int, int>> ProjectPane::selectedFiles() const {
+    QVector<std::pair<int, int>> out;
+    for (const QTreeWidgetItem* it : tree_->selectedItems())
+        if (it->data(0, kKindRole).toInt() == kFile)
+            out.push_back({it->data(0, kLibRole).toInt(), it->data(0, kFileRole).toInt()});
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool ProjectPane::selectLibrary(int library) {
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        if (QTreeWidgetItem* it = tree_->topLevelItem(i);
+            it->data(0, kKindRole).toInt() == kLibrary && it->data(0, kLibRole).toInt() == library) {
+            tree_->setCurrentItem(it);
+            return true;
+        }
+    return false;
+}
+
+int ProjectPane::selectedTestIndex() const {
+    const std::string name = selectedTest().toStdString();
+    const auto& tests = session_->project().tests;
+    for (std::size_t i = 0; i < tests.size(); ++i)
+        if (!name.empty() && tests[i].name == name)
+            return static_cast<int>(i);
+    return -1;
+}
+
 int ProjectPane::selectedLibrary() const {
     const QList<QTreeWidgetItem*> sel = tree_->selectedItems();
     if (sel.isEmpty())
@@ -359,20 +459,31 @@ void ProjectPane::updateActions() {
     set("compileOutOfDate", open && !busy);
     set("compileAll", open && !busy);
     set("compileSelected", open && !busy && hasFile);
-    set("addFiles", open && selectedLibrary() >= 0);
-    set("removeItem", open && (hasFile || hasTest));
-    const int count =
-        hasFile ? static_cast<int>(
-                      session_->project().libraries[static_cast<std::size_t>(file.first)].files.size())
-                : 0;
-    set("moveUp", hasFile && file.second > 0);
-    set("moveDown", hasFile && file.second + 1 < count);
+    set("addFiles", open && (selectedLibrary() >= 0 || session_->project().libraries.size() == 1));
+    const auto& p = session_->project();
+    const int lib = hasFile ? -1 : selectedLibrary(), test = selectedTestIndex();
+    set("removeItem", open && (hasFile || hasTest || lib >= 0));
+    int at = -1, count = 0; // what Up and Down move
+    if (hasFile && selectedFiles().size() == 1) {
+        at = file.second;
+        count = static_cast<int>(p.libraries[static_cast<std::size_t>(file.first)].files.size());
+    } else if (!hasFile && lib >= 0) {
+        at = lib;
+        count = static_cast<int>(p.libraries.size());
+    } else if (test >= 0) {
+        at = test;
+        count = static_cast<int>(p.tests.size());
+    }
+    set("moveUp", at > 0);
+    set("moveDown", at >= 0 && at + 1 < count);
+    for (const char* n : {"editOptions", "addLibrary", "addTest", "projectSettings"})
+        set(n, open);
     set("simulateTest", hasTest);
     set("regressTests", open && !session_->project().tests.empty() && !session_->regressionRunning());
 }
 
 void ProjectPane::addFilesDialog() {
-    const int lib = selectedLibrary();
+    const int lib = std::max(selectedLibrary(), session_->project().libraries.size() == 1 ? 0 : -1);
     if (lib < 0 || !dialogs_)
         return;
     const QStringList files =
@@ -382,31 +493,100 @@ void ProjectPane::addFilesDialog() {
 }
 
 void ProjectPane::removeSelected() {
-    const auto f = selectedFile();
-    if (f.first >= 0) {
-        session_->removeFile(f.first, f.second);
+    auto files = selectedFiles();
+    if (!files.isEmpty()) {
+        std::reverse(files.begin(), files.end()); // the places of the others stay right
+        for (const auto& [l, f] : std::as_const(files))
+            session_->removeFile(l, f);
         return;
     }
-    const QString t = selectedTest();
-    const auto& tests = session_->project().tests;
-    for (std::size_t i = 0; i < tests.size(); ++i)
-        if (QString::fromStdString(tests[i].name) == t) {
-            session_->removeTest(static_cast<int>(i));
-            return;
-        }
+    if (const int t = selectedTestIndex(); t >= 0) {
+        session_->removeTest(t);
+        return;
+    }
+    const int lib = selectedLibrary();
+    if (lib < 0)
+        return;
+    const auto& l = session_->project().libraries[static_cast<std::size_t>(lib)];
+    const QString text =
+        tr("Remove library %1 with %n file(s) from the project?\n\nNothing is deleted on the disk.", "",
+           static_cast<int>(l.files.size()))
+            .arg(QString::fromStdString(l.name));
+    const bool yes =
+        question_   ? question_(text)
+        : !dialogs_ ? false
+                    : l.files.empty() || QMessageBox::question(this, tr("lvdsim"), text) == QMessageBox::Yes;
+    if (yes)
+        session_->removeLibrary(lib);
 }
 
 void ProjectPane::moveSelected(int delta) {
     const auto f = selectedFile();
-    if (f.first >= 0 && session_->moveFile(f.first, f.second, delta))
-        selectFile(f.first, f.second + delta);
+    if (f.first >= 0) {
+        if (session_->moveFile(f.first, f.second, delta))
+            selectFile(f.first, f.second + delta);
+        return;
+    }
+    if (const int t = selectedTestIndex(); t >= 0) {
+        session_->moveTest(t, delta); // the selection follows its name
+        return;
+    }
+    if (const int l = selectedLibrary(); session_->moveLibrary(l, delta))
+        selectLibrary(l + delta);
 }
 
 void ProjectPane::compileSelected() {
-    const auto f = selectedFile();
-    const int idx = session_->fileIndex(f.first, f.second);
-    if (idx >= 0)
-        session_->compile(build::Mode::Selected, {idx});
+    std::set<int> files;
+    for (const auto& [l, f] : selectedFiles())
+        files.insert(session_->fileIndex(l, f));
+    if (!files.empty())
+        session_->compile(build::Mode::Selected, files);
+}
+
+void ProjectPane::updateDiskBar() {
+    const bool on = session_->changedOnDisk();
+    diskBar_->setVisible(on);
+    if (on)
+        diskText_->setText(
+            session_->modified()
+                ? tr("%1 was changed by another program. Reload it (what you changed here is lost) or keep "
+                     "your version, which the next save writes.")
+                      .arg(QFileInfo(session_->path()).fileName())
+                : tr("%1 was changed by another program.").arg(QFileInfo(session_->path()).fileName()));
+}
+
+namespace {
+
+QDialog* opened(QDialog* d) {
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->open();
+    return d;
+}
+
+} // namespace
+
+QDialog* ProjectPane::editSelected() {
+    if (!session_->isOpen())
+        return nullptr;
+    if (const auto files = selectedFiles(); !files.isEmpty())
+        return opened(new FileOptionsDialog(session_, files, this));
+    if (const int t = selectedTestIndex(); t >= 0)
+        return opened(new TestDialog(session_, t, this));
+    if (const int l = selectedLibrary(); l >= 0)
+        return opened(new ProjectLibraryDialog(session_, l, this));
+    return projectSettingsDialog();
+}
+
+QDialog* ProjectPane::addLibraryDialog() {
+    return session_->isOpen() ? opened(new ProjectLibraryDialog(session_, -1, this)) : nullptr;
+}
+
+QDialog* ProjectPane::addTestDialog() {
+    return session_->isOpen() ? opened(new TestDialog(session_, -1, this)) : nullptr;
+}
+
+QDialog* ProjectPane::projectSettingsDialog() {
+    return session_->isOpen() ? opened(new ProjectSettingsDialog(session_, this)) : nullptr;
 }
 
 } // namespace lvd::gui

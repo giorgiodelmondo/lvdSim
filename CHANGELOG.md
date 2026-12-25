@@ -13,11 +13,13 @@ All notable changes to this project are documented here. The format follows
 - GUI: **Compile files** dialog (Tools menu) for VHDL, Verilog and SystemVerilog: order, library, standard, defines, include folders, options.
   It shows the `vcom` and `vlog` commands, errors go to the Problems dock, and the last compilations can be repeated.
 - GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
+- GUI: projects are edited in the window: libraries, order, options of files, tests with generics, seeds and time limit, and settings.
 
 ### Changed
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
 
 ### Fixed
+- GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
 - A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
 - File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
 - GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.

@@ -489,6 +489,7 @@ private:
     void addProjectMenu();
     void addRecentProject(const QString& path);
     bool maybeSaveProject();
+    bool saveProject();
     void newProjectDialog();
     void openProjectDialog();
     void importProjectDialog();

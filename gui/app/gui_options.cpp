@@ -61,7 +61,7 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.projectSelect = v[0]; }},
         {"--regress", 0, "", Use::Always, "run every test of the project",
          [](O& o, const V&) { o.regress = true; }},
-        {"--show-dialog", 1, "NAME", Use::Always, "open a dialog: about, compile-libs, compile, simulate[:UNIT], new-library, map-library",
+        {"--show-dialog", 1, "NAME", Use::Always, "open a dialog: about, compile-libs, compile, simulate[:UNIT], new-library, map-library, project-settings, project-options, project-test",
          [](O& o, const V& v) { o.showDialog = v[0]; }},
         {"--dialog-page", 1, "N", Use::Always, "show this page (0 is the first) of the dialog",
          [](O& o, const V& v) { o.dialogPage = v[0].toInt(); }},

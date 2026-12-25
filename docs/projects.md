@@ -54,8 +54,9 @@ Rules:
 - Only whole lines starting with `#` (or `;`) are comments, so a value can hold `#` (`generic = MASK=16#FF#`, a regular expression).
 - A value in double quotes keeps leading and trailing spaces; `file` paths with spaces are quoted (`file = "src/my file.vhd"`).
 - Paths are relative to the directory of the project file unless absolute. Write forward slashes; they work on every platform.
-- Unknown keys are kept, written back and reported as warnings, so a newer file still opens. Saving from the GUI writes the file in
-  the canonical order shown above; comments of a hand-written file are not kept by a GUI save.
+- Unknown keys are kept, written back and reported as warnings, so a newer file still opens. Saving from the GUI changes only the
+  lines whose content changed: comments, blank lines, unknown keys and the order of the sections stay. **Save as** into another
+  folder rewrites the relative paths for that folder.
 
 ### `[project]`
 
@@ -202,8 +203,13 @@ Run regression, Rerun failed tests. Opening a project makes its directory the wo
 names and `lvdsim.ini` are relative to it, and every project library is visible to simulations started from the window (`-L`). The
 docks are described in the tutorial ([Projects, compiling and regressions](tutorial.md#projects-compiling-and-regressions)).
 
+Everything in the file can be edited in the window: files and libraries with their order and options, tests and the `[project]`
+settings. When another program changes the file, the Project dock shows a bar with **Reload** (take the file, changes in the window are
+lost) and **Keep mine**. Saving never replaces such a file silently: it asks whether to overwrite it, to reload it or to cancel.
+
 Headless (tests and screenshots): `lvdsim-gui --project F.lvdproj [--project-compile] [--regress] [--project-select NAME]
-[--project-touch FILE] [--import-do SCRIPT OUT.lvdproj] [--dock-width NAME W] --screenshot out.png`.
+[--project-touch FILE] [--import-do SCRIPT OUT.lvdproj] [--dock-width NAME W] --screenshot out.png`; `--show-dialog project-settings`, `project-options` or
+`project-test` shows one of the project dialogs.
 
 ## Design decisions
 

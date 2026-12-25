@@ -849,10 +849,19 @@ of an existing script, and the mappings of `lvdsim.ini`, into a project). Openin
   amber out of date (with the reason: changed, options changed, depends on another file, not analysed yet), red failed, a dashed ring
   for a missing file. **Compile** (F7, Project > Compile out-of-date) analyses only the files that changed and the files that depend
   on them, in dependency order; **All** analyses everything, **Selected** the selected file and its dependents. **Add...**, **Remove**,
-  **Up** and **Down** edit the file list (also in the context menu). Double-click a file to open it in Source.
+  **Up** and **Down** edit the file list, for several selected files too; they also work on libraries and tests. Double-click a file to
+  open it in Source.
+- **Options...** opens the options of the selected files (library, language, standard, defines, include folders), of a library (name and
+  folder) or of a test (top unit, generics with their types and defaults, script or commands, seeds, time limit, expected output).
+  The context menu and the **Project** menu have **Add library...**, **Add test...** and **Project settings...**.
+- Saving keeps the comments and the keys lvdsim does not know. When the project file changes on disk, a bar in the dock offers
+  **Reload** and **Keep mine**; saving asks before it replaces the changed file.
 - Errors and warnings of an analysis go to the **Problems** dock; double-click a row to open the file at that line.
 - Double-click a test (or **Simulate**) to analyse what is out of date and start that test in the simulator, with its generics and
   script.
+
+![Dialog of a test: top unit, generics table, script, seeds, time limit](images/project_test.png)
+
 - **Regress** (Project > Run regression) runs the tests as batch simulations, several at a time, in the **Regression** dock: status,
   time, number of errors and the first message per run; **Rerun failed**, **Log** (opens the run's log in Source), **Wave** (opens the
   run's waveform as a dataset, when the project records waveforms), **Coverage** (the coverage merged over all runs, when the project
@@ -1093,7 +1102,8 @@ in this order as soon as the simulator is idle, and the window stays. `lvdsim-gu
 
 Other options: `--send "cmd"` (repeatable, runs once the kernel is idle), `--process NAME`, `--transcript out.txt`, `--size W H`,
 `--hide-dock NAME` and `--show-dock NAME` (library, structure, objects, transcript, processes, breakpoints, source),
-`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog NAME` (`about`, `compile`, `simulate:work.tb`, `new-library`, `map-library`;
+`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog NAME` (`about`, `compile`, `simulate:work.tb`, `new-library`, `map-library`,
+`project-settings`, `project-options`, `project-test`;
 with `--dialog-page N` and `--dialog-size WxH`), `--show-dialog compile-libs [--dialog-vendor altera]
 [--dialog-install DIR] [--dialog-out DIR] [--dialog-run]`. For the GPU renderer use the real platform: `QT_QPA_PLATFORM=windows`, the default policy (no
 `LVDSIM_RENDERER`) and no `QT_QPA_FONTDIR`; a window opens for a moment and `--screenshot` waits for the first GPU frame.

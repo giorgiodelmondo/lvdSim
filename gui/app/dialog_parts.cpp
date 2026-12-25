@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/dialog_parts.hpp"
 
+#include <QApplication>
 #include <QDialog>
 #include <QDir>
 #include <QFileDialog>
@@ -35,6 +36,11 @@ QScrollArea* scrollPage(QWidget* page) {
     area->setWidgetResizable(true);
     area->setFrameShape(QFrame::NoFrame);
     area->setFocusPolicy(Qt::NoFocus); // the fields inside get the focus and are scrolled into view
+    // Qt scrolls when the focus moves inside the area only, not when it comes in from a button below it.
+    QObject::connect(qApp, &QApplication::focusChanged, area, [area](QWidget*, QWidget* now) {
+        if (now != nullptr && area->widget() != nullptr && area->widget()->isAncestorOf(now))
+            area->ensureWidgetVisible(now);
+    });
     return area;
 }
 
@@ -108,7 +114,8 @@ LinesEdit::LinesEdit(bool folders, QWidget* parent)
     edit_ = new QPlainTextEdit;
     edit_->setTabChangesFocus(true);
     edit_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    edit_->setMinimumHeight(edit_->fontMetrics().lineSpacing() * 3 + 12);
+    edit_->setFixedHeight(edit_->fontMetrics().lineSpacing() * 4 + 14);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
     row->addWidget(edit_, 1);

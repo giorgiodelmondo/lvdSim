@@ -3,6 +3,7 @@
 
 #include "sim/nvc_tool.hpp"
 
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -12,7 +13,9 @@
 #include <compile_runner.hpp>
 #include <diagnostics.hpp>
 #include <environment.hpp>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <project.hpp>
 #include <regression.hpp>
 #include <set>
@@ -44,7 +47,16 @@ public:
     bool open(const QString& path);
     /// A new project with one library `work`, written at once.
     bool create(const QString& path, const QString& name = {});
-    bool save();
+    /// Writes the project into the text it was read from (comments and unknown keys stay). Refused when the
+    /// file changed on disk since then (changedOnDisk()), unless `overwrite` is set.
+    bool save(bool overwrite = false);
+    /// The file is not what was read or written last (and the user did not choose to keep this version).
+    bool changedOnDisk() const;
+    /// Reads the file again; edits that were not saved are lost. When it cannot be read (an error in the new
+    /// text) the project stays as it is.
+    bool reload();
+    /// The changes on disk are to be overwritten by the next save.
+    void keepMine();
     bool saveAs(const QString& path);
     void close();
     bool isOpen() const noexcept { return open_; }
@@ -64,7 +76,18 @@ public:
     bool removeFile(int library, int file);
     /// Moves a file up (delta < 0) or down within its library.
     bool moveFile(int library, int file, int delta);
+    /// Name and folder of a library. A new name also goes into the top levels of the tests.
+    bool setLibrary(int library, const QString& name, const QString& path);
+    bool moveLibrary(int library, int delta);
+    /// Changes the options of several files, given as (library, file), as one edit.
+    bool editFiles(const QVector<std::pair<int, int>>& files,
+                   const std::function<void(lvd::tools::proj::SourceFile&)>& change);
+    bool setSettings(const lvd::tools::proj::Settings& settings);
     bool addTest(const lvd::tools::proj::Test& test);
+    bool setTest(int index, const lvd::tools::proj::Test& test);
+    bool moveTest(int test, int delta);
+    /// Why this cannot be the test at `index` (-1: a new one); empty when it can.
+    QString testProblem(int index, const lvd::tools::proj::Test& test) const;
     bool removeTest(int test);
     /// Replaces the whole project (import); the path stays.
     void setProject(lvd::tools::proj::Project p);
@@ -116,6 +139,8 @@ public:
 signals:
     void projectChanged(); ///< opened, closed or edited
     void statusChanged();
+    /// The project file was changed by another program; changedOnDisk() tells whether it still is.
+    void diskChanged();
     void compileStarted(int steps);
     void compileProgress(int fileIndex); ///< a file started or finished
     void compileFinished(int failed);
@@ -128,6 +153,7 @@ signals:
 
 private:
     void setError(const QString& e);
+    void watch();
     void touched();
     void compileTick();
     void regressionTick();
@@ -141,6 +167,11 @@ private:
     bool open_ = false;
     bool modified_ = false;
     QString path_, dir_, error_;
+    std::string text_;                      ///< the file as it was read or written last
+    std::optional<std::string> overridden_; ///< the text on disk the user chose to overwrite
+    QFileSystemWatcher watcher_;
+    QTimer watchTimer_;
+    bool toldChanged_ = false;
     std::vector<lvd::tools::build::FileStatus> statuses_;
     std::unique_ptr<lvd::tools::build::Runner> compiler_;
     QTimer compileTimer_;
