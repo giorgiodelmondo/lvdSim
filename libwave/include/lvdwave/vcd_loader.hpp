@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <lvdwave/result.hpp>
+#include <lvdwave/store.hpp>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace lvd::wave {
+
+/// What a loader noticed in a file it could read.
+struct LoadReport {
+    /// Things that were skipped or cut, each once ("line 120: value of an undeclared identifier ..., 3
+    /// times").
+    std::vector<std::string> warnings;
+    std::uint64_t bytes = 0; ///< size read
+    std::uint64_t lines = 0; ///< VCD only
+};
+
+/// Loads a value change dump (VCD, IEEE 1364 clause "Value change dump files") into a WaveStore.
+///
+/// Read are the four-state scalars and vectors, the nine-valued letters some VHDL simulators write, reals
+/// (`r`) and the common string extension (`s`). The file is read in blocks, so memory grows with the changes
+/// and not with the text; time is linear in the file size. A vector gets its range in the name
+/// ("count[7:0]"), as in FST files; two variables with one identifier share their data (alias).
+///
+/// A file cut in the middle of the value changes (a simulation that was killed) loads up to the cut, with a
+/// warning. An error is returned, with the line, for what cannot be trusted: no or unfinished declarations,
+/// a declaration that cannot be read, times that go back, a port dump (extended VCD), text that is no VCD.
+Result<WaveStore> loadVcd(const std::string& path, LoadReport* report = nullptr);
+
+enum class WaveFileFormat { Unknown, Fst, Vcd };
+
+/// Tells the format from the first bytes, not from the name. Unknown: neither, or not readable.
+WaveFileFormat detectWaveFile(const std::string& path);
+
+/// Loads a finished waveform file of either format.
+Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report = nullptr);
+
+} // namespace lvd::wave
