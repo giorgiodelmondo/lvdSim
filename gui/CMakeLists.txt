@@ -43,6 +43,7 @@ add_library(lvdgui_app STATIC
     sim/output_filter.cpp
     sim/nvc_session.cpp
     sim/nvc_tool.cpp
+    sim/tool_text.cpp
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
     sim/parsers/vhdl_aggregate.cpp

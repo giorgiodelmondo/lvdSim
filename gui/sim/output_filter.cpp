@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/output_filter.hpp"
 
+#include "sim/tool_text.hpp"
+
 #include <lvdwave/wave_commands.hpp>
 
 namespace lvd::gui {
@@ -31,6 +33,22 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         }
     }
 
+    // So is a UTF-8 character: cut, its line would be taken for text in the local code page.
+    if (pending_.isEmpty()) {
+        for (qsizetype k = 1; k <= 3 && k <= data.size(); ++k) {
+            const auto c = static_cast<unsigned char>(data.at(data.size() - k));
+            if (c < 0x80)
+                break;
+            const int length = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 0;
+            if (length > k) {
+                pending_ = data.right(k);
+                data.chop(k);
+            }
+            if (length > 0)
+                break;
+        }
+    }
+
     // Prompts become a marker byte, so that their position survives; they are shown as "% ".
     const char marker = '\x03';
     for (int pos = 0; (pos = data.indexOf(rawPrompt(), pos)) >= 0; pos += rawPrompt().size())
@@ -40,7 +58,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     data.replace(QByteArray("\x01", 1), QByteArray());
     data.replace(QByteArray("\x02", 1), QByteArray());
     data.replace("\r\n", "\n");
-    auto show = [marker](QByteArray b) { return QString::fromUtf8(b.replace(QByteArray(1, marker), "% ")); };
+    auto show = [marker](QByteArray b) { return decodeToolText(b.replace(QByteArray(1, marker), "% ")); };
     auto stripMarkers = [marker](QByteArray b) {
         while (b.startsWith(marker))
             b = b.mid(1);
@@ -73,7 +91,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
             // the last one before it, so count the prompts that are still ahead in this data.
             // The prompts on this line before the reply are not ahead of it.
             JsonLine r;
-            r.text = QString::fromUtf8(rest);
+            r.text = decodeToolText(rest);
             r.prompt = promptsTotal_ - static_cast<int>(data.mid(start + lead.size()).count(marker));
             out.text += show(lead);
             r.textOffset = out.text.size();

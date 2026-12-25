@@ -119,9 +119,9 @@ private slots:
         QCOMPARE(refs[0].start, 21);
         QCOMPARE(refs[0].length, 8);
 
-        refs = findSourceRefs("    > D:/work/src/top level.vhd:3"); // a blank in the path: the part after it
+        refs = findSourceRefs("    > D:/work/src/top level.vhd:3");
         QCOMPARE(refs.size(), 1);
-        QCOMPARE(refs[0].file, QString("level.vhd"));
+        QCOMPARE(refs[0].file, QString("D:/work/src/top level.vhd"));
 
         refs = findSourceRefs("    > D:/work/src/counter.vhdl:12:7 and C:\\x\\b.sv:4.");
         QCOMPARE(refs.size(), 2);

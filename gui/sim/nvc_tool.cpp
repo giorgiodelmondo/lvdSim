@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/nvc_tool.hpp"
 
+#include "sim/tool_text.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -37,7 +39,7 @@ bool NvcTool::start(const QStringList& args, Done done) {
     auto finish = [this, p, done](int code) {
         if (process_ != p)
             return;
-        const QString out = QString::fromLocal8Bit(p->readAll());
+        const QString out = decodeToolText(p->readAll());
         process_ = nullptr;
         p->deleteLater();
         emit busyChanged(false);
