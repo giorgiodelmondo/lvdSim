@@ -120,3 +120,21 @@ TEST_CASE("commands are written with Tcl quoting", "[choices]") {
     CHECK(text::tclCommand("vsim", {"-L", "a", "-gS=\"x y\"", "", "$v", "{", "C:\\a b\\"}) ==
           "vsim -L a {-gS=\"x y\"} {} {$v} \\{ C:\\\\a\\ b\\\\");
 }
+
+TEST_CASE("many files are compiled with several commands") {
+    CompileChoices c;
+    for (int i = 0; i < 1000; ++i)
+        c.files.push_back("some/folder/with/a/long/name/file_" + std::to_string(i) + ".vhd");
+    const auto cmds = compileCommands(c);
+    REQUIRE(cmds.size() > 1);
+    std::vector<std::string> all;
+    for (const auto& cmd : cmds) {
+        REQUIRE(cmd.words.front() == "-work");
+        std::size_t length = 0;
+        for (const auto& w : cmd.words)
+            length += w.size() + 3;
+        REQUIRE(length < 30000);
+        all.insert(all.end(), cmd.files.begin(), cmd.files.end());
+    }
+    REQUIRE(all == c.files);
+}

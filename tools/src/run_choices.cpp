@@ -15,6 +15,9 @@ constexpr std::pair<SdfChoice::Corner, const char*> kCorners[] = {{SdfChoice::Co
                                                                   {SdfChoice::Corner::Typ, "-sdftyp"},
                                                                   {SdfChoice::Corner::Max, "-sdfmax"}};
 
+/// A command line of Windows holds 32767 characters; nvc gets some more words than vcom or vlog.
+constexpr std::size_t kFilesPerCommand = 20000;
+
 void add(std::vector<std::string>& out, std::initializer_list<std::string> words) {
     out.insert(out.end(), words);
 }
@@ -125,12 +128,14 @@ std::vector<ToolCommand> compileCommands(const CompileChoices& c) {
     using proj::Language;
     std::vector<ToolCommand> out;
     std::optional<Language> last;
+    std::size_t length = 0;
     for (const std::string& f : c.files) {
         Language lang = proj::languageOf(f);
         if (lang == Language::Verilog && c.allSystemVerilog)
             lang = Language::SystemVerilog;
-        if (!last || *last != lang) {
+        if (!last || *last != lang || (length + f.size() > kFilesPerCommand && !c.singleUnit)) {
             last = lang;
+            length = 0;
             ToolCommand cmd;
             cmd.tool = lang == Language::Vhdl ? "vcom" : "vlog";
             std::vector<std::string>& w = cmd.words;
@@ -162,6 +167,7 @@ std::vector<ToolCommand> compileCommands(const CompileChoices& c) {
             }
             out.push_back(std::move(cmd));
         }
+        length += f.size() + 3;
         out.back().words.push_back(f);
         out.back().files.push_back(f);
     }

@@ -65,7 +65,8 @@ struct ToolCommand {
     std::vector<std::string> files; ///< the source files among the words
 };
 
-/// One command per run of neighbouring files with the same language, in the order of the files.
+/// One command per run of neighbouring files with the same language, in the order of the files (several when
+/// one command line would be too long).
 std::vector<ToolCommand> compileCommands(const CompileChoices& c);
 /// Why these choices cannot be compiled ("no files"); empty when they can.
 std::string compileProblem(const CompileChoices& c);
