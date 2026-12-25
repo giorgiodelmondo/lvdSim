@@ -42,8 +42,8 @@ starting at -1.
 `make check` on Linux: 17 on 03 and 07: 1561 regress tests, 1185 unit checks; all seventeen: 1614 regress tests, 1189 unit checks; 0 failed.
 
 **Sent so far (checked on GitHub on 2026-12-25; all open; the first six had no comment or review):** 01 is #1747, 02 is #1748, 03 is #1749 (2026-11-08);
-05 is #1759, 06 is #1760, 08 is #1761 (2026-11-14). 13 is #1806, 11 is #1807, 12 is #1808, 16 is #1809 (sent on 2026-12-25). #1760 and #1761 conflict with the present upstream master and need the rebased patches of
-their folders; #1759 does not have the correction of `vhierparam1` yet. Where the text below says that only 01 to 03 have been sent, it is older.
+05 is #1759, 06 is #1760, 08 is #1761 (2026-11-14). 13 is #1806, 11 is #1807, 12 is #1808, 16 is #1809 (sent on 2026-12-25). On 2026-12-25 upstream master `2e35844c9`
+was merged into the branches of #1759, #1760 and #1761, and #1759 got the correction of `vhierparam1`; each has the tree of its folder here. Where the text below says that only 01 to 03 have been sent, it is older.
 
 ## 2. What is in the folder
 
