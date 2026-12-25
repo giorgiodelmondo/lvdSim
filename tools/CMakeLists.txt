@@ -8,7 +8,10 @@ add_library(lvdtools STATIC
     src/vendor_libs.cpp
     src/coverage.cpp
     src/project.cpp
+    src/run_choices.cpp
     src/hdl_scanner.cpp
+    src/hdl_generics.cpp
+    src/plan_files.cpp
     src/compile_plan.cpp
     src/compile_runner.cpp
     src/diagnostics.cpp

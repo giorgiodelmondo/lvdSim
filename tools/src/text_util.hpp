@@ -84,6 +84,32 @@ inline std::string quoteWord(std::string_view w) {
     return r + "\"";
 }
 
+/// One Tcl word holding text exactly (a file name in a generated script): braces when they are safe, else
+/// every special character escaped.
+inline std::string tclWord(std::string_view text) {
+    if (!text.empty() && text.find_first_of("{}\\") == std::string_view::npos)
+        return "{" + std::string(text) + "}";
+    std::string out;
+    for (const char c : text) {
+        if (std::string_view("{}[]$\"\\; \t").find(c) != std::string_view::npos)
+            out += '\\';
+        out += c;
+    }
+    return out.empty() ? "{}" : out;
+}
+
+/// A command as it is typed in the transcript or a script: words that need it are quoted for Tcl.
+inline std::string tclCommand(std::string_view name, const std::vector<std::string>& words) {
+    std::string out(name);
+    for (const std::string& w : words) {
+        const bool plain =
+            !w.empty() && w.front() != '#' && w.find_first_of("{}[]$\"\\; \t\r\n") == std::string::npos;
+        out += ' ';
+        out += plain ? w : tclWord(w);
+    }
+    return out;
+}
+
 /// 64-bit FNV-1a, used for content hashes of source files (not cryptographic; detects edits).
 inline std::uint64_t fnv1a(std::string_view data, std::uint64_t h = 1469598103934665603ULL) {
     for (const char c : data) {

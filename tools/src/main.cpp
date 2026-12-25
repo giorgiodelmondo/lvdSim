@@ -3,8 +3,7 @@
 // is started with (copies or links named like the tool), or as `lvdsim-cli <tool> ...`. The environment
 // variables it understands are listed in docs/command-compat.md.
 #include "environment.hpp"
-#include "libraries.hpp"
-#include "library_map.hpp"
+#include "plan_files.hpp"
 #include "process.hpp"
 #include "project_cli.hpp"
 #include "translate.hpp"
@@ -39,7 +38,7 @@ class Output {
 public:
     /// Returns false when the file cannot be written.
     bool openLog(const std::string& path) {
-        log_.open(path, std::ios::binary | std::ios::trunc);
+        log_.open(fs::path(path), std::ios::binary | std::ios::trunc);
 #ifdef _WIN32
         _setmode(_fileno(stdout), _O_BINARY); // the simulator's output comes with its own line ends
 #endif
@@ -65,21 +64,6 @@ private:
     std::ofstream log_;
 };
 
-/// The ini file with the plan's mappings added and removed. Returns false when it cannot be written.
-bool updateMappings(const Plan& plan, const std::string& iniPath) {
-    if (plan.mappings.empty() && plan.removedMappings.empty())
-        return true;
-    std::string text = readTextFile(iniPath).value_or("");
-    for (const auto& [name, path] : plan.mappings)
-        text = withLibraryMapping(text, name, path);
-    for (const std::string& name : plan.removedMappings)
-        text = withoutLibraryMapping(text, name);
-    std::ofstream out(iniPath, std::ios::binary | std::ios::trunc);
-    out << text;
-    out.close();
-    return !out.fail();
-}
-
 int execute(const Plan& plan, const std::string& tool, const Environment& env) {
     Output output;
     const auto fail = [&](const std::string& text) {
@@ -103,36 +87,16 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
         return r.exitCode;
     }
 
-    for (const std::string& d : plan.directories) {
-        std::error_code ec;
-        fs::create_directories(d, ec);
-        if (ec)
-            return fail("cannot create directory '" + d + "': " + ec.message());
-    }
-
-    if (!updateMappings(plan, env.iniPath))
-        return fail("cannot write '" + env.iniPath + "'");
-
-    if (!plan.deleteLibrary.empty()) {
-        const std::string problem = deleteLibrary(plan.deleteLibrary);
-        if (!problem.empty())
-            return fail(problem);
-        output.out("Deleted library '" + plan.deleteLibrary + "'.\n");
-    }
-
-    if (!plan.message.empty())
-        output.out(plan.message);
-
-    for (const TempFile& f : plan.keepFiles) {
-        std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
-        out << f.contents;
-    }
+    const std::string problem =
+        applyPlanFiles(plan, env.iniPath, [&output](const std::string& text) { output.out(text); });
+    if (!problem.empty())
+        return fail(problem);
 
     std::vector<std::string> tempPaths;
     for (const TempFile& f : plan.files) {
         std::error_code ec;
         fs::create_directories(fs::path(f.path).parent_path(), ec);
-        std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
+        std::ofstream out(fs::path(f.path), std::ios::binary | std::ios::trunc);
         out << f.contents;
         tempPaths.push_back(f.path);
     }
@@ -203,7 +167,7 @@ bool answerAboutTool(const std::string& tool, const std::vector<std::string>& ar
 } // namespace
 
 int main(int argc, char** argv) {
-    std::vector<std::string> args(argv + 1, argv + argc);
+    std::vector<std::string> args = programArguments(argc, argv);
     std::string tool = toolNameFromProgram(argc > 0 ? argv[0] : "");
     if (tool == "lvdsim-cli" || tool == "lvdsim") {
         if (args.empty()) {

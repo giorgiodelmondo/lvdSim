@@ -21,6 +21,15 @@ struct LibraryInfo {
     std::vector<LibraryUnit> units; ///< sorted by name
 };
 
+/// One line of `nvc --list` (vdir).
+struct UnitKindEntry {
+    std::string name; ///< lower case, without the library; "tb-rtl" for an architecture
+    std::string kind; ///< as nvc says it: Entity, Architecture, Configuration, Verilog, Package, ...
+    /// Can be given to vsim as a top level.
+    bool canBeTop() const { return kind == "Entity" || kind == "Configuration" || kind == "Verilog"; }
+};
+std::vector<UnitKindEntry> parseUnitList(const std::string& text);
+
 /// Finds the libraries a user can see: the [Library] mappings of lvdsim.ini, plus every directory directly
 /// below `root` that NVC recognises as a library (it contains `_NVC_LIB`). Each is scanned for its units
 /// from the file names NVC uses (`WORK.T`, `WORK.T-A`, `WORK.T.elab`). Libraries are sorted by name and

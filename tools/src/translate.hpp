@@ -86,6 +86,11 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx);
 using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);
 Planner plannerFor(const std::string& tool);
 
+/// The words of a tool's command line in groups: an option together with its values ({"-L", "ieee"}), any
+/// other word alone.
+std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
+                                                   const std::vector<std::string>& args);
+
 /// What `<tool> -help` prints, made from the tool's option table; empty for an unknown tool.
 std::string toolHelp(const std::string& tool);
 
