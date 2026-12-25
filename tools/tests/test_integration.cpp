@@ -147,6 +147,26 @@ TEST_CASE("vlib, vcom and vsim -c run a design") {
     REQUIRE(sim.output.find("cnt=10") != std::string::npos);
 }
 
+TEST_CASE("a script with accented letters in its name") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    std::ofstream(sb.dir / fs::path(u8"avvio \u00e8.do"), std::ios::binary)
+        << "puts \"script ran \xC3\xA8\"\nsource {altro \xC3\xA8.tcl}\nquit -f\n";
+    std::ofstream(sb.dir / fs::path(u8"altro \u00e8.tcl"), std::ios::binary) << "puts \"second ran\"\n";
+    auto r = sb.run("vsim", {"-c", "-do", "do {avvio \xC3\xA8.do}", "t"}, {{"LC_ALL", "C.UTF-8"}});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("script ran") != std::string::npos);
+#ifndef _WIN32
+    // On Windows a script is read in the code page of the system.
+    CHECK(r.output.find("script ran \xC3\xA8\n") != std::string::npos);
+    CHECK(r.output.find("second ran") != std::string::npos);
+#endif
+}
+
 TEST_CASE("familiar simulator commands in a script") {
     Sandbox sb;
     REQUIRE_NVC(sb);
