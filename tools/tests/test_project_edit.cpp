@@ -115,6 +115,17 @@ TEST_CASE("comments move and go with their line", "[project-edit]") {
     CHECK(parseProject(t).project.libraries[0].files.size() == 2);
 }
 
+TEST_CASE("a file seen from another folder keeps its comment", "[project-edit]") {
+    const std::string was =
+        "[project]\nname = d\n\n[library work]\n# first\nfile = src/a.vhd\n# second\nfile = b.vhd sv\n";
+    ParseResult r = parseProject(was);
+    REQUIRE(r.ok());
+    for (SourceFile& f : r.project.libraries[0].files)
+        f.path = "../" + f.path;
+    CHECK(updateProjectText(was, r.project) == "[project]\nname = d\n\n[library work]\n# first\nfile = "
+                                               "../src/a.vhd\n# second\nfile = ../b.vhd sv\n");
+}
+
 TEST_CASE("sections are added, removed, renamed and moved", "[project-edit]") {
     Project p = parsed();
     p.libraries[1].name = "bench";
@@ -138,6 +149,14 @@ TEST_CASE("sections are added, removed, renamed and moved", "[project-edit]") {
     CHECK(has(t, "[test smoke]"));
     CHECK(has(t, "[test second]"));
     CHECK(has(t, "# end of file"));
+
+    p = parsed(); // one goes and an unrelated one comes: not a new name for the old one
+    p.libraries.erase(p.libraries.begin());
+    p.libraries.push_back({});
+    p.libraries.back().name = "more";
+    t = updateProjectText(kText, p);
+    CHECK(has(t, "[library more]"));
+    CHECK_FALSE(has(t, "utilities"));
     CHECK(writeProject(parsed(t)) == writeProject(p));
 }
 

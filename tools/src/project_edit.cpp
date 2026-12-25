@@ -38,6 +38,20 @@ bool isBlank(const std::string& s) {
     return trim(s).empty();
 }
 
+/// A renamed section still says something it said before; another one is new.
+bool related(const Section& a, const Section& b) {
+    if (a.lines.empty() && b.lines.empty())
+        return true;
+    const auto plain = [](std::string s) {
+        std::erase_if(s, [](char c) { return c == ' ' || c == '\t' || c == '"'; });
+        return s;
+    };
+    return std::any_of(a.lines.begin(), a.lines.end(), [&](const Line& x) {
+        return std::any_of(b.lines.begin(), b.lines.end(),
+                           [&](const Line& y) { return x.key == y.key && plain(x.raw) == plain(y.raw); });
+    });
+}
+
 Text split(std::string_view input) {
     Text t;
     std::vector<std::string> above;
@@ -136,6 +150,14 @@ void updateSection(Section& old, const Section& now) {
     take([&](std::size_t i, std::size_t k) {
         return now.lines[i].key == "file" && pathOf(now.lines[i]) == pathOf(old.lines[k]);
     });
+    // The same file seen from another folder ("save as" elsewhere), or moved to another one.
+    take([&](std::size_t i, std::size_t k) {
+        const auto nameOf = [](const Line& l) {
+            const std::string p = pathOf(l);
+            return p.substr(p.find_last_of("/\\") + 1);
+        };
+        return now.lines[i].key == "file" && nameOf(now.lines[i]) == nameOf(old.lines[k]);
+    });
     // `generic = N=1` changed to `generic = N=2` is the same line.
     take([&](std::size_t i, std::size_t k) {
         if (now.lines[i].key != "generic" && now.lines[i].key != "map")
@@ -222,7 +244,7 @@ std::string updateProjectText(std::string_view original, const Project& project)
     Text was = split(bom ? original.substr(3) : original);
     const Text now = canonical(project);
 
-    // Sections by kind and name; what is left over in the same number was renamed.
+    // Sections by kind and name; what is left over in the same number and alike was renamed.
     std::vector<int> match(now.sections.size(), -1);
     std::vector<bool> used(was.sections.size(), false);
     for (const bool byName : {true, false}) {
@@ -241,7 +263,7 @@ std::string updateProjectText(std::string_view original, const Project& project)
                 continue;
             for (std::size_t k = 0; match[i] < 0 && k < was.sections.size(); ++k)
                 if (!used[k] && was.sections[k].kind == n.kind &&
-                    (!byName || lower(was.sections[k].name) == lower(n.name))) {
+                    (byName ? lower(was.sections[k].name) == lower(n.name) : related(was.sections[k], n))) {
                     match[i] = static_cast<int>(k);
                     used[k] = true;
                 }
