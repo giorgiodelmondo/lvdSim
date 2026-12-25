@@ -328,5 +328,5 @@ the window; never in headless runs).
 - Debug menu and toolbar: Continue (F5, `run -json`), Step Into (F11, `step -into -json`), Step Over (F10, `step -over -json`), Step Out
   (Shift+F11, `step -out -json`). While stopped, Run (with a time), Step delta and Step time are disabled; a refused typed command shows
   the kernel's error in the transcript and in the status bar (`Refused while stopped: ...`).
-- Headless: `--breakpoint FILE:LINE` (as a gutter click, before the `--send` commands), `--frame N` (select a Call Stack frame after
+- Headless: `--breakpoint FILE:LINE` (as a gutter click; the bare name of a source of the design is enough; before the `--send` commands), `--frame N` (select a Call Stack frame after
   them), `--show-dock stack|locals`.

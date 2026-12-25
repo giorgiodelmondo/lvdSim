@@ -145,6 +145,10 @@ public:
     /// Gutter click: sets a line breakpoint, or removes the one on that line. Kept in the settings for the
     /// design and sent to the simulator when it runs (else at the next start). Returns true when it was set.
     bool toggleLineBreakpoint(const QString& file, int line);
+    /// Sets a line breakpoint in a file named as `breakpoint add` takes it: a path, or the last components of
+    /// one ("dut.vhd"). A file that is not found from the current directory is looked up by the simulator, or
+    /// among the files of the open project; a name nobody knows is reported in the transcript.
+    void addLineBreakpoint(const QString& file, int line);
     void setLineBreakpointEnabled(const QString& file, int line, bool enabled);
     void deleteLineBreakpoint(const QString& file, int line);
     const LineBreakpointList& lineBreakpoints() const noexcept { return lineBps_; }

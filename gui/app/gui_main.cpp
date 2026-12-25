@@ -148,8 +148,7 @@ int main(int argc, char** argv) {
             const auto at = gui::splitLineSpec(b);
             if (!at)
                 return 8;
-            if (w.lineBreakpoints().indexOf(at->file, at->line) < 0)
-                w.toggleLineBreakpoint(at->file, at->line);
+            w.addLineBreakpoint(at->file, at->line);
             if (!w.waitUntilIdle())
                 return 3;
         }

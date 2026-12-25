@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added
