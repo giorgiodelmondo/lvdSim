@@ -2164,7 +2164,8 @@ GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
     GpuFrame f;
     f.size = size;
     f.background = palette_.background;
-    f.tileClip = QRect(QPoint(0, 0), size);
+    // Column 0 belongs to the border of the wave area: QPainter clips the rows there too.
+    f.tileClip = QRect(QPoint(1, 0), QSize(std::max(0, size.width() - 1), size.height()));
     if (!store_)
         return f;
 
@@ -2172,23 +2173,21 @@ GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
     ViewState view = view_;
     view.widthPx = W;
 
-    // No data after the end of the run: a faint tint behind everything else.
-    {
-        const int x = std::max(0, noDataLeft() - waveLeft());
-        if (x < W)
-            f.rects.push_back({static_cast<float>(x), 0, static_cast<float>(W - x), static_cast<float>(H),
-                               Rgba::from(noDataTint())});
-    }
-
-    // The grid first, as in the QPainter path, and the border of the wave area.
+    // The grid first, as in the QPainter path.
     for (double t : rulerTicks(view, 80.0)) {
         const int x = static_cast<int>(std::lround(view.xAt(t)));
         if (x >= 0 && x < W)
             f.rects.push_back(
                 {static_cast<float>(x), 0, 1, static_cast<float>(H), Rgba::from(palette_.grid)});
     }
-    f.rects.push_back({0, 0, 1, static_cast<float>(H), Rgba::from(palette_.grid)});
 
+    // No data after the end of the run: a faint tint over the grid, behind the rows.
+    {
+        const int x = std::max(0, noDataLeft() - waveLeft());
+        if (x < W)
+            f.rects.push_back({static_cast<float>(x), 0, static_cast<float>(W - x), static_cast<float>(H),
+                               Rgba::from(noDataTint())});
+    }
     auto requests = std::make_shared<std::unordered_map<TileKey, TileRequest, TileKeyHash>>();
     const double tpp = view_.timePerPixel;
     const double tileTime = IRenderer::kTileWidth * tpp;
@@ -2241,6 +2240,8 @@ GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
             requests->emplace(key, req);
         }
     }
+
+    f.rects.push_back({0, 0, 1, static_cast<float>(H), Rgba::from(palette_.grid)}); // the border, on top
 
     const Palette pal = palette_;
     f.geometryFor = [requests, pal](const GpuTileDraw& d) {
