@@ -80,6 +80,8 @@ add_library(lvdgui_app STATIC
     app/sim_window_coverage.cpp
     app/sim_window_source.cpp
     app/sim_window_wave_setup.cpp
+    app/sim_window_wavefile.cpp
+    app/wave_file.cpp
     app/sim_window_help.cpp
     app/project_session.cpp
     app/project_pane.cpp

@@ -68,5 +68,6 @@ add_dependencies(test_gui_options lvdsim-gui) # runs it with --version and --hel
 lvd_gui_test(test_help_about)
 lvd_gui_test(test_verilog_source)
 lvd_gui_test(test_wave_setup)
+lvd_gui_test(test_wave_file)
 lvd_gui_test(test_console_commands)
 add_dependencies(test_console_commands lvdsim-cli)

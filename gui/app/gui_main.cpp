@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // lvdsim-gui: the simulation window. Started by `vsim` without -c, or directly:
 //   lvdsim-gui [vsim options] [<library>.]<top>
+//   lvdsim-gui FILE.fst|FILE.vcd (a finished waveform, without a simulation)
 // `lvdsim-gui --help` lists the options (the table is in app/gui_options.cpp). With --screenshot the program
 // runs without user: it does what the options ask, saves the window as an image and exits (0, or the number
 // of the step that failed). Without it the window stays open and app/startup_actions.cpp does the options
@@ -95,6 +96,8 @@ int main(int argc, char** argv) {
     }
 
     bool simulationFailed = false;
+    if (!o.waveFile.isEmpty() && !w.openWaveFile(o.waveFile) && headless)
+        return 2;
     if (!o.vsimArgs.isEmpty()) {
         simulationFailed = !w.startSimulation(o.vsimArgs);
         if (simulationFailed && headless)

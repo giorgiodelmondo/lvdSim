@@ -259,6 +259,18 @@ brought back with the **View** menu.
   cursor (the yellow one when there is only one) is in view, zooming keeps it where it is on the screen, so a cursor at 0 fs keeps
   the start of the run at the left edge; without a visible cursor the buttons zoom around the middle and the wheel around the pointer.
 
+- **Zoom to a range**: hold Ctrl and drag over the waves; Escape while dragging cancels. `C` shows what lies between the active cursor and
+  the next one. **Backspace** goes back to the zoom before, Shift+Backspace forth again (panning is not a step).
+- **Named and locked cursors**: Wave > Cursors (also in the context menu) names the active cursor and locks it. A locked cursor has a dashed
+  line and stays where it is: a click moves another cursor, or adds one. Between two cursors the label shows the time and, when there is
+  room, the frequency: `20 ns, 50 MHz`.
+- **Row names**: Wave > Row names shows the full path, the name alone or the last 2 to 4 levels. The tool tip of a name is always the full
+  path. The choice is kept for the next start; rows with a label of their own show the label.
+- **Many rows**: Ctrl+A selects all, Ctrl+C and Ctrl+V copy and paste rows (also as `add wave` commands from and to an editor). `/` opens a
+  field above the names that finds a row by a part of its name or a pattern with `*`; Enter goes to the next one, Escape closes it.
+- The same from the console or a script: `wave zoom range 100ns 250ns`, `wave zoom full|in|out|previous|next|cursors`,
+  `wave cursor add -time 100ns -name start -lock 1`, `wave cursor delete -all`, `configure wave -namecolwidth 200 -signalnamewidth 1`.
+
 #### Arranging signals: groups, dividers, rename, move
 
 Select rows in the name column (click, Ctrl-click, Shift-click; the Up and Down arrows walk the selection) and arrange them.
@@ -415,6 +427,21 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
 - Verilog memories (`reg [7:0] mem [0:1023]`) are not in the waveform yet, and loading or changing memory contents from the GUI needs
   simulator support that does not exist yet.
 
+### A waveform file without a simulation
+
+**File > Open waveform file...** (Ctrl+O), a file dropped on the window, `lvdsim-gui run.fst` or `vsim -view run.vcd` show a finished
+waveform, FST or VCD. Sim and Objects show the hierarchy of the file, and adding rows, cursors, Find value, expressions, compare, the List
+window, layouts and formats work as with a simulation. The status bar says `Waveform file, no simulation`; Run and the step buttons are
+off, and the console takes `add`, `delete`, `wave`, `configure wave`, `view` and `do`.
+
+- When the file changes (the simulation that writes it ran again), it is read again by itself once it has stopped growing: rows, cursors
+  and zoom stay. **File > Reload when the file changes** switches that off, **Reload waveform file** does it by hand. A file that cannot be
+  read, for example because it is not finished, leaves the old data in the window, with a line in the Transcript.
+- Opening another file keeps the rows if it has at least one of their signals (another run of the same design), else the window starts empty.
+- More files on the command line, or dropped together, are datasets next to the first one. While a simulation runs, a file is opened as a
+  dataset too.
+- Starting a simulation closes the file. The rows stay, so a recorded run and a new one can be looked at with the same rows.
+
 ### Expression signals, datasets and compare
 
 ![Expression rows computed from the counter, the handshake and the data bus](images/wave_expressions.png)
@@ -424,7 +451,7 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
   text while you type and names the column of an error. From the console: `add wave -expr {valid and ready} -label handshake`.
   Double-click the row's name to edit it. It follows the run, takes a radix, a colour and the analog display, and the edge and
   value searches work on it. `add list -expr {...}` puts one in the List window.
-- **File > Open dataset...** opens a finished FST file (for example a recording of a known good run) next to the simulation.
+- **File > Open dataset...** opens a finished FST or VCD file (for example a recording of a known good run) next to the simulation.
   Its signals are `ref:/tb/dut/q` in commands and expressions: `add wave ref:/cmp_tb/cnt`, `add wave -expr {cnt /= ref:/cmp_tb/cnt}`.
 - **Compare with dataset > ref** (context menu, on selected signals) adds the dataset's copy and a red compare row that is high
   where the two differ; **Compare waveforms...** compares whole waveforms (optionally one scope, with a time tolerance) and adds a
@@ -881,6 +908,9 @@ add wave -radix unsigned {/tb_mixed/sample[7:0]}
 ...
 add wave -radix hex -label sample_hex {/tb_mixed/sample[7:0]}
 ```
+
+The end of the file keeps the column widths, the cursors with their names and the zoom, as `configure wave`, `wave cursor` and
+`wave zoom` commands. Versions before 0.3 load the rows and pass over these lines.
 
 Loading it into a fresh session of the same design (the transcript says `Loaded 10 row(s) from ...mixed_wave.do`) restores all rows:
 

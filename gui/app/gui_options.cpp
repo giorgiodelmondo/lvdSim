@@ -2,7 +2,9 @@
 #include "app/gui_options.hpp"
 
 #include "app/about_info.hpp"
+#include "app/wave_file.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -39,7 +41,7 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.showDocks << v[0]; }},
         {"--hide-dock", 1, "NAME", Use::Always, "hide a dock",
          [](O& o, const V& v) { o.hideDocks << v[0]; }},
-        {"--dataset", 1, "[NAME=]FILE", Use::Always, "open a finished FST waveform next to the simulation (repeatable)",
+        {"--dataset", 1, "[NAME=]FILE", Use::Always, "open a finished FST or VCD waveform next to the simulation (repeatable)",
          [](O& o, const V& v) { o.datasets << v[0]; }},
         {"--breakpoint", 1, "FILE:LINE", Use::Always, "set a breakpoint on a source line, before --send (repeatable)",
          [](O& o, const V& v) { o.lineBreakpoints << v[0]; }},
@@ -118,6 +120,37 @@ const std::vector<Option>& optionTable() {
 }
 // clang-format on
 
+/// Takes the waveform files out of the words for vsim (see GuiOptions::waveFile).
+void takeWaveFiles(GuiOptions& o) {
+    QStringList files, scripts, rest;
+    for (qsizetype i = 0; i < o.vsimArgs.size(); ++i) {
+        const QString& a = o.vsimArgs[i];
+        const bool value = i + 1 < o.vsimArgs.size();
+        if (a == QLatin1String("-view") && value)
+            files << o.vsimArgs[++i];
+        else if (a == QLatin1String("-do") && value)
+            scripts << o.vsimArgs[++i];
+        else if (a != QLatin1String("-gui"))
+            rest << a;
+    }
+    if (std::all_of(rest.begin(), rest.end(), looksLikeWaveFile)) {
+        files << rest;
+        if (files.isEmpty())
+            return;
+        o.vsimArgs.clear();
+        o.waveFile = files.takeFirst();
+        for (qsizetype i = scripts.size(); i-- > 0;)
+            o.sends.prepend(scripts[i].endsWith(QLatin1String(".do"), Qt::CaseInsensitive)
+                                ? QStringLiteral("do {%1}").arg(scripts[i])
+                                : scripts[i]);
+    } else if (!files.isEmpty()) {
+        for (qsizetype i = o.vsimArgs.size() - 1; i-- > 0;)
+            if (o.vsimArgs[i] == QLatin1String("-view"))
+                o.vsimArgs.remove(i, 2);
+    }
+    o.datasets = files + o.datasets;
+}
+
 } // namespace
 
 GuiOptions parseGuiOptions(const QStringList& args) {
@@ -146,6 +179,7 @@ GuiOptions parseGuiOptions(const QStringList& args) {
             needScreenshot << a;
         i += found->values;
     }
+    takeWaveFiles(o);
     if (!o.headless())
         o.withoutEffect = needScreenshot;
     return o;
@@ -159,7 +193,8 @@ QString guiHelpText() {
     QString t = guiVersionText() + QStringLiteral("\n\n"
                                                   "Usage: lvdsim-gui [options] [vsim options] "
                                                   "[<library>.]<design unit>\n"
-                                                  "       lvdsim-gui [options] --project FILE.lvdproj\n\n"
+                                                  "       lvdsim-gui [options] --project FILE.lvdproj\n"
+                                                  "       lvdsim-gui [options] FILE.fst|FILE.vcd ...\n\n"
                                                   "Words that are not listed here are read as vsim options "
                                                   "and the design unit to simulate.\n"
                                                   "Without a design unit the window opens empty.\n\n");

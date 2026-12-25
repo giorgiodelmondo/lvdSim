@@ -15,6 +15,7 @@
 #include "app/source_pane.hpp"
 #include "app/structure_pane.hpp"
 #include "app/transcript_widget.hpp"
+#include "app/wave_file.hpp"
 #include "rhi/rhi_wave_canvas.hpp"
 #include "wave/find_value_dialog.hpp"
 #include "wave/icons.hpp"
@@ -91,6 +92,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     , env_(std::move(environment))
     , settingsFile_(std::move(settingsFile)) {
     buildUi();
+    setupWaveFile();
     connect(structure_, &StructurePane::scopeSelected, objects_, &ObjectsPane::setScope);
     connect(library_, &LibraryPane::simulateRequested, this,
             [this](const QString& unit) { startChosenDesign({unit}); });
@@ -367,6 +369,7 @@ void SimWindow::buildUi() {
 
     // Menus
     QMenu* file = menuBar()->addMenu(tr("&File"));
+    addWaveFileActions(file);
     file->addAction(tr("&Save wave layout..."), this, [this] { saveLayout(); });
     file->addAction(tr("&Load wave layout..."), this, [this] { loadLayout(); });
     file->addAction(tr("Save wave &format (.do)..."), this, [this] { saveWaveFormatDialog(); });
@@ -382,7 +385,7 @@ void SimWindow::buildUi() {
     QAction* openDs = file->addAction(tr("Open &dataset..."), this, [this] { openDatasetDialog(); });
     openDs->setObjectName("openDataset");
     openDs->setToolTip(
-        tr("Open a finished FST waveform next to the simulation, to show and compare its signals"));
+        tr("Open a finished waveform (FST or VCD) next to the simulation, to show and compare its signals"));
     QMenu* closeDs = file->addMenu(tr("&Close dataset"));
     closeDs->setObjectName("closeDatasetMenu");
     connect(closeDs, &QMenu::aboutToShow, this, [this, closeDs] {
@@ -404,6 +407,8 @@ void SimWindow::buildUi() {
     connect(waveMenu, &QMenu::aboutToShow, this, [this, waveMenu] {
         qDeleteAll(waveMenu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
         waveMenu->clear();
+        wave_->populateViewMenu(waveMenu);
+        waveMenu->addSeparator();
         wave_->populateArrangeMenu(waveMenu);
         waveMenu->addSeparator();
         wave_->populateDerivedMenu(waveMenu);
@@ -638,6 +643,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         tempFiles_ << QString::fromStdString(f.path);
     }
 
+    leaveWaveFile();
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
     store_ = std::make_shared<WaveStore>();
     reader_ = std::make_unique<LiveReader>(liveFile_.toStdString());
@@ -914,7 +920,10 @@ NvcSession::WaitDecision SimWindow::askWaitOrKill(NvcSession::Unresponsive what,
 
 void SimWindow::sendCommand(const QString& command) {
     if (!session_.running()) {
-        transcript_->appendNote(tr("** No simulation is running (Simulation > Start)."));
+        if (waveFileOpen())
+            waveFileCommand(command, false);
+        else
+            transcript_->appendNote(tr("** No simulation is running (Simulation > Start)."));
         return;
     }
     if (command.contains(QLatin1Char('\n'))) {
@@ -1636,6 +1645,10 @@ void SimWindow::noteWaitingCommand() {
 }
 
 void SimWindow::sendTypedCommand(const QString& command) {
+    if (!session_.running() && waveFileOpen()) {
+        waveFileCommand(command, true);
+        return;
+    }
     const int index = session_.commandsSent();
     sendCommand(command);
     static const QRegularExpression script(QStringLiteral("^\\s*(do|source)\\b"));
@@ -1725,7 +1738,10 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
     }
     // "add wave ..." etc. need the signal definitions, which are in the stream before the shell is ready
     pollNow();
-    const bool byScript = !typedCommands_.contains(commandIndex);
+    windowCommand(words, !typedCommands_.contains(commandIndex));
+}
+
+bool SimWindow::windowCommand(const QStringList& words, bool byScript) {
     if (words.size() >= 2 && words[0] == "add" && words[1] == "wave") {
         applyingScript_ = byScript;
         addWaveNotice(words.mid(2));
@@ -1735,11 +1751,11 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         const auto req = parseAddWave(toStd(words.mid(2)));
         if (!req.ok()) {
             transcript_->appendNote("** " + QString::fromStdString(req.error()));
-            return;
+            return true;
         }
         if (list_->model()->store() == nullptr) {
             transcript_->appendNote(tr("** add list: the design has no signal definitions yet"));
-            return;
+            return true;
         }
         QString why;
         if (list_->addList(req.value(), &why) == 0)
@@ -1749,7 +1765,7 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         const auto req = parseAddMem(toStd(words.mid(2)));
         if (!req.ok()) {
             transcript_->appendNote("** " + QString::fromStdString(req.error()));
-            return;
+            return true;
         }
         showMemoryDock();
         QString err;
@@ -1773,7 +1789,12 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         applyingScript_ = byScript;
         deleteNotice(words);
         applyingScript_ = false;
+    } else if (words[0] == "wave" || words[0] == "configure" || words[0].startsWith("WaveRestore")) {
+        viewNotice(words);
+    } else {
+        return false;
     }
+    return true;
 }
 
 void SimWindow::addWaveNotice(const QStringList& words) {
@@ -1825,6 +1846,7 @@ void SimWindow::pollNow() {
 
     if (r.definitionsCompleted) {
         wave_->setStore(store_);
+        retimeDatasets();
         objects_->setStore(store_.get());
         transcript_->completer().setStore(store_.get());
         list_->setStore(store_);
@@ -1848,6 +1870,8 @@ void SimWindow::pollNow() {
 }
 
 bool SimWindow::waitUntilIdle(int timeoutMs) {
+    if (!session_.running() && waveFileOpen())
+        return waitForWaveFile(timeoutMs);
     if (!session_.running() && finished_) {
         pollNow();
         return true;
@@ -1956,6 +1980,8 @@ void SimWindow::updateStatus() {
         state = session_.busy()    ? tr("Running...")
                 : stoppedAtSource_ ? tr("Stopped at a source line")
                                    : tr("Ready");
+    else if (waveFileOpen())
+        state = tr("Waveform file, no simulation: %1").arg(waveFilePath());
     else if (finished_)
         state = tr("Simulation ended");
     else
@@ -1967,8 +1993,9 @@ void SimWindow::updateStatus() {
         // the one to show.
         timeLabel_->setText(tr("Now: %1").arg(formatFemtoseconds(lastStop_.nowFs)));
     } else if (store_ && storeAttached_) {
-        timeLabel_->setText(tr("Now: %1").arg(QString::fromStdString(
-            formatTime(static_cast<double>(store_->endTime()), store_->timescaleExponent()))));
+        timeLabel_->setText((waveFileOpen() ? tr("End: %1") : tr("Now: %1"))
+                                .arg(QString::fromStdString(formatTime(static_cast<double>(store_->endTime()),
+                                                                       store_->timescaleExponent()))));
     } else {
         timeLabel_->setText({});
     }
@@ -1979,6 +2006,7 @@ void SimWindow::updateStatus() {
     const bool idle = live && !session_.busy();
     runAction_->setEnabled(live && !stopped);
     runAllAction_->setEnabled(live);
+    runLength_->setEnabled(!waveFileOpen());
     stopAction_->setEnabled(live);
     // Also while a break is pending: pressed again it offers to kill the simulator.
     breakAction_->setEnabled(session_.canInterrupt() || (live && session_.interruptPending()));
@@ -2236,8 +2264,7 @@ void SimWindow::restoreSession() {
 }
 
 void SimWindow::openDatasetDialog() {
-    const QString p = QFileDialog::getOpenFileName(this, tr("Open dataset"), {},
-                                                   tr("FST waveforms (*.fst);;All files (*)"));
+    const QString p = QFileDialog::getOpenFileName(this, tr("Open dataset"), {}, waveFileFilter());
     if (!p.isEmpty() && !openDataset(p))
         QMessageBox::warning(this, tr("Open dataset"), lastError_);
 }
@@ -2268,11 +2295,11 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
     if (wave_->datasetNames().contains(dsName))
         return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    auto loaded = lvd::wave::loadFst(path.toStdString());
+    const WaveFileContents loaded = readWaveFile(path);
     QApplication::restoreOverrideCursor();
-    if (!loaded.ok())
-        return fail(tr("open dataset: %1").arg(QString::fromStdString(loaded.error())));
-    auto st = std::make_shared<WaveStore>(std::move(loaded).value());
+    if (!loaded.store)
+        return fail(tr("open dataset: %1").arg(loaded.error));
+    std::shared_ptr<WaveStore> st = loaded.store;
     if (store_ && st->timescaleExponent() != store_->timescaleExponent()) {
         auto re = lvd::wave::retimeStore(*st, store_->timescaleExponent());
         if (!re.ok())

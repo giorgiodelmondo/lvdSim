@@ -103,6 +103,7 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-c`, `-batch` | wrapped: batch mode |
 | `-do "cmds"` or `-do file` | wrapped: a string is written to a temporary script; scripts run after `lvdcompat.tcl` |
 | no `-do` | wrapped: interactive `nvc -i` shell |
+| `-view file` | wrapped: shows a finished waveform in the GUI, without a simulation. FST and VCD (told apart by their contents); repeatable, the files after the first are datasets; `-do` runs a script of `add wave` and similar commands on it. No library is needed. An error together with `-c` or a design unit |
 | `-lib lib`, `-L lib` | wrapped |
 | `-g<name>=<value>`, `-G<name>=<value>` (also `-g name=value`) | wrapped, also in the GUI (see "Generic overrides" below): a plain `-gNAME` becomes `nvc -e --generic-default=*.NAME=...` (every instance without a generic-map value, and the top level), a plain `-GNAME` becomes `-g*.NAME=...` (every instance), a name with a path becomes `-g<path>.NAME=...` (that instance); needs the fork (change set 10). For the same name `-G` wins over `-g`, otherwise the last one wins. Hierarchical names `/top/inst/NAME` or `inst/NAME` become `inst.NAME`, generate iterations included (`/tb/gen(1)/u/NAME` becomes `gen(1).u.NAME`). Values: integers, reals, enumeration literals, `x"A5"` as nvc reads them; `"text"` loses its outer quotes (`""` inside is one quote); based integers `16#FF#` are converted to decimal. A malformed override is an error, a value of the wrong type fails the elaboration |
 | `-wlf file` | wrapped: waveform written as `file.fst` (`.wlf` is replaced); needs the fork |
@@ -203,7 +204,12 @@ These have no counterpart in the classic command set; they work on a project fil
 | `delete list [pattern...]` | wrapped | GUI: removes the matching List columns, all with `*` or no pattern; batch: no effect |
 | `add mem [-wordsperline n] [-addressradix r] [-dataradix r] path...` | wrapped | GUI: shows the memory in the Memory dock with these settings (radix names as for `add wave`); the memory must be in the waveform (`-lvdarrays`); no effect in batch mode |
 | `view memory`, `view list`, `view objects` ... | wrapped | GUI: shows the named docks (memory, list, objects or signals, transcript, source, processes, breakpoints, structure, library); `view wave` is accepted; no effect in batch mode |
-| `log`, `wave`, `configure`, `transcript`, `onerror`, `onbreak`, `onElabError` | accepted | no effect; each says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
+| `wave zoom full\|in [f]\|out [f]\|range T1 T2\|previous\|next\|cursors` | wrapped | GUI: the zoom of the wave window. `previous` and `next` (also `last`) go through the zooms before, `cursors` shows the span between the active cursor and its neighbour. Times like `100ns`, `{1.5 us}`; a number without a unit is in ns |
+| `wave cursor add\|configure\|active\|see\|delete` | wrapped | GUI: cursors by number (from 1) or name: `add [-time T] [-name N] [-lock 0\|1]`, `configure [C]` with the same options, `active C`, `see [C]`, `delete [C]`, `delete -all`; at most 8 cursors |
+| `configure wave -namecolwidth P -valuecolwidth P -signalnamewidth N` | wrapped | GUI: column widths in pixels; `N` path levels in the name column, 0 for the full path. Other options are passed over |
+| `WaveRestoreZoom {T1} {T2}`, `WaveRestoreCursors {{name} {T} lock}...` | wrapped | GUI: as saved wave formats write them |
+| `wave`, `WaveRestoreZoom`, `WaveRestoreCursors`, `configure` in batch mode; `configure` of anything but `wave` | accepted | no effect, with a note |
+| `log`, `transcript`, `onerror`, `onbreak`, `onElabError` | accepted | no effect; each says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
 | `add log` | accepted | no effect |
 | `restart [-nobreakpoint] [-noforce]` | fork (12) | back to time zero in the same process, Tcl state, breakpoints and forces kept (options drop them; a list of values and times starts again from time zero); a design analysed again after the start is not reloaded. `-f`, `-force`, `-nowave`, `-nolist`, `-nolog` are ignored. The GUI sends it for Restart and starts a new process when libraries changed |
 | `coverage save [file]` | fork (13) | lvdsim's own: writes the coverage counts so far of a design elaborated with coverage; the GUI's Simulation > Refresh coverage |
@@ -266,6 +272,9 @@ so edit, `vcom`, `restart` works. `--load-format`, `--dataset`, `--cursor`, `--s
 above); **Stop** breaks a run first, then exits the simulator, and asks Wait or Kill when it has not exited after 3 s (also on closing
 the window; never in headless runs).
 
+`lvdsim-gui FILE.fst|FILE.vcd` (or `-view FILE`, or File > Open waveform file) shows a finished waveform without a simulation; `add`, `delete`,
+`wave`, `configure wave`, `view` and `do` work on it, other commands say that they need a simulation.
+
 ### Layout and the Library dock (GUI)
 
 - Default layout: **Library** and **Sim** are tabs of the top left dock, **Objects** is below it, the waveform fills the middle,
@@ -287,7 +296,7 @@ the window; never in headless runs).
 
 - Wave context menu / Wave menu: **Add expression signal...**, **Edit expression...** (or double-click an expression row),
   **Add from dataset**, **Compare with dataset**, **Compare waveforms...**, **Next / Previous difference**. File menu: **Open dataset...**
-  (a finished FST file; its signals are `name:/path`), **Close dataset**. Details in expressions.md.
+  (a finished FST or VCD file; its signals are `name:/path`), **Close dataset**. Details in expressions.md.
 - Headless: `--dataset NAME=FILE.fst`, and the `--wave-op` commands `expr NAME TEXT`, `compare-with DATASET ROW[,ROW] [TOLERANCE]`,
   `compare-datasets REF TEST [SCOPE] [TOLERANCE]` (`-` for the simulation) and `difference next|prev`.
 

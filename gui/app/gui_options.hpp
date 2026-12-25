@@ -15,6 +15,9 @@ namespace lvd::gui {
 struct GuiOptions {
     bool showVersion = false, showHelp = false;
     QStringList vsimArgs; ///< everything that is not an option of the window: given to the simulator start
+    /// A waveform file to show without a simulation: `-view FILE`, or FILE.fst / FILE.vcd instead of a design
+    /// unit. More files, and -view next to a design unit, are datasets. With a file, -do is a --send.
+    QString waveFile;
 
     // ---- used by the window and by headless runs
     QString settingsFile;

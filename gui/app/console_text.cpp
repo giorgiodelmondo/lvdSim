@@ -104,6 +104,24 @@ QStringList splitTopLevelCommands(const QString& script) {
     return out;
 }
 
+QStringList splitCommandLine(const QString& line) {
+    QStringList out;
+    QString part;
+    const auto take = [&] {
+        if (!part.trimmed().isEmpty())
+            out << part.trimmed();
+        part.clear();
+    };
+    for (const QChar c : line) {
+        if ((c == QLatin1Char(';') || c == QLatin1Char('\n')) && tclCommandComplete(part))
+            take();
+        else
+            part += c;
+    }
+    take();
+    return out;
+}
+
 QString oneLineCommand(const QString& command) {
     QString c = command;
     c.remove(QLatin1Char('\r'));

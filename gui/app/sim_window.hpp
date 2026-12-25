@@ -53,6 +53,7 @@ class RegressionPane;
 class SourcePane;
 class StructurePane;
 class TranscriptWidget;
+class WaveFile;
 class WaveToolBar;
 class WaveWidget;
 
@@ -373,7 +374,28 @@ public:
     /// Returns false (and sets lastError()) if a name is unknown or the edit was refused.
     bool applyWaveOp(const QString& op);
 
+    // ---- a waveform file without a simulation (sim_window_wavefile.cpp) ------------------------------
+    /// Shows a finished waveform (FST or VCD): its hierarchy in Sim and Objects, its signals in the wave,
+    /// List and Memory windows. There are no run commands then; a simulation that is started closes the file.
+    /// The rows stay when the file has at least one of their signals. While a simulation runs, the file is
+    /// opened as a dataset next to it instead. False (reported, lastError()) if it cannot be read: nothing
+    /// changes.
+    bool openWaveFile(const QString& path);
+    /// The same for a file the user chose: asks about unsaved wave rows first.
+    bool openChosenWaveFile(const QString& path);
+    void closeWaveFile();
+    /// Reads the file again in the background; rows, cursors and zoom stay. Done by itself when the file
+    /// changes, unless switched off (File menu, kAutoReloadKey). waveFileReloaded() follows.
+    void reloadWaveFile();
+    bool waveFileOpen() const;
+    QString waveFilePath() const;
+    WaveFile* waveFile() const noexcept { return waveFile_; }
+    bool waitForWaveFile(int timeoutMs = 30000); ///< until a reload in progress ended
+    static constexpr const char* kAutoReloadKey = "wave/autoReload";
+    static constexpr const char* kNameLevelsKey = "wave/nameLevels";
+
 signals:
+    void waveFileReloaded();
     void simulationStarted();
     /// A run or step reply was read (a breakpoint hit is `reply.breakpoint`).
     void stopped(const lvd::gui::RunReply& reply);
@@ -397,6 +419,8 @@ private:
     void syncRenderer();
     void buildUi();
     void onNotice(const QStringList& words, int commandIndex);
+    /// add, delete, view, wave ... on this window; false for another command.
+    bool windowCommand(const QStringList& words, bool byScript);
     void addWaveNotice(const QStringList& words);
     void deleteNotice(const QStringList& words);
     /// A command typed in the console: the rows it adds or deletes are changes of the user.
@@ -447,6 +471,17 @@ private:
     void startDialog();
     void cleanupTemp();
     void openDatasetDialog();
+    // waveform file without a simulation (sim_window_wavefile.cpp)
+    void setupWaveFile();
+    void addWaveFileActions(QMenu* file);
+    void viewNotice(const QStringList& words);
+    void waveFileCommand(const QString& line, bool typed);
+    void showFileStore(const std::shared_ptr<lvd::wave::WaveStore>& store, bool sameFile);
+    void noteFileWarnings(const QStringList& warnings);
+    /// Closes the file as closeWaveFile() does, without a word (a simulation starts).
+    void leaveWaveFile();
+    /// Datasets count time in the unit of the current waveform: converts those that do not.
+    void retimeDatasets();
     // wave setup (sim_window_wave_setup.cpp)
     bool maybeSaveWaveSetup(const QString& question);
     bool confirmDesign(const QStringList& vsimArgs);
@@ -506,6 +541,7 @@ private:
     std::shared_ptr<lvd::wave::WaveStore> store_;
     std::unique_ptr<lvd::wave::LiveReader> reader_;
     bool storeAttached_ = false;
+    WaveFile* waveFile_ = nullptr;
     QStringList lastArgs_;
     QString tempDir_;
     QString liveFile_;

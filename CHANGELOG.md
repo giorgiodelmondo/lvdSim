@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- GUI: waveform files without a simulation, FST and VCD: File > Open waveform file, `lvdsim-gui run.vcd`, `vsim -view run.fst`, or a file
+  dropped on the window. The file is read again when it changes; rows, cursors and zoom stay. Datasets can be VCD files too.
+- GUI: Ctrl+drag zooms to a range, `C` between two cursors, Backspace and Shift+Backspace go back and forth through the zooms.
+- GUI: cursors have names and can be locked; the distance between two cursors is also shown as a frequency.
+- GUI: row names with the full path, the name alone or the last levels (Wave > Row names).
+- GUI: select all, copy, paste and find rows.
+- `wave zoom`, `wave cursor`, `configure wave`, `WaveRestoreZoom` and `WaveRestoreCursors` control the wave window.
+
+### Changed
+- A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
+
+### Fixed
+- The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added

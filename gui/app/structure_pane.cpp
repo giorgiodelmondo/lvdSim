@@ -5,6 +5,7 @@
 #include <QHeaderView>
 #include <QMenu>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 namespace lvd::gui {
@@ -57,6 +58,20 @@ void StructurePane::setStore(const WaveStore* store) {
     populate(root, kRootScope);
     root->setExpanded(true);
     tree_->setCurrentItem(root);
+}
+
+QString StructurePane::currentScope() const {
+    const QTreeWidgetItem* item = tree_->currentItem();
+    return item != nullptr ? item->data(0, kPathRole).toString() : QString();
+}
+
+void StructurePane::selectScope(const QString& path) {
+    for (QTreeWidgetItemIterator it(tree_); *it != nullptr; ++it)
+        if ((*it)->data(0, kPathRole).toString() == path) {
+            tree_->setCurrentItem(*it);
+            tree_->scrollToItem(*it);
+            return;
+        }
 }
 
 void StructurePane::populate(QTreeWidgetItem* parent, ScopeId scope) {

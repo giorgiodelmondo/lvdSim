@@ -686,8 +686,18 @@ proc add {what args} {
 proc delete {what args} { ::lvd::notify delete $what {*}$args }
 proc view {args} { ::lvd::notify view {*}$args }   ;# GUI: shows the named windows (view memory, view list)
 proc log {args} { ::lvd::note log "vsim -wlf or -lvdwave records every signal, and so does the GUI" }
-proc wave {args} { ::lvd::note wave "zoom and cursors of the wave window are not controlled by commands; add wave is" }
-proc configure {args} { ::lvd::note configure "window settings are made in the GUI" }
+# Zoom, cursors and columns of the wave window: the GUI reads them (libwave, view_commands.hpp). The last two are
+# in wave formats that were saved by other tools.
+foreach ::lvd::command {wave WaveRestoreZoom WaveRestoreCursors} {
+    proc $::lvd::command {args} [string map [list %c $::lvd::command] {
+        if {$::lvd::gui} { ::lvd::notify %c {*}$args; return }
+        ::lvd::note %c "there is no wave window without the GUI"
+    }]
+}
+proc configure {args} {
+    if {$::lvd::gui && [lindex $args 0] eq "wave"} { ::lvd::notify configure {*}$args; return }
+    ::lvd::note configure "configure wave sets the columns of the wave window in the GUI, there is nothing else to set"
+}
 proc transcript {args} { ::lvd::note transcript "vsim -c -l <file> writes everything that is printed to a file" }
 proc onerror {args} { ::lvd::note onerror "an error always ends the script" }
 proc onbreak {args} { ::lvd::note onbreak "a script goes on after a run was interrupted" }

@@ -375,6 +375,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-batch", 0, Use::Handled, nullptr, "the same as -c"},
         {"-gui", 0, Use::Handled, nullptr, "open the GUI (the default)"},
         {"-do", 1, Use::Handled, nullptr, "<file or commands>  run a script, or commands separated by ;"},
+        {"-view", 1, Use::Handled, nullptr,
+         "<file>  show a finished waveform (FST or VCD) in the GUI, without a simulation; repeatable"},
         {"-lib", 1, Use::Handled, nullptr, "<lib>  library of the design unit (default work)"},
         {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
         {"-l", 1, Use::Handled, nullptr,
@@ -932,11 +934,26 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     if (!plan.ok())
         return plan;
 
+    const bool batch = p.has("-c") || p.has("-batch");
+    if (p.has("-view")) {
+        if (batch)
+            plan.error = "-view shows a waveform in the GUI, it does not go with -c";
+        else if (!p.positional.empty())
+            plan.error = "-view shows a waveform without a simulation: the design unit '" +
+                         p.positional.front() + "' does not go with it";
+        if (plan.ok()) {
+            plan.gui = true;
+            for (const std::string& f : p.allValues("-view"))
+                plan.guiArgs.insert(plan.guiArgs.end(), {"-view", f});
+            for (const std::string& s : p.allValues("-do"))
+                plan.guiArgs.insert(plan.guiArgs.end(), {"-do", s});
+        }
+        return plan;
+    }
     if (p.positional.empty()) {
         plan.error = "no design unit given; usage: vsim -c [options] [<library>.]<top>";
         return plan;
     }
-    const bool batch = p.has("-c") || p.has("-batch");
     const bool gui = !batch;
     if (batch)
         plan.logFile = p.value("-l");

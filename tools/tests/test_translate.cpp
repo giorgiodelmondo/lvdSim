@@ -325,6 +325,19 @@ TEST_CASE("vsim without -do starts the interactive shell") {
     REQUIRE(planVsim({"-batch", "top"}, makeCtx()).ok());
 }
 
+TEST_CASE("vsim -view shows files and needs no library") {
+    const Context none = makeCtx({});
+    auto p = planVsim({"-view", "a.fst", "-quiet", "-view", "b.vcd", "-do", "wave.do"}, none);
+    REQUIRE(p.ok());
+    REQUIRE(p.gui);
+    REQUIRE(p.calls.empty());
+    REQUIRE(p.guiArgs == Args{"-view", "a.fst", "-view", "b.vcd", "-do", "wave.do"});
+    REQUIRE(planVsim({"-gui", "-view", "a.fst"}, none).ok());
+    REQUIRE(planVsim({"-c", "-view", "a.fst"}, none).error.find("-c") != std::string::npos);
+    REQUIRE(planVsim({"-view", "a.fst", "work.top"}, makeCtx()).error.find("work.top") != std::string::npos);
+    REQUIRE_FALSE(planVsim({"-view"}, none).ok());
+}
+
 TEST_CASE("vsim generics, libraries and waveform files") {
     Context c = makeCtx({"work", "other"});
     c.libs.set("unisim", "/u/unisim");
