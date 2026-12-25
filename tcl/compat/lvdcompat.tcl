@@ -51,7 +51,9 @@ namespace eval ::lvd {
             ms      { set mult 1000000000000 }
             default { set mult 1000000000000000 }
         }
-        return [expr {wide(round($value * $mult))}]
+        set fs [expr {round($value * $mult)}]
+        if {$fs > 0x7fffffffffffffff} { return -code error "the time \"$text\" is too large" }
+        return $fs
     }
 
 }
@@ -82,7 +84,6 @@ proc restart {args} {
     set result [::lvd::nativeRestart {*}$opts]
     set ::lvd::reached 0
     incr ::lvd::restarts
-    if {"-noforce" in $opts} { set ::lvd::forces {} }
     return $result
 }
 
@@ -167,8 +168,6 @@ rename noforce ::lvd::nativeNoforce
 rename deposit ::lvd::nativeDeposit
 
 namespace eval ::lvd {
-    variable forces {}   ;# name -> value of the forces given, for the list when the kernel cannot print it
-
     # The name as the kernel knows it: as written, else in lower case (VHDL names have no case). An unknown
     # name is returned as written, for the kernel's own message.
     proc signalName {name} {
@@ -281,9 +280,7 @@ namespace eval ::lvd {
 
         if {[isVerilogType $type]} {
             set keyword [lindex [split $type " \["] 0]
-            if {$keyword in {real shortreal realtime}} {
-                return -code error "the simulator cannot set Verilog signals of type $keyword"
-            }
+            if {$keyword in {real shortreal realtime}} { return [list [plainNumber $value]] }
             if {!$known} { return [list $value] }
             set width [string length $current]
             if {[regexp {^'(.)'$} $value -> c]} { set value $c }
@@ -301,7 +298,8 @@ namespace eval ::lvd {
         }
         if {[regexp {^'.'$} $current]} {   ;# std_logic, bit, character and similar
             if {[string length $value] == 1} { return [list $value '$value' '[string toupper $value]'] }
-            if {[regexp {^'.'$} $value]} { return [list $value [string toupper $value]] }
+            # As many as above, in the same order: assign takes the same position for all values of a list.
+            if {[regexp {^'.'$} $value]} { return [list $value $value [string toupper $value]] }
             if {[regexp {^(\d+#|0[xXbBoO]|\d*'[sS]?[bodhBODH])} $value]} { return [list '[vectorBits $value 1]'] }
             return [list $value]
         }
@@ -314,93 +312,134 @@ namespace eval ::lvd {
             }
             return [list $value]
         }
-        if {[regexp {^-?\d+$} $current]} { return [list [plainNumber $value]] }
+        if {[string is double -strict $current]} { return [list [plainNumber $value]] }
         return [list $value]
     }
 
-    # Runs `command name value` (force or deposit) with the first spelling the kernel takes and returns its
-    # result; *used is the spelling. The message for the last one is the error otherwise.
-    proc assignSignal {command opts name value usedVar} {
-        upvar 1 $usedVar used
-        if {[catch {signalValues $name $value} candidates]} {
-            return -code error "[string tolower [string range $command 6 end]] $name: $candidates"
+    # Runs `command name value ?time? ?value time ...?` (force or deposit) with the first spelling of the values
+    # the kernel takes; pairs is a list of values and times, a time may be {}. A complaint about anything but a
+    # value (an unknown name, times out of order) ends the search, so that it is the message the user gets.
+    proc assign {command opts name pairs {tail {}}} {
+        set lists {}
+        set most 1
+        foreach {value time} $pairs {
+            if {[catch {signalValues $name $value} candidates]} {
+                return -code error "[string tolower [string range $command 6 end]] $name: $candidates"
+            }
+            lappend lists $candidates $time
+            set most [expr {max($most, [llength $candidates])}]
         }
-        foreach used $candidates {
-            if {![catch {$command {*}$opts $name $used} result options]} { return $result }
+        for {set i 0} {$i < $most} {incr i} {
+            set words {}
+            foreach {candidates time} $lists {
+                lappend words [lindex $candidates [expr {min($i, [llength $candidates] - 1)}]]
+                if {$time ne {}} { lappend words $time }
+            }
+            if {![catch {$command {*}$opts $name {*}$words {*}$tail} result options]} { return $result }
+            if {![string match "value * is not valid for *" $result]} { break }
         }
         return -options $options $result
     }
 
-    # The forced signals. The kernel stops its list with an error at a signal of a type it cannot print (real);
-    # then the list comes from the commands that were given.
-    proc listForces {} {
-        variable forces
-        set printable 1
-        dict for {name value} $forces {
-            if {[catch {nativeExamine $name} message] && [string match "*cannot display*" $message]} {
-                set printable 0
-            }
+    # Takes a time from the front of the list in wordsVar, as one word ({5 ns}, 5ns) or two (5 ns), and returns
+    # it as the kernel wants it. As for run, a time needs a unit, except zero.
+    proc takeTime {wordsVar} {
+        upvar 1 $wordsVar words
+        set words [lassign $words time]
+        if {[regexp {^[\d.]+$} $time] && [regexp -nocase {^([fpnum]?s|sec)$} [lindex $words 0]]} {
+            set words [lassign $words unit]
+            append time " " $unit
         }
-        if {$printable} { return [nativeForce] }
-        dict for {name value} $forces { puts [list force $name $value] }
+        if {[regexp {^\s*0*\.?0+\s*$} $time]} { return "0 fs" }
+        if {[catch {timeToFs $time} fs]} {
+            return -code error "force: $fs; a time is a number with a unit, such as {5 ns} or 5ns"
+        }
+        return "$fs fs"
     }
 
-    proc forgetForce {name} {
-        variable forces
-        foreach known [dict keys $forces] {
-            if {$known eq $name || $name eq "*" || [string first "${name}(" $known] == 0
-                || [string first "${name}\[" $known] == 0} {
-                dict unset forces $known
+    # The values and times of a force as a flat list: `0 0, 1 {5 ns}, 0 7 ns`. Commas may stand anywhere
+    # between the pairs (`0 0,1 5ns`), the whole list may be one word, and the commas may be missing. A comma
+    # in a character, a string or parentheses belongs to the value.
+    proc forcePairs {words} {
+        set groups {}
+        set group {}
+        foreach w $words {
+            set atoms [regexp -all -inline {'.'|"[^"]*"|\((?:[^()]|\([^()]*\))*\)|\{[^{}]*\}|.} $w]
+            if {"," ni $atoms} { lappend group $w; continue }
+            set word {}
+            foreach a [concat $atoms [list " "]] {
+                if {$a ne "," && ![string is space $a]} {
+                    append word [expr {[string length $a] > 1 ? [string trim $a "{}"] : $a}]
+                    continue
+                }
+                if {$word ne {}} { lappend group $word; set word {} }
+                if {$a eq ","} { lappend groups $group; set group {} }
             }
         }
+        lappend groups $group
+
+        set pairs {}
+        foreach group $groups {
+            if {[llength $group] == 0} { return -code error "force: a value is missing before or after a comma" }
+            while {[llength $group] > 0} {
+                set group [lassign $group value]
+                if {[llength $group] > 0} {
+                    lappend pairs $value [takeTime group]
+                } elseif {$pairs eq {}} {
+                    lappend pairs $value "0 fs"   ;# the first value may come without a time: now
+                } else {
+                    return -code error "force: the value '$value' has no time"
+                }
+            }
+        }
+        return $pairs
     }
 }
 
+# force <signal> <value> [<time>][, <value> <time>]... [-repeat <time>] [-cancel <time>]: times count from now. The
+# kernel plays the list; force without a signal lists what is forced and the values still to come.
 proc force {args} {
-    set usage "usage: force \[-freeze|-drive|-deposit\] <signal> <value>"
+    set usage "usage: force \[-freeze|-drive|-deposit\] <signal> <value> \[<time>\]\[, <value> <time>\]...\
+        \[-repeat <time>\] \[-cancel <time>\]"
     set positional {}
     set opts {}
+    set tail {}
     set deposit 0
-    set timed 0
-    for {set i 0} {$i < [llength $args]} {incr i} {
-        set a [lindex $args $i]
+    while {[llength $args] > 0} {
+        set args [lassign $args a]
         switch -- $a {
             -freeze - -drive { continue }
             -deposit { set deposit 1; continue }
-            -json { lappend opts -json; continue }
-            -repeat - -r - -cancel - -c { set timed 1; incr i; continue }
+            -json { set opts -json; continue }
+            -repeat - -r - -cancel - -c {
+                if {[llength $args] == 0} { return -code error "force: $a needs a time; $usage" }
+                lappend tail [expr {$a in {-repeat -r} ? "-repeat" : "-cancel"}] [::lvd::takeTime args]
+                continue
+            }
         }
         if {[llength $positional] == 0 && [string match -* $a]} {
             return -code error "force: unknown option $a; $usage"
         }
         lappend positional $a
     }
-    if {[llength $positional] == 0 && !$timed && !$deposit} { return [::lvd::listForces] }
+    if {[llength $positional] == 0 && $tail eq {} && !$deposit} { return [::lvd::nativeForce {*}$opts] }
     if {[llength $positional] < 2} { return -code error $usage }
-    set times [join [lassign $positional name value] " "]
 
-    # `force s 1 0` (now) is an ordinary force. A value at a later time cannot be done from here: a force given
-    # between two runs acts at the time of the last event, so the edges would be at the wrong times.
-    if {$timed || [string first "," "$value $times"] >= 0
-        || ($times ne {} && ![regexp -nocase {^0+(\.0+)?\s*([fpnum]?s|sec)?$} $times])} {
-        return -code error "force $name: values at later times (time lists, -repeat, -cancel) are not supported;\
-            nothing was forced. Drive the signal in the testbench, or give one force before each run"
-    }
-
+    set pairs [::lvd::forcePairs [lassign $positional name]]
     set name [::lvd::signalName $name]
-    if {$deposit} { return [::lvd::assignSignal nativeDeposit $opts $name $value used] }
-    set result [::lvd::assignSignal nativeForce $opts $name $value used]
-    ::lvd::forgetForce $name
-    dict set ::lvd::forces $name $used
-    return $result
+    if {$deposit} {
+        if {$tail ne {} || [llength $pairs] != 2 || [lindex $pairs 1] ne "0 fs"} {
+            return -code error "force -deposit $name: takes one value, which acts now; nothing was changed"
+        }
+        return [::lvd::assign nativeDeposit $opts $name [list [lindex $pairs 0] {}]]
+    }
+    return [::lvd::assign nativeForce $opts $name $pairs $tail]
 }
 
 proc noforce {args} {
     set names {}
     foreach n $args { lappend names [expr {$n eq "*" ? $n : [::lvd::signalName $n]}] }
-    set result [::lvd::nativeNoforce {*}$names]
-    foreach n $names { ::lvd::forgetForce $n }
-    return $result
+    return [::lvd::nativeNoforce {*}$names]
 }
 
 proc deposit {args} {
@@ -408,12 +447,12 @@ proc deposit {args} {
     while {[lindex $args 0] eq "-json"} { lappend opts -json; set args [lrange $args 1 end] }
     if {[llength $args] != 2} { return -code error "usage: deposit <signal> <value>" }
     lassign $args name value
-    return [::lvd::assignSignal nativeDeposit $opts [::lvd::signalName $name] $value used]
+    return [::lvd::assign nativeDeposit $opts [::lvd::signalName $name] [list $value {}]]
 }
 
 # --- examine -----------------------------------------------------------------------------------
 # The native examine looks names up exactly as written, prints vectors of std_logic in binary whatever the
-# radix, prints unsigned and signed as an aggregate of characters, and cannot print a real. VHDL names are not
+# radix, and prints unsigned and signed as an aggregate of characters. VHDL names are not
 # case sensitive (`/dut/REG_DATA` is `/dut/reg_data`) and a radix is expected to apply to vectors too, so this
 # wrapper retries a name that is not found in lower case, writes one-dimensional arrays of bits as bit strings
 # and converts them to the radix asked for (hexadecimal, octal, unsigned, decimal/signed). -json is passed
@@ -446,17 +485,7 @@ namespace eval ::lvd {
             && ![catch {examineName $opts $lower} lowered]} {
             return $lowered
         }
-        if {[string match "*cannot display type*" $value] && ![catch {examineReal $name} real]} { return $real }
         return -options $options $value
-    }
-
-    # A real signal, which the native command cannot print, read through the VHPI commands of the shell.
-    proc examineReal {name} {
-        set root [::vhpi::handle RootInst [::vhpi::null]]
-        set path [string map {/ :} [string trimleft $name /]]
-        set value [::vhpi::get_value [::vhpi::handle_by_name $path $root]]
-        if {![string is double -strict $value]} { return -code error "not a real" }
-        return $value
     }
 
     # The bits of a value that is a vector of std_logic or bit: "0101" or ('0', '1', '0', '1'); else {}.
@@ -555,9 +584,10 @@ proc examine {args} {
     set values {}
     foreach n $names {
         set value [::lvd::joinBits [::lvd::examineName $opts $n]]
-        # A Verilog value is a bit string without quotes; a VHDL integer may look the same.
+        # A Verilog value is a bit string without quotes; an integer of VHDL or a real may look the same.
         if {$radix ne {} && [regexp {^[01xz]+$} $value]
-            && [::lvd::isVerilogType [::lvd::signalType [::lvd::signalName $n]]]} {
+            && [::lvd::isVerilogType [set type [::lvd::signalType [::lvd::signalName $n]]]]
+            && $type ni {real shortreal realtime}} {
             lappend values [::lvd::convertBits $value $radix]
         } else {
             lappend values [::lvd::convertValue $value $radix]

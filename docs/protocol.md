@@ -110,6 +110,8 @@ Rules for every reply:
 | `breakpoint delete -json id\|all` | `{"v":1,"deleted":N}`; ids of both kinds |
 | `stack -json` (06, only while stopped) | `{"v":1,"frames":[F,...]}`, innermost frame first; F as below |
 | `force -json signal value` (09) | `{"v":1,"name":"/tb/mem(5)","width":8}`: the name as given and the number of scalar elements set. Without `-json` the reply is empty, as before |
+| `force -json signal value time value time ... [-repeat time] [-cancel time]` (timed force) | the same with the values to come: `{"v":1,"name":"/clk","width":1,"pending":[{"time":8000000,"value":"'1'"},{"time":13000000,"value":"'0'"}],"repeat":10000000,"cancel":1003000000}`. Times in fs, absolute; `repeat` (the period) and `cancel` only when given; for a repeated list `pending` holds one period |
+| `force -json` (timed force) | `{"v":1,"forces":[{"name":"/clk","value":"'0'","pending":[...],"repeat":10000000}]}`: every forced signal. `value` is `null` when the first value is still to come; `pending` is absent for a plain force and `[]` when a list has been played. Kernels before the timed force print the plain list |
 | `deposit -json signal value` (09) | the same as `force` |
 | `readmem -json [-binary] file signal [start [end]]` (09) | `{"v":1,"name":"/tb/mem","words":N}`; without `-json` the reply is N |
 | `locals [-frame n] -json` (06, only while stopped) | `{"v":1,"frame":n,"variables":[{"name":"count","kind":"variable","type":"INTEGER","value":"3"}]}` |
@@ -122,11 +124,13 @@ Meaning of the fields:
   icon). Only the `-json` reply has it; the plain `describe` reply is unchanged. Schema version stays 1 (a new member).
 - `now`, `delta`: time and delta cycle number of the last event after the command. `delta` is the Tcl variable `$deltas`. `now` is the
   kernel's own time and can be earlier than `$now` in scripts: the command layer (`tcl/compat`) makes `$now` the time the run reached,
-  12000000 after `run 12 ns` with the last event at 10 ns, where the reply says `"now":10000000`.
+  12000000 after `run 12 ns` with the last event at 10 ns, where the reply says `"now":10000000`. `force`, `noforce`, `deposit` and `readmem`
+  act at the time the run reached and move the kernel's own time there (timed force; before, they acted at the last event).
 - `run <time> <unit>` counts from the time the previous run reached (change set 05), not from `now`: after `run 100 ns` with the
   last event at 40 ns, a second `run 100 ns` runs to 200 ns. `now` itself still stays at the last event (see the breakpoint rule
   below); the live stream records the time reached.
-- `status`: `paused` (stopped by the requested time or step, more to do), `finished` (no events left),
+- `status`: `paused` (stopped by the requested time or step, more to do), `finished` (no events left, or only values of repeated forces to
+  which the design did not react for a whole period),
   `breakpoint` (a time breakpoint was reached and deleted), `stopped` (06: a process stopped at a source line, the run is
   still in progress; see "Source debugger"), `interrupted` (41: the run was ended by a break request before its next time step;
   see "Interrupting a run"). Readers written before 06 reject `stopped`, before 41 `interrupted`, as an unknown status.
@@ -259,7 +263,7 @@ step, so the time reached is complete (all delta cycles of `now` are done; the l
 | `now`, `delta` | always 0 |
 | `status` | `"restarted"` |
 | `breakpoints` | time and source line breakpoints kept (time breakpoints already reached were deleted when reached; `-nobreakpoint` deletes all) |
-| `forces` | forces applied again: the values given with `force` that were still in effect, one entry per contiguous range (`-noforce`: none) |
+| `forces` | forces applied again: the values given with `force` that were still in effect, one entry per contiguous range; a list of values and times starts again from time zero (`-noforce`: none) |
 
 - Kept: Tcl procedures and variables, breakpoints (line breakpoint hit counts start again at 0), shell forces, the waveform selection
   (the stream goes on, see "Restart" under Waveforms). Not kept: deposits, values in VHPI handles held in Tcl variables.

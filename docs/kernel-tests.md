@@ -69,6 +69,25 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `eadfa3b2a` (2026-12-25, change sets 48 to 65)
+
+Verilog and SystemVerilog corrections and the timed `force` on `6c7e96dd1`; 1618 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1527 ok, 91 skipped (`disabled on windows`), 0 failed | 1618 ok, 0 failed |
+| unit tests | not run (no fork support) | 24 suites, 1189 checks, 0 failures |
+
+`-r` was run on Linux for the two parts before they were merged (1614 and 1603 ok, 0 failed). In a debug build (`--enable-debug`, Linux) `descloc2`,
+`vdescribe1`, `vstop2`, `vstop3`, `tclmem2` and `port_alias1` fail, at least four of them at an assertion in `src/vhpi/vhpi-model.c` with a Verilog
+top level; a debug build of `6c7e96dd1` fails in the same tests.
+
+lvdsim 0.2.1: `ctest` on Windows 365 of 365, on Linux with the GUI 366 of 366, 0 warnings.
+
+Vendor libraries (Windows), the same result as `6c7e96dd1`, `unisim_v` compared model by model: `unisim_v` 428 of 428 compile and 318 run
+1 us; `220model` 33 of 33, `altera_mf` 113 of 113, `altera_primitives` 39 of 39, `sgate` 11 of 19, `twentynm_atoms` and `cyclone10gx_atoms` 19 of 66
+each; `tennm_atoms.sv` and `altera_lnsim.sv` do not compile, as before. The six smoke tests pass, with the libraries compiled by `6c7e96dd1`.
+
 ### Commit `6c7e96dd1` (2026-12-25, merge of upstream `2e35844c9`)
 
 The branch after merging 10 upstream commits into `9e4e99cc5`; 1599 entries in `testlist.txt`. Tested on a scratch commit with the same tree

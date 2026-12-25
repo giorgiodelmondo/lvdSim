@@ -534,6 +534,42 @@ private slots:
         QVERIFY(w.transcript()->text().contains("v=99"));
     }
 
+    void aForcedClockIsInTheWaves() {
+        Design d;
+        d.vhdl = "entity t is end;\n"
+                 "architecture a of t is\n"
+                 "  signal clk : bit := '0';\n"
+                 "  signal cnt : integer := 0;\n"
+                 "begin\n"
+                 "  process (clk) begin if clk = '1' then cnt <= cnt + 1; end if; end process;\n"
+                 "end;\n";
+        PREPARE(d);
+        SimWindow w(d.environment());
+        w.setDialogsEnabled(false);
+        QVERIFY(w.startSimulation({"work.t"}));
+        QVERIFY(w.waitUntilIdle());
+
+        // Nothing in the design moves the time: the force starts where the run ended, at 12 ns.
+        for (const char* command : {"run 12 ns", "force /clk 0 0, 1 5 ns -repeat 10 ns", "run 100 ns"}) {
+            w.sendCommand(command);
+            QVERIFY(w.waitUntilIdle());
+        }
+        QVERIFY2(w.lastShellError().isEmpty(), qPrintable(w.lastShellError()));
+        QCOMPARE(w.store()->endTime(), Time{112000000});
+        // the first value, then edges at 17, 22, ... 112 ns
+        QCOMPARE(w.store()->signal(w.store()->findSignal("t.clk")).changeCount(), std::size_t{21});
+        w.sendCommand("puts \"n=[examine /cnt] at $now\"");
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("n=10 at 112000000"), qPrintable(w.transcript()->text()));
+
+        w.sendCommand("noforce /clk");
+        QVERIFY(w.waitUntilIdle());
+        w.sendCommand("run 20 ns");
+        QVERIFY(w.waitUntilIdle());
+        QCOMPARE(w.store()->endTime(), Time{132000000});
+        QCOMPARE(w.store()->signal(w.store()->findSignal("t.clk")).changeCount(), std::size_t{21});
+    }
+
     void quittingEndsTheSession() {
         Design d;
         PREPARE(d);

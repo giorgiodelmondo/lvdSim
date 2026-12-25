@@ -40,7 +40,7 @@ const QHash<QString, QStringList>& optionTable() {
         h.insert("add wave", wave);
         h.insert("add list", wave);
         h.insert("add mem", words("-addressradix -dataradix -radix -wordsperline"));
-        h.insert("force", words("-deposit -drive -freeze"));
+        h.insert("force", words("-cancel -deposit -drive -freeze -repeat"));
         h.insert("examine", words("-binary -decimal -hexadecimal -json -radix"));
         h.insert("exa", h.value("examine"));
         h.insert("find signals", words("-json -r"));

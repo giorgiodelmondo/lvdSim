@@ -248,7 +248,9 @@ private slots:
         QCOMPARE(c.complete("run ", 4).candidates, (QStringList{"-all", "-continue", "@"}));
         QCOMPARE(c.complete("run @", 5).candidates, QStringList{"@"});
         QVERIFY(c.complete("run @ ", 6).candidates.isEmpty());
-        QCOMPARE(c.complete("force -", 7).candidates, (QStringList{"-deposit", "-drive", "-freeze"}));
+        QCOMPARE(c.complete("force -", 7).candidates,
+                 (QStringList{"-cancel", "-deposit", "-drive", "-freeze", "-repeat"}));
+        QCOMPARE(c.complete("force /clk 0 0, 1 5ns -r", 24).candidates, QStringList{"-repeat"});
         QCOMPARE(c.complete("vdel -", 6).candidates, (QStringList{"-all", "-lib"}));
     }
 

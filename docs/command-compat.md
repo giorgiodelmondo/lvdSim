@@ -176,16 +176,16 @@ These have no counterpart in the classic command set; they work on a project fil
 | `run <n> <unit>`, `run <n><unit>`, `run 1.5 us` | wrapped | decimal values and units fs, ps, ns, us, ms, sec |
 | `run` | wrapped | 100 ns, the usual default run length; while a process is stopped at a source line it resumes the run (a time is refused by the kernel then) |
 | `run @ <time>`, `run @<time>` | wrapped | runs to an absolute time; a time in the past is an error, the present time does nothing |
-| `run -all` | wrapped | until no events are left or the design finishes; resumes a stopped run |
-| `$now` | wrapped | the time the simulation has reached, in **femtoseconds**: 12000000 after `run 12 ns`, also when the last event was at 10 ns (the kernel's own variable stays at the last event, and so does `"now"` in `-json` replies). After a time breakpoint its time, after Ctrl-C and while stopped at a source line the time of the last event. A design that ended itself during `run <time>` (`std.env.finish`, a failure) cannot be told from a quiet one: `$now` is then the requested time; after `run -all` it is right |
+| `run -all` | wrapped | until no events are left or the design finishes; resumes a stopped run. A clock made with `force -repeat` counts as work only while the design reacts to it: the run ends when nothing else is left and no process reacted for a whole period. A design with a process that is sensitive to the clock runs until it is stopped |
+| `$now` | wrapped | the time the simulation has reached, in **femtoseconds**: 12000000 after `run 12 ns`, also when the last event was at 10 ns (the kernel's own variable stays at the last event until a `force`, `noforce` or `deposit` moves it to the time reached, and so does `"now"` in `-json` replies). After a time breakpoint its time, after Ctrl-C and while stopped at a source line the time of the last event. A design that ended itself during `run <time>` (`std.env.finish`, a failure) cannot be told from a quiet one: `$now` is then the requested time; after `run -all` it is right |
 | `run -continue` | wrapped | resumes a run stopped at a source line; otherwise accepted without effect on the length (the default run), also after a run ended by Break / Ctrl-C (it does not go on to the end of the broken run) |
 | Ctrl-C, Ctrl-Break during `run` | native (kernel 41) | ends the run before its next time step (`vsim -c` in a terminal, Break in the GUI); the reply says `interrupted at <time> fs` and `run`, `run -all`, `run <time>` go on from there, as after a time breakpoint; ignored at the prompt of an interactive session |
 | `run -step -next -over -out` | unsupported | clear error; use the native `step -into`, `step -over`, `step -out` |
-| `force [-freeze\|-drive] sig value` | wrapped | see "Values of force and deposit" below. VHDL names in any case. The kernel applies a force at the time of the last event, not at the time the run reached. Verilog nets (`wire`) and Verilog reals: error, fork-needed |
-| `force -deposit sig value`, `deposit sig value` | wrapped | the native `deposit`: the value lasts until a driver changes it, and is not in the list of forces. Same values as `force` |
-| `force` with a later time, a time list, `-repeat`, `-cancel` | fork-needed | clear error, nothing is forced. A time of 0 (`force s 1 0`) means now and is accepted. It cannot be done in Tcl: a force given between two runs acts at the time of the last event, so the edges would come at wrong times, and a design without events of its own would never advance |
-| `force` without arguments | native | lists forced signals; when a signal of a type the kernel cannot print (`real`) is forced, the list comes from the commands given |
-| `noforce sig...`, `noforce *` | wrapped | VHDL names in any case |
+| `force [-freeze\|-drive] sig value` | wrapped | see "Values of force and deposit" below. VHDL names in any case. Acts at the time the run reached (`run 12 ns; force ...` acts at 12 ns, also when the last event was at 10 ns). VHDL signals of all types above, Verilog variables, nets and reals. A Verilog variable keeps the forced value after `noforce` until the design assigns it again |
+| `force -deposit sig value`, `deposit sig value` | wrapped | the native `deposit`: the value lasts until a driver changes it, and is not in the list of forces. Same values as `force`; one value that acts now, a later time, a list, `-repeat` or `-cancel` is an error |
+| `force sig value time[, value time]... [-repeat time] [-cancel time]` (`-r`, `-c`) | wrapped (timed force of the kernel fork) | see "Lists of values and times" below |
+| `force` without a signal | native | lists the forced signals and the values still to come (`force /clk '0', '1' at 8 ns, '0' at 13 ns, repeat 10 ns`); `force -json` gives the same as JSON. The kernel prints the list through its own buffer: when the output goes to a file or pipe it can appear after later output of the script |
+| `noforce sig...`, `noforce *` | wrapped | VHDL names in any case. Also cancels the values still to come |
 | `examine [-radix r \| -hex ...] sig...`, `exa` | wrapped | radix `binary`, `octal`, `hexadecimal`, `unsigned`, `decimal` (also `-hex`, `-hexadecimal`, `-unsigned` ...) applies to vectors (`AD`, `173`, `-83`; a hexadecimal or octal digit with metavalues shows the metavalue, or `X` when they are mixed), Verilog ones included; `unsigned`, `signed` and other one-dimensional arrays of `std_logic` or `bit` are written as a bit string (`"00111100"`); a `real` signal is read through VHPI (`2.5`); integers in hexadecimal keep the native `0x..`; a VHDL name not found as written is looked up in lower case (`/dut/REG_DATA`); `-json` is the native command unchanged |
 | `radix <name>`, `radix` | wrapped | the radix of `examine` without `-radix` (`binary` or `symbolic` goes back to the default); without argument it tells the present one. It does not change the wave window. Other forms: a note, no effect |
 | `find signals [-r] pattern`, `describe`, `echo` | native | `describe -location` (fork, kernel PR 10) adds the source location of declarations, units and instantiations (protocol.md, "Source locations") |
@@ -205,7 +205,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `view memory`, `view list`, `view objects` ... | wrapped | GUI: shows the named docks (memory, list, objects or signals, transcript, source, processes, breakpoints, structure, library); `view wave` is accepted; no effect in batch mode |
 | `log`, `wave`, `configure`, `transcript`, `onerror`, `onbreak`, `onElabError` | accepted | no effect; each says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
 | `add log` | accepted | no effect |
-| `restart [-nobreakpoint] [-noforce]` | fork (12) | back to time zero in the same process, Tcl state, breakpoints and forces kept (options drop them); a design analysed again after the start is not reloaded. `-f`, `-force`, `-nowave`, `-nolist`, `-nolog` are ignored. The GUI sends it for Restart and starts a new process when libraries changed |
+| `restart [-nobreakpoint] [-noforce]` | fork (12) | back to time zero in the same process, Tcl state, breakpoints and forces kept (options drop them; a list of values and times starts again from time zero); a design analysed again after the start is not reloaded. `-f`, `-force`, `-nowave`, `-nolist`, `-nolog` are ignored. The GUI sends it for Restart and starts a new process when libraries changed |
 | `coverage save [file]` | fork (13) | lvdsim's own: writes the coverage counts so far of a design elaborated with coverage; the GUI's Simulation > Refresh coverage |
 | `step [-delta\|-time]`, `breakpoint add\|list\|delete`, `processes` | fork | native commands of the kernel branch (old patches 0004 and 0005, `kernel/PATCHES.md`); `-json` for the GUI |
 | `bp file line [{commands}]` | wrapped | `breakpoint add [-command {commands}] file:line` (change set 06): stops when a process reaches the line; a line without a statement moves to the next one. Returns the id. Commands should end with `run` when the run is to go on; without them `vsim -c` reads commands from standard input while it is stopped. Conditions and other options: error. The GUI sets breakpoints by a click in the Source gutter |
@@ -224,17 +224,35 @@ The value is fitted to the signal; the kernel itself wants VHDL literals of the 
 | `boolean` | `true`, `false`, `1`, `0` |
 | vectors (`std_logic_vector`, `bit_vector`, `unsigned`, `signed`, array elements such as `/dut/mem(3)`) | bit strings `0101`, `zzzz0011`; based numbers `16#55`, `2#1010`, `8#17`, `10#5`, `10#-5`, `0x55`, `0b11`; literals `x"55"`, `8'h55`. `_` may separate digits, a metavalue digit in base 8 or 16 stands for all its bits |
 | `integer` | decimal, `16#2A`, `0x2A` |
-| `real`, `time`, enumerations, strings | `2.5`; `{5 ns}`; the literal; the text |
-| Verilog variables | as vectors; `u`, `w`, `-` become `x`. Plain decimal numbers for `integer`, `int` and similar types |
+| `real` (also Verilog), `time`, enumerations, strings | `2.5`; `{5 ns}`; the literal; the text |
+| Verilog variables and nets | as vectors; `u`, `w`, `-` become `x`. Plain decimal numbers for `integer`, `int` and similar types |
 
 - Shorter values are filled on the left with `0`, or with the leading character when that is `u x z w -` (`force /bus z`).
 - A value that needs more bits than the signal has is an error (`16#155` on 8 bits); leading zeros do not count.
 - A plain number with other digits than 0 and 1 on a vector (`force /bus 7`) is an error: write `10#7`. `0x01` is hexadecimal; for a bit
   string with an X in that place write `2#0x01`.
 
+### Lists of values and times
+
+    force /clk 0 0, 1 {5 ns} -repeat {10 ns}
+    force /rst 1 0, 0 100ns
+    force /en 1 {20 ns} -cancel {1 us}
+
+- Times count from the present time and must increase. They need a unit (`5ns`, `5 ns`, `{5 ns}`, `{2.5 us}`), except zero; there is no
+  default unit. The first value may come without a time and acts now.
+- A comma separates the pairs and may stand anywhere between them (`0 0, 1 5ns`, `0 0,1 5ns`, `0 0 , 1 5ns`); the list may be one word
+  (`{0 0, 1 5ns}`), and the commas may be missing. Tcl itself refuses a comma right after a brace (`{5 ns}, 1`): write `5ns, 1`,
+  `5 ns, 1` or `{5 ns} , 1`. A value that is a VHDL aggregate or string may contain commas.
+- `-repeat` starts the list again after that time, which must be longer than the last time in the list. `-cancel` ends the force after that
+  time as `noforce` does; a value due at that very time is not applied.
+- Another `force` or a `noforce` of the signal cancels the values still to come. When the new list starts later, the present forced value
+  stays until then.
+- `restart` plays the lists again from time zero, `restart -noforce` drops them. A list that reached its cancel time is over.
+- Any mistake in the list is an error and nothing is forced.
+
 ## Compatibility notes
 - Vendor `.wlf` files are not produced. Waveforms are FST files for the lvdsim viewer or GTKWave.
-- Time lists of `force` and `when` conditions are not implemented, nor are conditions on line breakpoints; they need further kernel work.
+- `when` conditions are not implemented, nor are conditions on line breakpoints; they need further kernel work.
 
 ## GUI (lvdsim-gui)
 

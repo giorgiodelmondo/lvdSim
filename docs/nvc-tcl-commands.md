@@ -10,7 +10,7 @@ commands below. Names are relative to the elaborated top unit, so the root is `/
 |---------|-------|
 | `run [time]` | Start or resume. `run 100 ns` works. Upstream: Ctrl-C (SIGINT) ends `nvc -i`. Fork (41): it ends the run before its next time step (reply `interrupted at <time> fs`, `-json` status `interrupted`) and `nvc -i` ignores it at the prompt; see "Fork additions". |
 | `restart` | Upstream replies "restart command is not currently supported". Fork (12): works, `restart [-nobreakpoint] [-noforce] [-json]` (see "Fork additions"). |
-| `force [sig value]` / `noforce sig` | Enum literal, integer or bit-string value. No args lists forces. Fork (09): array elements `sig(i)`, `-json`, and `deposit`, `readmem` (see "Fork additions"). |
+| `force [sig value]` / `noforce sig` | Enum literal, integer or bit-string value. No args lists forces. Fork (09): array elements `sig(i)`, `-json`, and `deposit`, `readmem`; timed force: lists of values and times, `-repeat`, `-cancel` (see "Fork additions"). |
 | `examine` / `exa` `[-radix type \| -hex ...] name...` | Prints current value. `-hex` gives `0xa`. |
 | `find signals\|regions [-r] pattern` | Recursive wildcard search. `find signals -r /*` lists all. |
 | `describe name...` | One line: name, path, kind, type. Upstream aborts on a Verilog net or variable ("T_VERILOG does not have item I_TYPE"); fork (35): the Verilog type as declared, `wire [3:0]`, `logic [7:0] [0:3]`. Fork (42, PR 10): `-location` adds `file`, `line`, `column` of the declaration, and for regions `unit`, `unit_file`, `unit_line`, `inst_file`, `inst_line`; generics, constants and process variables are accepted by path (`/uut/width`, `/uut/reg/count`). See `docs/protocol.md`, "Source locations". |
@@ -92,7 +92,7 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
 - **Change set 04** (working tree, `kernel/upstream/04-shell-port-mode`): `describe -json` gives `"mode"` (`in`, `out`, `inout`,
   `buffer`, `linkage`, `internal`); the live stream writes `D <mode>` after each `V` record. The plain `describe` reply is unchanged.
 - **Change set 05** (`kernel/upstream/05-live-stream-run-end`): `run <time>` counts from the time the previous run reached (not from
-  the kernel's own `$now`, which stays at the last event), and the live stream ends each run with that time.
+  the kernel's own `$now`, which stays at the last event until a `force`, `noforce`, `deposit` or `readmem`), and the live stream ends each run with that time.
 - **Change set 06** (`kernel/upstream/06-shell-source-debugger`): source line breakpoints, statement stepping, call stack and
   variables. JSON forms and how the GUI learns about a stop: `docs/protocol.md`, "Source debugger". Plain forms:
 
@@ -187,6 +187,19 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
       name clk path /uut/clk kind signal type BIT file src/sub.vhd line 3 column 12
       % dict get [describe -location /uut/] inst_line
       53
+
+- **Timed force** (2026-12-25): `force [-json] signal value [time] [value time]... [-repeat time] [-cancel time]` plays a list of values. Times count
+  from the present time, are one word with a unit (`{5 ns}`, `5ns`) or two words (`5 ns`), only zero needs no unit, and there are no commas
+  (the command layer in `tcl/compat` accepts and removes them). `force` without a signal also lists the values to come, with `-json` as JSON
+  (`docs/protocol.md`). `force`, `noforce`, `deposit` and `readmem` act at the time the last run reached and move `$now` there. Verilog nets and
+  real variables can be forced, and `examine` prints reals. `restart` plays the lists again from time zero, `restart -noforce` drops them.
+  `run` without a time ends (`finished`) when only repeated lists are left and nothing in the design reacted to them for a whole period.
+
+      % force /tb/reset '1' 0 '0' {100 ns}
+      % force /tb/clk '0' 0 '1' {5 ns} -repeat {10 ns}
+      % force
+      force /tb/reset '1', '0' at 100 ns
+      force /tb/clk '0', '1' at 5 ns, '0' at 10 ns, repeat 10 ns
 
 ## libwave measurements (2026-11-06, Windows, MinGW 13.1 Release, scaled trace)
 

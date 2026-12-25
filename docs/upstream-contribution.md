@@ -4,7 +4,7 @@ This is a step by step guide for the person who will submit the patches to https
 know a little git and nothing about how NVC takes contributions. Nothing has been pushed, no pull request has been opened
 and nobody has been contacted: every step below is yours to do.
 
-The ready made material is in `kernel/upstream/`: one folder per pull request (eleven; **01, 02 and 03 have been sent** by the owner, PR numbers
+The ready made material is in `kernel/upstream/`: one folder per pull request (seventeen; **01, 02 and 03 have been sent** by the owner, PR numbers
 not recorded yet; 04 to 09 were regrouped on 2026-11-14 from the former change sets 04 to 39, see `kernel/PATCHES.md`), each with a plain
 `.patch` file and a `PR.md`
 with the title and the text to paste, plus `README.md`, `series-order.txt` and `VERIFY.md` (the commands and results of the builds and tests).
@@ -33,6 +33,14 @@ math functions"; `git ls-remote` in WSL on 2026-12-04 still showed it as master)
 function", 2026-12-13), merged into the fork as `6c7e96dd1`. 04 to 11 were regenerated on it (06, 08, 09 and 11 no longer applied), 01 to 03 are
 unchanged and still apply. All 665280 allowed orders apply; all eleven pass `make check` on Linux (1187 unit checks, `run_regr` 1595 of 1595).
 
+**Update 2026-12-25, second part: pull requests 12 to 17 are new and 05 is corrected.** The base stays `2e35844c9`. 12, 13 and 16 apply alone,
+14 needs 12, 15 needs 12 and 14, 17 needs 03 and 07. 05 now converts the value of a hierarchical parameter to its declared type (test
+`vhierparam1`); 01 to 04 and 06 to 11 are unchanged. All 26611200 orders of 01 to 16 with 01 to 11 completely before or after 12 to 16 give one
+tree; 55 sets that mix 12 to 16 with chosen patches of 01 to 11 apply in every order; the full set of mixed orders was not checked. With 17, five
+different orders of all seventeen were tried and give one tree. 14 corrects the expected value of the upstream test `rand2`, which relied on `int`
+starting at -1.
+`make check` on Linux: 17 on 03 and 07: 1561 regress tests, 1185 unit checks; all seventeen: 1614 regress tests, 1189 unit checks; 0 failed.
+
 ## 2. What is in the folder
 
 | Folder | What | retired lvdsim patches (mapped in `kernel/PATCHES.md`) | Tests |
@@ -48,6 +56,12 @@ unchanged and still apply. All 665280 allowed orders apply; all eleven pass `mak
 | `09-sdf-annotation` | SDF back-annotation of VITAL generics and Verilog timing checks; **needs PR 1, 4, 5 and 8** | none (former 38) | `sdf1`, `vsdf1`, unit tests `test_values1`, `test_values2` |
 | `10-shell-describe-locations` | shell `describe -location`: file, line and column of declarations, design unit and instantiation line of regions, a collapsed port reports its own port declaration; generics, constants and process variables by path; the block of a Verilog module instance gets the instance location; **needs PR 3 and 7** (applies and builds on 3 alone, its Verilog tests need the Verilog `describe` of 7) | none (change set 42, 2026-11-14) | `descloc1`, `descloc2`, `descloc3` |
 | `11-verilog-short-circuit-store` | Verilog `\|\|`/`&&` of non-vector operands with the short-circuit temporary: cast the scalar result to `Vec4<1>` before the store (ill-typed MIR; since upstream `982b739f1` a crash in `irgen_get_slot()` with the Xilinx MMCM/PLL unisim models); a bug in upstream code, made against `d12ca57dd`; independent | none (change set 47, 2026-12-04) | `shortcircuit1` |
+| `12-verilog-expressions` | shifts of values with x or z bits, signedness and width of expressions, only the selected arm of `?:` is evaluated; independent | none (change sets 50, 51, 54) | `vshiftx1`, `vsign1`, `vsign2`, `vcond1` |
+| `13-verilog-edges-decrement` | `--` added one; `posedge` and `negedge` of a vector look at the least significant bit; independent | none (48, 49) | `vincdec1`, `vedge1` |
+| `14-systemverilog-two-state` | two-state variables start from 0 and convert x and z to 0, members of packed structs, clear errors for unpacked structs and dynamic arrays; **needs PR 12** | none (52, 53, 55) | `vtwostate1`, `vstruct1`, `vstruct2`, `vunsup1`; `rand2` corrected |
+| `15-systemverilog-ports` | `.name`, `.*`, default values of input ports, variables and `real` on output ports; **needs PR 12 and 14** | none (56, 57, 58) | `vport1`, `vport2`, `vreal2` |
+| `16-verilog-always-comb` | sensitivity of `always_comb` and `always @*`, timing controls in `always_comb` rejected; independent | none (59, 61) | `vcomb1`, unit test `test_always1` |
+| `17-shell-timed-force` | shell `force` with a list of times, `-repeat` and `-cancel`; changes between two runs act at the time the run reached; Verilog nets and real signals can be forced; can be split into its commits; **needs PR 3 and 7** | none (62 to 65) | `tclnow1`, `tclforce1`, `tclforce2`, `tclforce3`, unit test `test_force3` |
 
 On 2026-11-14 the thirty-six change sets that were prepared as PRs 04 to 39 were merged into the six pull requests above, so that the
 maintainer gets fewer, topic sized pull requests. Each `PR.md` keeps the motivation, changes, compatibility notes, tests and limitations of

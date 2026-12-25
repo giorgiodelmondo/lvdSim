@@ -159,6 +159,30 @@ clocken0_dly <= clocken0;` blocks, and the open `tri1 clocken0` got its value du
 `x` (32); the address input was collapsed onto the testbench's `reg [3:0] wa = 0`, which never changes at time zero, so word 0 was never
 written (33).
 
+## Change sets 48 to 61 (2026-12-25)
+
+469 self-checking cases (192 Verilog, 260 SystemVerilog, 17 mixed with VHDL), run on plain upstream `2e35844c9`, on the fork before
+(`6c7e96dd1`) and after (`112c2c71b`):
+
+| | upstream | before | after |
+|---|---:|---:|---:|
+| works | 143 | 162 | 202 |
+| clear rejection | 64 | 54 | 57 |
+| misleading message | 181 | 175 | 161 |
+| wrong result | 73 | 71 | 49 |
+| crash | 8 | 7 | 0 |
+
+No case became worse. New: `--`, edges of vectors, shifts with x/z, signed function results and hierarchical references, two-state types,
+members of packed structs, `.name` and `.*`, defaults of input ports, variables on output ports, `always_comb` with enum literals, members,
+loops and `return`.
+
+Still not supported, with a clear message: unpacked structs and unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
+the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths, `wand`/`wor`, forms of `$readmem` and
+notifiers of timing checks. x and z are not converted to 0 in two-state vectors above 64 bits.
+
+The vendor models give the same result, model by model, as before. They mostly run with open inputs, so this shows that nothing broke, not
+that the corrections matter inside the models.
+
 ## Limits found, not fixed
 
 - A Verilog parameter is a VHDL integer (32 bit) or string generic. Parameters wider than 32 bits (`INIT` of LUT6, RAMB `INIT_xx`) cannot be

@@ -393,22 +393,66 @@ TEST_CASE("force and deposit take values as scripts write them") {
         CHECK(o.find("examine -hex /slv => 77\n") != std::string::npos);
         CHECK(o.find("noforce /slv => error:") != std::string::npos); // a deposit is not a force
         CHECK(o.find("examine -radix hex /slv => 78\n") != std::string::npos);
-        CHECK(o.find("force /r 2.5\nforce /i 3\nforce => \n") != std::string::npos);
+        // The kernel prints the list; into a pipe it may come later than the output of the script.
+        CHECK(o.find("\nforce /i 3\n") != std::string::npos);
+        CHECK(o.find("\nforce /r 2.5\n") != std::string::npos);
         CHECK(o.find("noforce /R => \n") != std::string::npos);
     }
-    SECTION("later times are refused, time zero is now") {
-        sb.write("l.do", traced({"force /clk 1 0", "force /clk 0 {0 ns}", "force /clk 1 0, 0 {5 ns}",
-                                 "force -freeze /clk 1 0, 0 {5 ns} -repeat {10 ns}",
-                                 "force /clk 1 -cancel {5 ns}", "force /clk 1 5", "examine /clk"}));
+    SECTION("every way to write a list of values and times") {
+        sb.write("l.do", traced({"run 3 ns", "force -json /clk 0 0, 1 5ns", "force -json /clk 0 0,1 5ns",
+                                 "force -json /clk {0 0, 1 5ns}", "force -json /clk 0 0 , 1 5 ns",
+                                 "force -json /clk 0, 1 {5 ns}", "force -json /clk '0' 0 1 {0.005 us}",
+                                 "force -json /slv 16#5 0, z 5ns, 8'h22 1 us -r 2 us -c 5 us",
+                                 "force -json /d {5 ns} 0, {7 ns} 10ns", "force -json /en 0 0, 1 1ps",
+                                 "force -json /i -7 0, 16#A 5 ns", "force -json /mem(1) 16#A 1 ns"}));
         const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "l.do", "ty"}).output);
         INFO(o);
-        CHECK(o.find("force /clk 1 0 => \n") != std::string::npos);
-        CHECK(o.find("force /clk 1 0, 0 {5 ns} => error:") != std::string::npos);
-        CHECK(o.find("-repeat {10 ns} => error:") != std::string::npos);
-        CHECK(o.find("-cancel {5 ns} => error:") != std::string::npos);
-        CHECK(o.find("force /clk 1 5 => error:") != std::string::npos);
-        CHECK(o.find("nothing was forced") != std::string::npos);
-        CHECK(o.find("examine /clk => '0'\n") != std::string::npos);
+        const std::string clk =
+            "\"name\":\"/clk\",\"width\":1,\"pending\":[{\"time\":8000000,\"value\":\"'1'\"}]}\n";
+        size_t found = 0;
+        for (size_t at = o.find(clk); at != std::string::npos; at = o.find(clk, at + 1))
+            ++found;
+        CHECK(found == 6);
+        CHECK(o.find("[{\"time\":8000000,\"value\":\"\\\"ZZZZZZZZ\\\"\"},{\"time\":1003000000,"
+                     "\"value\":\"\\\"00100010\\\"\"},{\"time\":2003000000,\"value\":\"\\\"00000101\\\"\"}],"
+                     "\"repeat\":2000000000,\"cancel\":5003000000}\n") != std::string::npos);
+        CHECK(o.find("[{\"time\":13000000,\"value\":\"7000000 FS\"}]") != std::string::npos);
+        CHECK(o.find("[{\"time\":3001000,\"value\":\"TRUE\"}]") != std::string::npos);
+        CHECK(o.find("\"name\":\"/i\",\"width\":1,\"pending\":[{\"time\":8000000,\"value\":\"10\"}]") !=
+              std::string::npos);
+        CHECK(o.find("\"name\":\"/mem(1)\",\"width\":8,\"pending\":[{\"time\":4000000,") !=
+              std::string::npos);
+    }
+    SECTION("mistakes in a list force nothing and say what is wrong") {
+        const std::vector<std::pair<std::string, std::string>> mistakes = {
+            {"force /clk 1 5", "invalid time \"5\""},
+            {"force /clk 0 0, 1", "the value '1' has no time"},
+            {"force /clk 0 0,, 1 5ns", "a value is missing"},
+            {"force /clk 0 5ns, 1 5ns", "ascending order"},
+            {"force /clk 0 0, 1 5ns -repeat 5ns", "the repeat time must be longer"},
+            {"force /clk 1 5ns -cancel 5ns", "the cancel time must be after"},
+            {"force /clk 1 -repeat", "-repeat needs a time"},
+            {"force /clk 1 99999 sec", "too large"},
+            {"force /clk 0 0, 2 5ns", "value ''2'' is not valid"},
+            {"force /slv 0 0, 16#1FF 5ns", "does not fit into 8 bits"},
+            {"force /nope 0 0, 1 5ns", "cannot find name '/nope'"},
+            {"force -deposit /clk 1 0, 0 5ns", "takes one value"},
+            {"force -deposit /clk 1 -cancel 5ns", "takes one value"},
+        };
+        std::vector<std::string> commands;
+        for (const auto& m : mistakes)
+            commands.push_back(m.first);
+        commands.push_back("force -json");
+        sb.write("m.do", traced(commands));
+        const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "m.do", "ty"}).output);
+        INFO(o);
+        for (const auto& [command, message] : mistakes) {
+            INFO(command);
+            const size_t at = o.find(command + " => error:");
+            REQUIRE(at != std::string::npos);
+            CHECK(o.substr(at, o.find('\n', at) - at).find(message) != std::string::npos);
+        }
+        CHECK(o.find("force -json => {\"v\":1,\"forces\":[]}\n") != std::string::npos);
     }
     SECTION("examine of unsigned, signed and real, default radix") {
         sb.write("e.do",
@@ -441,7 +485,9 @@ TEST_CASE("force and examine of Verilog signals") {
         SKIP("this nvc build cannot analyse the sample Verilog: " + com.output);
     sb.write("v.do", traced({"run 1 ns", "examine -radix hex /v", "force /clk 1", "examine /clk",
                              "force /v 16#5", "examine /v", "force /v 0xZ1", "examine /v", "force /v 16#1FF",
-                             "force /k 10", "examine -radix decimal /k", "force /w 1", "force /x 1.5"}));
+                             "force /k 10", "examine -radix decimal /k", "force /w 16#F", "examine /w",
+                             "noforce /w", "examine -radix hex /w", "force /x 10", "examine -radix hex /x",
+                             "force /x 2.5", "examine /x"}));
     const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "v.do", "m"}).output);
     INFO(o);
     CHECK(o.find("examine -radix hex /v => 5A\n") != std::string::npos);
@@ -450,8 +496,106 @@ TEST_CASE("force and examine of Verilog signals") {
     CHECK(o.find("examine /v => zzzz0001\n") != std::string::npos);
     CHECK(o.find("force /v 16#1FF => error:") != std::string::npos);
     CHECK(o.find("examine -radix decimal /k => 10\n") != std::string::npos);
-    CHECK(o.find("force /w 1 => error:") != std::string::npos); // nets need the kernel
-    CHECK(o.find("force /x 1.5 => error:") != std::string::npos);
+    CHECK(o.find("examine /w => 00001111\n") != std::string::npos);
+    CHECK(o.find("examine -radix hex /w => 5A\n") != std::string::npos); // the driven value again
+    CHECK(o.find("examine -radix hex /x => 10\n") != std::string::npos); // a real, not two bits
+    CHECK(o.find("examine /x => 2.5\n") != std::string::npos);
+}
+
+// A design without a clock of its own: only force moves clk. rises and last tell what a process saw.
+const char* kIdle = R"(
+library ieee;
+use ieee.std_logic_1164.all;
+entity idle is end;
+architecture a of idle is
+  signal clk : std_logic := '0';
+  signal rises : integer := 0;
+  signal last : time := 0 ns;
+begin
+  process (clk) begin
+    if rising_edge(clk) then rises <= rises + 1; last <= now; end if;
+  end process;
+end;
+)";
+
+TEST_CASE("a forced clock and forces between runs reach a VHDL design on time") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("idle.vhd", kIdle);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"idle.vhd"}).exitCode == 0);
+    auto sim = [&](const std::vector<std::string>& commands) {
+        sb.write("c.do", traced(commands));
+        return withoutCr(sb.run("vsim", {"-c", "-do", "c.do", "idle"}).output);
+    };
+
+    SECTION("repeat and cancel") {
+        const std::string o = sim({"run 3 ns", "force /CLK 0 0, 1 5 ns -repeat 10 ns", "run 5 ns",
+                                   "examine /rises /last", "run 92 ns", "examine /rises /last", "set now",
+                                   "force /clk 0 0, 1 1ns -repeat 2ns -cancel 4500ps", "run 50 ns",
+                                   "examine /rises /last", "force", "run -all", "examine /rises"});
+        INFO(o);
+        CHECK(o.find("examine /rises /last => 1 {8000000 FS}\n") != std::string::npos);
+        CHECK(o.find("examine /rises /last => 10 {98000000 FS}\nset now => 100000000\n") !=
+              std::string::npos);
+        // a list that is cancelled is over: edges at 101 and 103 ns, nothing forced afterwards
+        CHECK(o.find("examine /rises /last => 12 {103000000 FS}\nforce => \nrun -all => \nexamine /rises => "
+                     "12\n") != std::string::npos);
+    }
+    SECTION("a force between two runs acts at the time the run reached") {
+        const std::string o = sim({"run 12 ns", "force /clk 1", "set now", "run 8 ns", "examine /rises /last",
+                                   "noforce /clk", "run 5 ns", "force -deposit /clk 1", "run 5 ns",
+                                   "examine /rises /last", "set now", "run @ 40 ns", "set now"});
+        INFO(o);
+        CHECK(o.find("set now => 12000000\nrun 8 ns => \nexamine /rises /last => 1 {12000000 FS}\n") !=
+              std::string::npos);
+        CHECK(o.find("examine /rises /last => 2 {25000000 FS}\nset now => 30000000\n") != std::string::npos);
+        CHECK(o.find("run @ 40 ns => \nset now => 40000000\n") != std::string::npos);
+    }
+    SECTION("restart plays a list again, restart -noforce drops it") {
+        const std::string o =
+            sim({"run 7 ns", "force /clk 0 0, 1 5ns -repeat 10ns", "run 50 ns", "examine /rises /last",
+                 "restart -f", "set now", "examine /rises", "run 27 ns", "examine /rises /last",
+                 "restart -f -noforce", "force", "run 100 ns", "examine /rises"});
+        INFO(o);
+        CHECK(o.find("examine /rises /last => 5 {52000000 FS}\nrestart -f => \nset now => 0\nexamine /rises "
+                     "=> 0\n") != std::string::npos);
+        CHECK(o.find("run 27 ns => \nexamine /rises /last => 3 {25000000 FS}\n") != std::string::npos);
+        CHECK(o.find("restart -f -noforce => \nforce => \nrun 100 ns => \nexamine /rises => 0\n") !=
+              std::string::npos);
+    }
+    SECTION("noforce ends a list, noforce * all of them") {
+        const std::string o = sim({"force /clk 0 0, 1 5ns -repeat 10ns", "run 20 ns", "noforce /CLK",
+                                   "run 100 ns", "examine /rises", "force /clk 1 5ns", "noforce *",
+                                   "run 10 ns", "examine /rises", "force -json"});
+        INFO(o);
+        CHECK(o.find("run 100 ns => \nexamine /rises => 2\n") != std::string::npos);
+        CHECK(o.find("run 10 ns => \nexamine /rises => 2\nforce -json => {\"v\":1,\"forces\":[]}\n") !=
+              std::string::npos);
+    }
+}
+
+TEST_CASE("a forced clock reaches a Verilog design on time") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("c.v", "`timescale 1ns/1ps\n"
+                    "module c; reg clk; wire net; integer rises = 0; integer netrises = 0;\n"
+                    "always @(posedge clk) begin rises = rises + 1; $display(\"rise at %0t\", $time); end\n"
+                    "always @(posedge net) netrises = netrises + 1;\nendmodule\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    auto com = sb.run("vlog", {"c.v"});
+    INFO(com.output);
+    REQUIRE(com.exitCode == 0);
+    sb.write("c.do", traced({"run 2 ns", "force /clk 0 0, 1 5ns -repeat 10ns -cancel 23ns", "run 100 ns",
+                             "examine -radix decimal /rises", "force /net 0 0, 1 1ns -repeat 2ns",
+                             "run 10 ns", "examine -radix decimal /netrises"}));
+    const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "c.do", "c"}).output);
+    INFO(o);
+    CHECK(o.find("rise at 7") != std::string::npos);
+    CHECK(o.find("rise at 17") != std::string::npos);
+    CHECK(o.find("rise at 27") == std::string::npos); // cancelled at 25 ns
+    CHECK(o.find("examine -radix decimal /rises => 2\n") != std::string::npos);
+    CHECK(o.find("examine -radix decimal /netrises => 5\n") != std::string::npos);
 }
 
 TEST_CASE("now is the time the run reached, in femtoseconds") {
