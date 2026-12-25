@@ -19,7 +19,8 @@ namespace {
 struct TempFile {
     std::filesystem::path path;
     explicit TempFile(const char* name, const std::string& text = {})
-        : path(std::filesystem::temp_directory_path() / name) {
+        : path(std::filesystem::temp_directory_path() /
+               (std::to_string(std::random_device{}()) + "-" + name)) {
         std::ofstream(path, std::ios::binary) << text;
     }
     ~TempFile() { std::filesystem::remove(path); }

@@ -99,7 +99,7 @@ TEST_CASE("exactTime keeps whole store units") {
 
 TEST_CASE("the exported view reads back, also inside a format file") {
     ViewSetup s;
-    s.cursors = {{40, "a {b}", true}, {90, "", false}};
+    s.cursors = {{40, "a {b}", true}, {90, "half {", false}};
     s.active = 1;
     s.range = {{10.4, 99.6}};
     s.nameWidth = 200;
@@ -120,9 +120,10 @@ TEST_CASE("the exported view reads back, also inside a format file") {
     CHECK(r.view[1].valueWidth == 90);
     CHECK(r.view[2].kind == Kind::CursorDeleteAll);
     CHECK(r.view[3].time == "40 ns");
-    CHECK(r.view[3].name == "a b"); // braces would end the word
+    CHECK(r.view[3].name == "a {b}");
     CHECK(r.view[3].lock == true);
     CHECK(r.view[4].time == "90 ns");
+    CHECK(r.view[4].name == "half "); // a brace without its partner would swallow the rest of the line
     CHECK(r.view[5].cursor == "2");
     CHECK(r.view[6].from == "10 ns");
     CHECK(r.view[6].to == "100 ns");
