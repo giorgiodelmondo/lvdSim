@@ -6,9 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
 ### Added
 - `force` and `deposit` take values as scripts write them: `1`, `0`, `z`; for vectors based numbers and bit strings (`16#55`, `10#-5`, `x"55"`,
   `8'h55`, `zzzz0011`). Short values are filled, values that do not fit are errors. `force -deposit` works.
+- `force` plays lists of values and times: `force /clk 0 0, 1 5ns -repeat 10ns` makes a clock, `force /rst 1 0, 0 100ns` a reset pulse, `-cancel`
+  ends the force after a time. Times count from the present time and need a unit, except zero. `force` without a signal also lists the
+  values still to come; `restart` plays the lists again.
+- `force` works on Verilog nets and `real` variables.
 - `bp file line [{commands}]` and `bd` set, list and delete breakpoints on source lines. `run @ <time>` runs to an absolute time.
 - New tools `vdir` (list a library) and `vdel -all` (delete a library). `-version` and `-help` for every tool; `lvdsim-gui --version`
   and `--help`. `-l file` writes a log for `vcom`, `vlog` and `vsim -c`.
@@ -18,12 +24,16 @@ All notable changes to this project are documented here. The format follows
 - GUI: `--load-format`, `--dataset`, `--cursor`, `--send` and `--breakpoint` work in a normal window, not only with `--screenshot`.
 - GUI: the program asks before changed wave rows are lost (File > Ask to save changed wave rows); Verilog and SystemVerilog sources
   have their own colours.
+- SystemVerilog: port connections `.name` and `.*`, default values of input ports, and `logic`, `reg` and `real` variables connected to
+  instance outputs.
 - The packages contain the examples and the documents.
 
 ### Changed
 - `examine` shows `unsigned`, `signed` and similar signals as bit strings, with `-radix` too, and reads `real` signals. `radix hex`
   sets the default radix of `examine`.
 - `$now` is the time the simulation has reached, also when nothing happened at the end of the run.
+- `force`, `noforce` and `deposit` between two runs act at the time the run reached; before, they acted at the time of the last event.
+- `run -all` ends when only repeated forces are left and the design no longer reacts to them.
 - `force /bus 7` on a vector is an error (write `10#7`); for Verilog `integer` variables `10` means ten.
 - `quit -sim` in a `vsim -c` script unloads the design and the script goes on, so scripts that end with it return status 0; commands
   that need the design are errors after it. Typed in the GUI it ends the simulation and keeps the window.
@@ -31,8 +41,16 @@ All notable changes to this project are documented here. The format follows
 - Kernel: merged upstream NVC up to `2e35844c9` (2026-12-13): elaboration option `--no-timing-checks`, basic checks of VITAL models, fixes for record
   conversions and aggregates, `'ACTIVE` in delta cycles and enumeration subtypes with `downto`. **Libraries compiled with an earlier kernel must be
   compiled again** (vendor libraries too).
+- SystemVerilog: delays, event controls and `wait` inside `always_comb` and `always_latch` are errors; unpacked structs and unions and
+  dynamic arrays give a clear "not supported" message instead of a crash.
 
 ### Fixed
+- Wrong results in Verilog and SystemVerilog, silent until now: `i--` added one; `posedge` and `negedge` of a vector did not look at bit 0;
+  shifts lost `x` and `z` bits; signed function results, hierarchical references and narrow signed port connections lost their sign; `int`,
+  `bit` and similar types did not start at 0 and kept `x`; writes to members of local packed structs were wrong; a hierarchical read of an
+  overridden parameter ignored its declared range. **Compile and elaborate Verilog designs again** to get the corrected behaviour.
+- Verilog: recursive functions with `?:` no longer crash. `always_comb` and `always @*` work with enum literals, struct members, loops,
+  `return` and assertions; `always_comb` always runs once at time zero.
 - `vmap -del` removes the mapping. `delete wave <signal>` no longer empties the wave window.
 - GUI: closing the window while a compile command was running could crash the program.
 - GUI: clear messages when a file cannot be saved or loaded, when the simulator is not found (once, not twice) and when it ends
