@@ -727,10 +727,18 @@ proc quietly {args} { uplevel 1 $args; return }   ;# runs the command without pr
 # A do script runs one command at a time, and a command's result is printed like a result typed at the
 # prompt (`examine /tb/x` in a script shows the value, as in the familiar flow; `source` prints nothing).
 # vsim -do and the GUI's -do run the user's script through `do` as well.
+# The text of a script: UTF-8 when it is valid UTF-8, otherwise the encoding of the system.
+proc ::lvd::readScript {file} {
+    set f [open $file rb]
+    try { set bytes [read $f] } finally { close $f }
+    if {[catch {encoding convertfrom utf-8 $bytes} text] || [encoding convertto utf-8 $text] ne $bytes} {
+        set text [encoding convertfrom [encoding system] $bytes]
+    }
+    return [string map {\r\n \n \r \n} [string trimleft $text \ufeff]]
+}
+
 proc ::lvd::runScript {file} {
-    set f [open $file r]
-    set text [read $f]
-    close $f
+    set text [::lvd::readScript $file]
     set outer [info script]
     info script $file
     set cmd {}

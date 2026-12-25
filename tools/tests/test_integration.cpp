@@ -154,17 +154,29 @@ TEST_CASE("a script with accented letters in its name") {
     REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
     REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
     std::ofstream(sb.dir / fs::path(u8"avvio \u00e8.do"), std::ios::binary)
-        << "puts \"script ran \xC3\xA8\"\nsource {altro \xC3\xA8.tcl}\nquit -f\n";
+        << "puts \"script ran \xC3\xA8\"\ndo {altro \xC3\xA8.tcl}\nquit -f\n";
     std::ofstream(sb.dir / fs::path(u8"altro \u00e8.tcl"), std::ios::binary) << "puts \"second ran\"\n";
     auto r = sb.run("vsim", {"-c", "-do", "do {avvio \xC3\xA8.do}", "t"}, {{"LC_ALL", "C.UTF-8"}});
     INFO(r.output);
     CHECK(r.exitCode == 0);
     CHECK(r.output.find("script ran") != std::string::npos);
-#ifndef _WIN32
-    // On Windows a script is read in the code page of the system.
-    CHECK(r.output.find("script ran \xC3\xA8\n") != std::string::npos);
     CHECK(r.output.find("second ran") != std::string::npos);
+#ifndef _WIN32 // on Windows the console code page decides
+    CHECK(r.output.find("script ran \xC3\xA8\n") != std::string::npos);
 #endif
+    r = sb.run("vsim", {"-c", "-do", "avvio \xC3\xA8.do", "t"}, {{"LC_ALL", "C.UTF-8"}});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("second ran") != std::string::npos);
+    // a script that is not UTF-8 still runs, and one with a byte order mark
+    sb.write("latin.do", "puts \"caf\xE9 ok\" ;# \xE8\r\nquit -f\r\n");
+    sb.write("bom.do", "\xEF\xBB\xBFputs \"bom ok\"\nquit -f\n");
+    r = sb.run("vsim", {"-c", "-do", "latin.do", "t"});
+    CHECK(r.output.find(" ok") != std::string::npos);
+    r = sb.run("vsim", {"-c", "-do", "bom.do", "t"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("bom ok") != std::string::npos);
 }
 
 TEST_CASE("familiar simulator commands in a script") {

@@ -22,7 +22,7 @@ All notable changes to this project are documented here. The format follows
 - GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
 - A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
 - File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
-- Linux: scripts use and print accented letters correctly when the locale is UTF-8; before, `do` did not find such files.
+- `do` and `-do` accept scripts with accented letters in their names and contents (UTF-8 or the encoding of the system).
 - GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.
 - GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
 

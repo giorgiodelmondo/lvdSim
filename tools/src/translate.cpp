@@ -1100,7 +1100,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         } else {
             TempFile w;
             w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
-            w.contents = "do " + text::tclWord(userScript) + "\n";
+            w.contents = "do " + text::tclAsciiWord(userScript) + "\n";
             scripts.push_back(w.path);
             plan.files.push_back(std::move(w));
         }
