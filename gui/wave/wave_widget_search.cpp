@@ -131,7 +131,7 @@ QString WaveWidget::timeText(double t) const {
 }
 
 void WaveWidget::moveActiveCursorTo(double t) {
-    setCursorTime(cursorCount() == 0 ? 0 : activeCursor_, t);
+    placeCursor(t);
     ensureVisible(t);
 }
 

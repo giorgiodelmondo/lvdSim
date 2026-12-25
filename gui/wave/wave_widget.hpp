@@ -14,10 +14,12 @@
 #include <lvdwave/lod.hpp>
 #include <lvdwave/search.hpp>
 #include <lvdwave/store.hpp>
+#include <lvdwave/view_commands.hpp>
 #include <lvdwave/wave_commands.hpp>
 #include <lvdwave/wave_space.hpp>
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QStringList>
 #include <QWidget>
@@ -80,6 +82,10 @@ struct EventGroup {
 /// zoom around the active cursor when it is in view (else around the pointer / the centre), middle drag pans,
 /// F fits the trace, Delete removes the selection, Ctrl+B makes a virtual bus.
 ///
+/// Zoom to a range: ctrl+drag over the wave area (a ctrl+click without moving still adds the row to the
+/// selection), C zooms between the cursors, Backspace / Shift+Backspace go back and forth in the zoom
+/// history.
+///
 /// Arranging rows (see docs/display-format.md): Ctrl+Up / Ctrl+Down move the selected rows among their
 /// siblings, Ctrl+Shift+Up / Down to the top or bottom of their group, Ctrl+G wraps the selection in a new
 /// group, Ctrl+Shift+G ungroups, F2 renames a group, divider, bus or signal label in place, Ctrl+Z undoes
@@ -112,6 +118,44 @@ public:
     void zoomFull();            ///< fits the whole run; a manual action, so it turns Follow off
     void zoomBy(double factor); ///< >1 zooms in around the active cursor if it is in view, else the centre
                                 ///< of the wave area (the end while following)
+
+    // ---- Zoom to a range, zoom history (wave_widget_view.cpp) -------------------------------------
+    /// Shows [t0, t1] (store units, any order). The window stays there: new data does not move it, and the
+    /// range may lie after the end of the data (a run that has not got there yet).
+    void setViewRange(double t0, double t1);
+    /// The active cursor and the next one to its right (the one to its left when it is the last), with a
+    /// small margin. False without two cursors at different times.
+    bool zoomToCursors();
+    /// Back to the view before the last zoom, and forth again. Panning is not a step.
+    bool zoomPrevious();
+    bool zoomNext();
+    bool canZoomPrevious() const noexcept { return !zoomBack_.empty(); }
+    bool canZoomNext() const noexcept { return !zoomForth_.empty(); }
+    /// The range a ctrl+drag marks at the moment, in store units.
+    std::optional<std::pair<double, double>> zoomBand() const;
+
+    // ---- Commands and saved view ------------------------------------------------------------------
+    /// Carries out `wave zoom ...`, `wave cursor ...` or `configure wave ...`: an error message, or empty.
+    QString runViewCommand(const lvd::wave::ViewCommand& command);
+    /// Cursors, range (none while the view fits the whole run) and column widths, to be shown again later.
+    lvd::wave::ViewSetup viewSetup() const;
+    void applyViewSetup(const lvd::wave::ViewSetup& setup);
+    /// The same waveform read again (its file changed): rows, selection, undo history, cursors and zoom stay.
+    void replaceStore(std::shared_ptr<const lvd::wave::WaveStore> store);
+
+    // ---- Names of the rows ------------------------------------------------------------------------
+    /// How much of a signal's path the name column shows: 0 all of it, 1 the name alone, N the last N levels.
+    /// Rows with a label of their own show that. rowName() stays the full name.
+    int nameLevels() const noexcept { return nameLevels_; }
+    void setNameLevels(int levels);
+    static constexpr int kMaxNameLevels = 9;
+    QString shownRowName(int row) const;
+    /// The tool tip of a name: the full path, and the error or the expression behind the row.
+    QString rowToolTip(int row) const;
+    /// Zoom, cursors, names, copy and paste, export: the actions that are about the whole window. Object
+    /// names: zoomMenu, zoomCursors, zoomPrevious, zoomNext, cursorMenu, nameCursor, lockCursor,
+    /// removeCursor, rowNamesMenu, names_<levels>, selectAll, copyRows, pasteRows, findRow.
+    void populateViewMenu(QMenu* menu);
 
     // ---- Scroll bars -------------------------------------------------------------------------------
     /// Horizontal bar (time): its range is the whole run known to the store, [start, end], in kHBarSteps
@@ -247,6 +291,15 @@ public:
     /// time it goes exactly on the active cursor (the middle of the view when there is no cursor yet).
     int addCursor(std::optional<double> t = std::nullopt);
     void removeCursor(int which);
+    /// A name shown at the cursor line instead of C1, C2, ... ("" for none).
+    QString cursorName(int which) const;
+    void setCursorName(int which, const QString& name);
+    /// A locked cursor stays: a click, an edge jump or a search moves another cursor (one is added when all
+    /// are locked), and dragging it does nothing. Its line is dashed.
+    bool cursorLocked(int which) const;
+    void setCursorLocked(int which, bool locked);
+    /// The distance between two cursors and what it is as a frequency: "20 ns, 50 MHz".
+    static QString deltaText(double delta, int timescaleExponent);
 
     // ---- Event markers (HDL reports) -----------------------------------------------------------
     /// Replaces all markers; they are sorted by time. Markers live in the band between the ruler and the
@@ -333,6 +386,22 @@ public:
     void selectRange(int fromRow, int toRow);
     void clearSelection();
     int selectedCount() const noexcept { return static_cast<int>(selected_.size()); }
+
+    // ---- Many rows (wave_widget_rows.cpp) ---------------------------------------------------------
+    void selectAllRows(); ///< Ctrl+A
+    /// Ctrl+C: the selected rows, groups with all they hold, as rows for pasteRows() and as `add wave`
+    /// commands for an editor. False without a selection.
+    bool copyRows() const;
+    /// Ctrl+V: copied rows, or the `add wave` commands in a text, below the last selected row (at the end
+    /// without a selection), selected. Returns how many. One undo step.
+    std::size_t pasteRows();
+    bool clipboardHasRows() const;
+    /// Selects the next (dir > 0) or previous row whose full name contains the text, or matches it when it
+    /// has
+    /// * or ?; starts over at the end. With fromHere the present row may be the answer.
+    bool findRowByName(const QString& text, int dir, bool fromHere = false);
+    /// The field for that above the names (key `/`).
+    QLineEdit* showRowSearch();
 
     // ---- Arranging rows: move, group, rename, undo ----------------------------------------------
     // Every call below is one undo step when it changes something, keeps the selection (grouping selects the
@@ -537,6 +606,7 @@ signals:
     /// Follow was switched on or off (by setFollow or by a manual pan).
     void followChanged(bool on);
     void edgeKindChanged(lvd::wave::EdgeKind kind);
+    void nameLevelsChanged(int levels);
     /// A navigation or search result for the status bar ("No rising edge after 40 ns on the selected rows").
     void navigationMessage(const QString& message);
     /// Datasets were added or removed.
@@ -668,6 +738,29 @@ private:
     int cursorNear(int x) const;
     void ensureVisible(double t);
     std::optional<double> activeCursorTime() const;
+    struct ZoomState {
+        double startTime = 0.0, timePerPixel = 1.0;
+        bool fit = false; ///< the whole run, whatever its length now
+    };
+    struct CursorInfo {
+        QString name;
+        bool locked = false;
+    };
+    ZoomState zoomState() const { return {view_.startTime, view_.timePerPixel, autoFit_}; }
+    /// Called before a zoom changes the view. Steps that follow each other quickly (the wheel) count as one.
+    void rememberZoom(bool step = false);
+    void showZoomState(const ZoomState& s);
+    bool rowsKeyPress(QKeyEvent* e);
+    bool rowSearchKey(QKeyEvent* e);
+    void markRowSearch(bool found);
+    void clickWaveArea(const QPoint& pos, bool shift, bool ctrl);
+    /// Index of the cursor a jump may move: the active one, or another when that is locked (cursorCount():
+    /// a new one).
+    int cursorToMove() const;
+    void placeCursor(double t);                    ///< moves cursorToMove() there and makes it active
+    int findCursor(const std::string& text) const; ///< a number from 1 or a name, "" is the active one; or -1
+    void drawZoomBand(QPainter& p) const;
+    void applyColumnWidths(int nameWidth, int valueWidth);
     /// x in the wave area that a zoom keeps in place: the active cursor when it is in view, else fallbackX.
     double zoomAnchorX(double fallbackX) const;
     QString timeText(double t) const;
@@ -732,7 +825,13 @@ private:
     std::vector<std::uint32_t> eventPrefix_[4];
 
     std::vector<double> cursors_;
+    std::vector<CursorInfo> cursorInfo_; ///< one for each entry of cursors_
     int activeCursor_ = 0;
+    std::vector<ZoomState> zoomBack_, zoomForth_;
+    QElapsedTimer lastZoomStep_;
+    bool holdRange_ = false; ///< the view was set to a range and stays there while data arrives
+    int nameLevels_ = 0;
+    QLineEdit* rowSearch_ = nullptr;
     int nameWidth_ = 220;
     int valueWidth_ = 110;
     int scrollY_ = 0;
@@ -760,10 +859,12 @@ private:
         ValueSplitter,
         Rows,
         Signals,
-        RowHeight
+        RowHeight,
+        Zoom
     } drag_ = Drag::None;
     int dragCursor_ = 0;
     QPoint lastMouse_;
+    bool zoomBandOn_ = false; ///< a ctrl+drag went far enough to be one
 };
 
 } // namespace lvd::gui

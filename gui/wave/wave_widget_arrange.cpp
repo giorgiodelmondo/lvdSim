@@ -445,6 +445,9 @@ bool WaveWidget::eventFilter(QObject* watched, QEvent* event) {
             }
         }
     }
+    if (watched == rowSearch_ && rowSearch_ != nullptr && event->type() == QEvent::KeyPress &&
+        rowSearchKey(static_cast<QKeyEvent*>(event)))
+        return true;
     return QWidget::eventFilter(watched, event);
 }
 

@@ -191,11 +191,19 @@ R parseRestoreCursors(Words w) {
     return out;
 }
 
-/// A name inside braces, for a line of a script.
+/// A name inside braces, for a line of a script. Braces that do not pair up, backslashes and line ends would
+/// change what the line means and are left out.
 std::string braced(const std::string& text) {
+    int depth = 0;
+    bool paired = true;
+    for (const char c : text) {
+        depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+        paired = paired && depth >= 0;
+    }
+    paired = paired && depth == 0;
     std::string s = "{";
     for (const char c : text)
-        if (c != '{' && c != '}' && c != '\\' && c != '\n' && c != '\r')
+        if (c != '\\' && c != '\n' && c != '\r' && (paired || (c != '{' && c != '}')))
             s += c;
     return s + "}";
 }

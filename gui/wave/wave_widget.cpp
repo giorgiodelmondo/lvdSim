@@ -277,7 +277,10 @@ void WaveWidget::setStore(std::shared_ptr<const WaveStore> store) {
     selected_.clear();
     cancelRename();
     cursors_.clear();
+    cursorInfo_.clear();
     activeCursor_ = 0;
+    zoomBack_.clear();
+    zoomForth_.clear();
     rebuildRows();
     fitAll();
     if (follow_)
@@ -315,6 +318,7 @@ void WaveWidget::setView(double startTime, double timePerPixel) {
 
 void WaveWidget::fitAll() {
     autoFit_ = true;
+    holdRange_ = false;
     view_.widthPx = waveWidth();
     if (store_)
         view_.fit(static_cast<double>(store_->startTime()), static_cast<double>(spanEnd()));
@@ -324,6 +328,8 @@ void WaveWidget::fitAll() {
 }
 
 void WaveWidget::zoomFull() {
+    if (!autoFit_)
+        rememberZoom();
     if (follow_)
         setFollow(false);
     fitAll();
@@ -339,7 +345,9 @@ double WaveWidget::zoomAnchorX(double fallbackX) const {
 }
 
 void WaveWidget::zoomBy(double factor) {
+    rememberZoom(true);
     autoFit_ = false;
+    holdRange_ = false;
     view_.widthPx = waveWidth();
     view_.zoomAt(zoomAnchorX(view_.widthPx / 2.0), factor);
     clampView();
@@ -377,12 +385,14 @@ void WaveWidget::pinToEnd() {
 
 void WaveWidget::viewPannedByUser() {
     autoFit_ = false;
+    holdRange_ = false;
     if (follow_)
         setFollow(false);
 }
 
 void WaveWidget::clampView() {
-    view_.clamp(store_ ? static_cast<double>(spanEnd()) : 0.0);
+    const double end = store_ ? static_cast<double>(spanEnd()) : 0.0;
+    view_.clamp(holdRange_ ? std::max(end, view_.startTime) : end);
 }
 
 void WaveWidget::emitViewChanged() {
@@ -417,7 +427,10 @@ void WaveWidget::setCursorTime(int which, std::optional<double> t) {
         if (cursorCount() >= kMaxCursors)
             return;
         cursors_.push_back(v);
+        cursorInfo_.emplace_back();
         activeCursor_ = which;
+    } else if (cursorLocked(which)) {
+        return;
     } else {
         cursors_[static_cast<std::size_t>(which)] = v;
     }
@@ -447,6 +460,7 @@ void WaveWidget::removeCursor(int which) {
     if (which < 0 || which >= cursorCount())
         return;
     cursors_.erase(cursors_.begin() + which);
+    cursorInfo_.erase(cursorInfo_.begin() + which);
     activeCursor_ = std::clamp(activeCursor_ > which ? activeCursor_ - 1 : activeCursor_, 0,
                                std::max(0, cursorCount() - 1));
     update();
@@ -475,6 +489,7 @@ void WaveWidget::ensureVisible(double t) {
         return;
     if (follow_)
         setFollow(false);
+    holdRange_ = false;
     view_.startTime = std::max(0.0, t - view_.widthPx * 0.2 * view_.timePerPixel);
     clampView();
     emitViewChanged();
@@ -1183,8 +1198,9 @@ QString WaveWidget::eventGroupText(const EventGroup& g) const {
 
 void WaveWidget::showTimeFs(long long fs) {
     const double t = static_cast<double>(fs) / fsPerUnit();
-    setCursorTime(0, t);
-    setActiveCursor(0);
+    if (!cursorLocked(0))
+        setActiveCursor(0);
+    placeCursor(t);
     ensureVisible(t);
 }
 
@@ -1206,13 +1222,8 @@ bool WaveWidget::event(QEvent* e) {
             const QString html = QStringLiteral("<p style=\"white-space:pre\">") +
                                  eventGroupText(*g).toHtmlEscaped() + QStringLiteral("</p>");
             QToolTip::showText(he->globalPos(), html, this);
-        } else if (tipRow >= 0 && !rowError(tipRow).isEmpty()) {
-            QToolTip::showText(he->globalPos(), rowError(tipRow), this);
-        } else if (tipRow >= 0 &&
-                   rows_[static_cast<std::size_t>(tipRow)].item->kind == ItemKind::Expression) {
-            QToolTip::showText(he->globalPos(),
-                               QString::fromStdString(rows_[static_cast<std::size_t>(tipRow)].item->expr),
-                               this);
+        } else if (tipRow >= 0 && !rowToolTip(tipRow).isEmpty()) {
+            QToolTip::showText(he->globalPos(), rowToolTip(tipRow), this);
         } else {
             QToolTip::hideText();
             e->ignore();
@@ -1228,7 +1239,7 @@ bool WaveWidget::event(QEvent* e) {
 void WaveWidget::goToStart() {
     viewPannedByUser();
     const double t = store_ ? static_cast<double>(store_->startTime()) : 0.0;
-    setCursorTime(cursorCount() == 0 ? 0 : activeCursor_, t);
+    placeCursor(t);
     view_.startTime = t;
     clampView();
     emitViewChanged();
@@ -1237,7 +1248,7 @@ void WaveWidget::goToStart() {
 void WaveWidget::goToEnd() {
     viewPannedByUser();
     const double t = store_ ? static_cast<double>(spanEnd()) : 0.0;
-    setCursorTime(cursorCount() == 0 ? 0 : activeCursor_, t);
+    placeCursor(t);
     view_.widthPx = waveWidth();
     view_.startTime = std::max(0.0, t - view_.widthPx * 0.9 * view_.timePerPixel);
     clampView();
@@ -1246,7 +1257,7 @@ void WaveWidget::goToEnd() {
 
 void WaveWidget::goToTime(double time) {
     viewPannedByUser();
-    setCursorTime(cursorCount() == 0 ? 0 : activeCursor_, time);
+    placeCursor(time);
     view_.widthPx = waveWidth();
     view_.startTime = std::max(0.0, time - view_.widthPx * 0.5 * view_.timePerPixel);
     clampView();
@@ -1317,6 +1328,7 @@ void WaveWidget::paintEvent(QPaintEvent*) {
     } else {
         drawEventMarkers(p);
         drawCursors(p);
+        drawZoomBand(p);
     }
 
     p.setPen(palette_.grid);
@@ -1391,11 +1403,14 @@ void WaveWidget::drawCursors(QPainter& p) const {
             waveLeft() + static_cast<int>(std::lround(view_.xAt(cursors_[static_cast<std::size_t>(c)])));
         xs[static_cast<std::size_t>(c)] = x;
         const QColor col = kCursorColors[c % 8];
-        p.setPen(col);
+        const CursorInfo& info = cursorInfo_[static_cast<std::size_t>(c)];
+        p.setPen(QPen(col, 1, info.locked ? Qt::DashLine : Qt::SolidLine));
         p.drawLine(x, kRulerHeight, x, height()); // through the event band and the rows
 
         QString label = QString::fromStdString(formatTime(cursors_[static_cast<std::size_t>(c)], exp));
-        if (cursorCount() > 1)
+        if (!info.name.isEmpty())
+            label = info.name + QStringLiteral("  ") + label;
+        else if (cursorCount() > 1)
             label = QStringLiteral("C%1  ").arg(c + 1) + label;
         const QRect tag(x + 2, kRulerHeight - fm.height() - 2, fm.horizontalAdvance(label) + 6, fm.height());
         p.fillRect(tag, c == activeCursor_ ? QColor(0x50, 0x50, 0x50) : QColor(0x20, 0x20, 0x20));
@@ -1431,7 +1446,10 @@ void WaveWidget::drawCursors(QPainter& p) const {
         p.drawLine(x1, y, x1 - 5, y - 3);
         p.drawLine(x1, y, x1 - 5, y + 3);
 
-        const QString label = QStringLiteral("Δ ") + QString::fromStdString(formatTime(delta, exp));
+        // The frequency goes with the time when there is room for both beside the arrow.
+        QString label = QStringLiteral("Δ ") + deltaText(delta, exp);
+        if (2 * (fm.horizontalAdvance(label) + 10) > x1 - x0)
+            label = QStringLiteral("Δ ") + QString::fromStdString(formatTime(delta, exp));
         const int lw = fm.horizontalAdvance(label) + 10;
         int cx = (x0 + x1) / 2 - lw / 2;
         cx = std::clamp(cx, waveLeft() + 2,
@@ -1500,8 +1518,8 @@ void WaveWidget::drawRow(QPainter& p, int rowIndex, int top) {
     if (it.kind == ItemKind::Divider)
         nameFont.setBold(true);
     p.setFont(nameFont);
-    const QString name = QFontMetrics(nameFont).elidedText(QString::fromStdString(nameOf(row)), Qt::ElideLeft,
-                                                           nameWidth_ - x - 6);
+    const QString name =
+        QFontMetrics(nameFont).elidedText(shownRowName(rowIndex), Qt::ElideLeft, nameWidth_ - x - 6);
     p.drawText(QRect(x, top, nameWidth_ - x - 4, band), Qt::AlignVCenter | Qt::AlignLeft, name);
     p.restore();
 
@@ -1653,26 +1671,13 @@ void WaveWidget::mousePressEvent(QMouseEvent* e) {
             showTimeFs(events_[g->first].timeFs);
             return;
         }
-        // Select first: the cursor snaps to the edges of the selected rows, so a click near an edge of a
-        // signal puts the cursor exactly on it.
-        const int row = rowAtY(pos.y());
-        if (row >= 0 && pos.y() >= kRowsTop && !shift)
-            selectRow(row, ctrl);
-        const double t = snapToEdge(view_.timeAt(pos.x() - waveLeft()));
-        const int near = cursorNear(pos.x());
-        if (near >= 0 && !shift) {
-            setActiveCursor(near);
-            dragCursor_ = near;
-        } else if (shift) {
-            int idx = addCursor(t);
-            dragCursor_ = idx >= 0 ? idx : activeCursor_;
-        } else {
-            if (cursorCount() == 0)
-                addCursor(t);
-            else
-                setCursorTime(activeCursor_, t);
-            dragCursor_ = activeCursor_;
+        if (ctrl && !shift) { // a range to zoom to; when the pointer does not move, a click (on release)
+            pressPos_ = pos;
+            zoomBandOn_ = false;
+            drag_ = Drag::Zoom;
+            return;
         }
+        clickWaveArea(pos, shift, ctrl);
         drag_ = Drag::Cursor;
         return;
     }
@@ -1750,6 +1755,10 @@ void WaveWidget::mouseMoveEvent(QMouseEvent* e) {
     case Drag::RowHeight:
         updateRowResize(pos.y());
         break;
+    case Drag::Zoom:
+        zoomBandOn_ = zoomBandOn_ || std::abs(pos.x() - pressPos_.x()) >= 5;
+        update();
+        break;
     case Drag::None:
         if (rowPressPending_ && (pos - pressPos_).manhattanLength() >= QApplication::startDragDistance()) {
             if (startRowDrag()) {
@@ -1779,6 +1788,16 @@ void WaveWidget::mouseReleaseEvent(QMouseEvent* e) {
         finishRowResize();
     } else if (drag_ == Drag::Rows) {
         finishRowDrag(e->position().toPoint());
+    } else if (drag_ == Drag::Zoom) {
+        lastMouse_ = e->position().toPoint();
+        const auto band = zoomBand();
+        drag_ = Drag::None;
+        if (band && band->second > band->first)
+            setViewRange(band->first, band->second);
+        else if (!zoomBandOn_)
+            clickWaveArea(pressPos_, false, true);
+        zoomBandOn_ = false;
+        update();
     } else if (rowPressPending_ && deferSelect_ && pressRow_ >= 0 && pressRow_ < rowCount()) {
         selectRow(pressRow_); // a click on one of several selected rows selects just that row
     }
@@ -1808,7 +1827,9 @@ void WaveWidget::wheelEvent(QWheelEvent* e) {
     const int dy = e->angleDelta().y();
     const int dx = e->angleDelta().x();
     if (e->modifiers() & Qt::ControlModifier) {
+        rememberZoom(true);
         autoFit_ = false;
+        holdRange_ = false;
         const double factor = std::pow(1.25, dy / 120.0);
         view_.widthPx = waveWidth();
         view_.zoomAt(
@@ -1832,6 +1853,8 @@ void WaveWidget::wheelEvent(QWheelEvent* e) {
 void WaveWidget::keyPressEvent(QKeyEvent* e) {
     const bool ctrl = e->modifiers() & Qt::ControlModifier;
     const bool shift = e->modifiers() & Qt::ShiftModifier;
+    if (rowsKeyPress(e))
+        return;
     switch (e->key()) {
     case Qt::Key_Escape:
         if (drag_ == Drag::Rows) {
@@ -1842,7 +1865,23 @@ void WaveWidget::keyPressEvent(QKeyEvent* e) {
             cancelRowResize();
             return;
         }
+        if (drag_ == Drag::Zoom) {
+            drag_ = Drag::None;
+            zoomBandOn_ = false;
+            update();
+            return;
+        }
         break;
+    case Qt::Key_C:
+        if (ctrl)
+            break;
+        if (!zoomToCursors())
+            emit navigationMessage(tr("Zoom between cursors needs two cursors at different times"));
+        return;
+    case Qt::Key_Backspace:
+        if (!(shift ? zoomNext() : zoomPrevious()))
+            emit navigationMessage(shift ? tr("No later zoom") : tr("No earlier zoom"));
+        return;
     case Qt::Key_F2:
         if (!ctrl && !shift)
             beginRename();
@@ -2025,6 +2064,8 @@ QMenu* WaveWidget::createContextMenu(int row) {
     connect(menu->addAction(tr("Add divider...")), &QAction::triggered, this,
             [this] { promptInsertDivider(); });
     menu->addSeparator();
+    populateViewMenu(menu);
+    menu->addSeparator();
     populateDerivedMenu(menu, row);
     if (row >= 0 && rows_[static_cast<std::size_t>(row)].item->kind == ItemKind::Group) {
         menu->addSeparator();
@@ -2069,7 +2110,7 @@ void WaveWidget::dataChanged() {
         view_.startTime = std::max(0.0, end - view_.widthPx * view_.timePerPixel);
     } else if (autoFit_) {
         view_.fit(static_cast<double>(store_->startTime()), std::max(end, static_cast<double>(spanEnd())));
-    } else if (wasAtEnd && end > view_.endTime()) {
+    } else if (!holdRange_ && wasAtEnd && end > view_.endTime()) {
         view_.startTime = std::max(0.0, end - view_.widthPx * view_.timePerPixel);
     }
     lastEnd_ = end;
@@ -2094,18 +2135,24 @@ std::size_t WaveWidget::addWaveSignals(const AddWaveRequest& request) {
 }
 
 std::string WaveWidget::doScript() const {
-    return exportDoScript(model_);
+    std::string text = exportDoScript(model_);
+    if (!model_.root().children.empty()) // a file with nothing but a view would not load in older versions
+        text += exportViewScript(viewSetup(), store_ ? store_->timescaleExponent() : -15);
+    return text;
 }
 
 ImportResult WaveWidget::loadDoScript(const std::string& script) {
     ImportResult none;
     if (!store_ && space_.datasetNames().empty())
         return none;
-    const ImportResult r = importDoScript(script, model_, space_);
+    ImportResult r = importDoScript(script, model_, space_);
     clearUndoHistory();
     selected_.clear();
     rebuildRows();
     emit selectionChanged();
+    for (const ViewCommand& c : r.view)
+        if (const QString why = runViewCommand(c); !why.isEmpty())
+            r.errors.push_back(why.toStdString());
     if (r.rowsAdded != 0)
         emit structureChanged();
     return r;
@@ -2158,6 +2205,7 @@ void WaveWidget::paintOverlay(QPainter& p) const {
     p.restore();
     drawEventMarkers(p);
     drawCursors(p);
+    drawZoomBand(p);
 }
 
 GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
