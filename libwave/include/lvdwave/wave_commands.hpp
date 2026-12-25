@@ -4,6 +4,7 @@
 #include <lvdwave/display_model.hpp>
 #include <lvdwave/result.hpp>
 #include <lvdwave/store.hpp>
+#include <lvdwave/view_commands.hpp>
 #include <lvdwave/wave_space.hpp>
 
 #include <cstdint>
@@ -65,7 +66,8 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words);
 /// Paths use '/' as separator and are relative to the design top, as in the NVC shell (`/cnt`), or may
 /// start with the top's name as common simulator scripts do (`/tb/dut/clk`). `*` matches any characters and
 /// `?` one, case-insensitively (VHDL). With recursive set, the last component also matches in all scopes
-/// below the ones it was found in.
+/// below the ones it was found in. A file can have several tops: a relative pattern then names signals of the
+/// first top with a match. Signals outside every scope match by their name.
 std::vector<std::string> expandWavePattern(const WaveStore& store, const std::string& pattern,
                                            bool recursive);
 
@@ -117,9 +119,11 @@ struct ImportResult {
     std::size_t rowsAdded = 0;
     std::size_t skipped = 0;         ///< lines that are not `add wave` commands (comments excluded)
     std::vector<std::string> errors; ///< "line N: ..." for add wave commands that failed
+    std::vector<ViewCommand> view;   ///< zoom, cursor and column commands, for the window to carry out
 };
 
-/// Applies the `add wave` commands of a script to the model. Everything else is skipped and counted.
+/// Applies the `add wave` commands of a script to the model and collects the view commands
+/// (view_commands.hpp). Everything else is skipped and counted.
 ImportResult importDoScript(std::string_view script, DisplayModel& model, const WaveStore& store);
 ImportResult importDoScript(std::string_view script, DisplayModel& model, const WaveSpace& space);
 

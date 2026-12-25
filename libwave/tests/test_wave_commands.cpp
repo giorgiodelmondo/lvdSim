@@ -325,7 +325,8 @@ TEST_CASE("importing a hand written do file") {
         "add wave -radix base9 /tb/clk\r\n";
     const ImportResult r = importDoScript(script, m, st);
     REQUIRE(r.rowsAdded == 4);  // count, divider, state, q
-    REQUIRE(r.skipped == 2);    // vsim, wave zoom
+    REQUIRE(r.skipped == 1);    // vsim
+    REQUIRE(r.view.size() == 1); // wave zoom
     REQUIRE(r.errors.size() == 2);
     REQUIRE(r.errors[0].find("line 9") != std::string::npos);
     REQUIRE(r.errors[0].find("no signal matches") != std::string::npos);

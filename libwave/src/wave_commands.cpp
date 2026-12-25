@@ -283,13 +283,17 @@ std::vector<std::string> expandWavePattern(const WaveStore& store, const std::st
                                            bool recursive) {
     const std::vector<std::string> segs = splitPath(pattern);
     std::vector<std::string> result;
-    if (segs.empty() || store.scope(kRootScope).children.empty())
+    if (segs.empty())
         return result;
 
     Matcher m{store, recursive, {}, {}};
-    const ScopeId top = store.scope(kRootScope).children.front();
-
-    m.walk(top, segs, 0);   // relative to the design top, as the NVC shell does
+    if (const auto& tops = store.scope(kRootScope).children; !tops.empty()) {
+        m.walk(tops.front(), segs, 0); // relative to the design top, as the NVC shell does
+        for (std::size_t i = 1; i < tops.size() && m.out.empty(); ++i)
+            m.walk(tops[i], segs, 0);
+    }
+    if (segs.size() == 1) // variables of a VCD file that are in no scope
+        m.signalsIn(kRootScope, segs[0], false);
     if (segs.size() >= 2) { // starting with the design name, as common simulator scripts do
         for (ScopeId c : store.scope(kRootScope).children)
             if (globMatch(segs[0], store.scope(c).name))
@@ -829,6 +833,14 @@ ImportResult importDoScript(std::string_view script, DisplayModel& model, const 
         const std::vector<std::string> words = parseTclList(raw);
         if (words.empty() || words[0].empty() || words[0][0] == '#')
             continue;
+        if (isViewCommand(words)) {
+            auto view = parseViewCommand(words);
+            if (view.ok())
+                res.view.insert(res.view.end(), view.value().begin(), view.value().end());
+            else
+                res.errors.push_back("line " + std::to_string(lineNo) + ": " + view.error());
+            continue;
+        }
         if (words.size() < 2 || words[0] != "add" || words[1] != "wave") {
             ++res.skipped;
             continue;
