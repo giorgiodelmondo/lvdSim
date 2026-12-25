@@ -91,6 +91,11 @@ Planner plannerFor(const std::string& tool);
 std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
                                                    const std::vector<std::string>& args);
 
+/// The value of a generic (vsim -g, a project's `generic`) as nvc expects it: surrounding double quotes
+/// removed (a doubled quote inside stands for one), based integers converted to decimal. Everything else
+/// (integers, reals, enumeration literals, x"..") is passed as is.
+std::string genericValue(const std::string& value);
+
 /// What `<tool> -help` prints, made from the tool's option table; empty for an unknown tool.
 std::string toolHelp(const std::string& tool);
 

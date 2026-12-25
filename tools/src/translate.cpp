@@ -515,9 +515,8 @@ std::optional<std::string> basedToDecimal(const std::string& text) {
     return (negative ? "-" : "") + std::to_string(sum);
 }
 
-// The value as nvc expects it: surrounding double quotes removed (a doubled quote inside stands for one),
-// based integers converted to decimal. Everything else (integers, reals, enumeration literals, x"..") is
-// passed as is.
+} // namespace
+
 std::string genericValue(const std::string& v) {
     if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
         std::string out;
@@ -532,6 +531,8 @@ std::string genericValue(const std::string& v) {
         return *d;
     return v;
 }
+
+namespace {
 
 struct GenericOverride {
     std::string name; ///< as nvc wants it: GENERIC or inst.inst.GENERIC (labels below the top level)

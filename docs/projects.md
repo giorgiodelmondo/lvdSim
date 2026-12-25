@@ -88,7 +88,7 @@ List the files in the order you want them analysed; the compile step only change
 | Key | Meaning |
 |-----|---------|
 | `top` | `[library.]unit`; several top levels separated by spaces (all from one library). Without a library: `work` if the project has it, else the last library |
-| `generic` | `NAME=VALUE` for nvc `-g` (repeatable); a path `/tb/u1/NAME=V` becomes `u1.NAME` |
+| `generic` | `NAME=VALUE` as for `vsim -g` (repeatable); a path `/tb/u1/NAME=V` sets the generic of an instance, a string can be written in double quotes (`TITLE="two words"`, a quote inside doubled) |
 | `plusarg` | `+name[=value]` (repeatable); nvc hands them to VHPI/VPI plug-ins |
 | `do` | Tcl script run in the simulator (the command compatibility package is loaded first, so `run -all`, `quit` and friends work) |
 | `commands` | inline Tcl commands instead of a script file (`commands = run 1 ms; quit`) |

@@ -41,11 +41,11 @@ std::optional<std::string> libraryDir(const PlanOptions& o, const std::string& n
     return std::nullopt;
 }
 
-// NAME=VALUE as nvc's -g wants it: a path /top/inst/NAME (the form vsim accepts) becomes inst.NAME.
+// NAME=VALUE as nvc's -g wants it, read as vsim -g reads it: a path /top/inst/NAME becomes inst.NAME.
 std::string nvcGeneric(const std::string& g) {
     const std::size_t eq = g.find('=');
     std::string name = g.substr(0, eq);
-    const std::string value = eq == std::string::npos ? std::string() : g.substr(eq);
+    const std::string value = eq == std::string::npos ? std::string() : "=" + genericValue(g.substr(eq + 1));
     if (name.find('/') != std::string::npos) {
         if (name.front() == '/') {
             const std::size_t second = name.find('/', 1);
