@@ -182,6 +182,20 @@ void ListModel::removeSignalColumn(int i) {
     emit columnsChanged();
 }
 
+int ListModel::removeSignals(const std::function<bool(const std::string&)>& matches) {
+    const auto n = std::erase_if(
+        columns_, [&](const Column& c) { return !c.path.empty() && c.path[0] != '=' && matches(c.path); });
+    if (n == 0)
+        return 0;
+    if (mode_.trigger == ListTrigger::Signal &&
+        std::none_of(columns_.begin(), columns_.end(),
+                     [&](const Column& c) { return c.path == mode_.triggerPath; }))
+        mode_ = ListRowMode{}; // the trigger signal is gone
+    rebuildIndex();
+    emit columnsChanged();
+    return static_cast<int>(n);
+}
+
 bool ListModel::moveSignalColumn(int from, int to) {
     const int n = static_cast<int>(columns_.size());
     if (from < 0 || from >= n || to < 0 || to >= n || from == to)

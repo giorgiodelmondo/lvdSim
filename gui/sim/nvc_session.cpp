@@ -37,15 +37,58 @@ QString tclPath(const QString& path) {
 
 } // namespace
 
+SimulatorEnd classifySimulatorEnd(int exitCode, bool crashed, bool caught, bool asked, bool ready) {
+    using K = SimulatorEnd::Kind;
+    if (asked)
+        return {K::Requested, {}};
+    const auto code = static_cast<quint32>(exitCode);
+    const QString shown = code >= 0x80000000u ? QStringLiteral("0x%1").arg(code, 8, 16, QLatin1Char('0'))
+                                              : QString::number(exitCode);
+#ifdef Q_OS_WIN
+    // STATUS_DLL_NOT_FOUND, STATUS_ENTRYPOINT_NOT_FOUND, STATUS_ORDINAL_NOT_FOUND
+    if (!ready && (code == 0xC0000135u || code == 0xC0000139u || code == 0xC0000138u))
+        return {K::MissingLibrary,
+                NvcSession::tr("The simulator nvc could not run: a DLL it needs is missing or does not fit "
+                               "(exit code %1). Set LVDSIM_NVC_DLLDIR to the folder that holds its DLLs.")
+                    .arg(shown)};
+#endif
+    if (crashed || (caught && exitCode != 0)) {
+#ifdef Q_OS_WIN
+        const QString how = NvcSession::tr("exit code %1").arg(shown);
+#else
+        const QString how = crashed ? NvcSession::tr("signal %1").arg(shown) // what QProcess reports
+                                    : NvcSession::tr("exit code %1").arg(shown);
+#endif
+        return {K::Unexpected,
+                NvcSession::tr("The simulator crashed (%1). The waveform up to now is kept; the "
+                               "last messages are in the Transcript.")
+                    .arg(how)};
+    }
+    if (exitCode == 0)
+        return {K::Requested, {}};
+    if (!ready)
+        return {K::StartupFailure,
+                NvcSession::tr("The simulator ended before the design was ready (exit code "
+                               "%1); the messages above say why.")
+                    .arg(shown)};
+    return {K::Unexpected,
+            NvcSession::tr("The simulator ended unexpectedly (exit code %1). The waveform up to now is kept; "
+                           "the last messages are in the Transcript.")
+                .arg(shown)};
+}
+
+QString simulatorStartError(const QString& program, const QString& reason) {
+    return NvcSession::tr("The simulator nvc could not be started.\nProgram: %1\nReason: %2\nSet the "
+                          "environment variable LVDSIM_NVC to the full path of the nvc program, or install "
+                          "lvdsim again.")
+        .arg(QDir::toNativeSeparators(program), reason);
+}
+
 NvcSession::NvcSession(QObject* parent)
     : QObject(parent) {
     process_.setProcessChannelMode(QProcess::MergedChannels);
     connect(&process_, &QProcess::readyRead, this, &NvcSession::onReadyRead);
     connect(&process_, &QProcess::finished, this, &NvcSession::onFinished);
-    connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
-        if (e == QProcess::FailedToStart)
-            emit failed(tr("Cannot start %1: %2").arg(process_.program(), process_.errorString()));
-    });
 }
 
 NvcSession::~NvcSession() {
@@ -60,6 +103,10 @@ bool NvcSession::start(const Config& config) {
     prompts_ = 0;
     lastBusy_ = true; // busy until the first prompt
     interruptPending_ = false;
+    exitAsked_ = false;
+    caughtCrash_ = false;
+    lineTail_.clear();
+    end_ = {};
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     if (!config.pathPrepend.isEmpty()) {
@@ -94,17 +141,26 @@ bool NvcSession::start(const Config& config) {
 #endif
     process_.start(config.nvc, config.args);
     if (!process_.waitForStarted(5000)) {
-        emit failed(tr("Cannot start %1: %2").arg(config.nvc, process_.errorString()));
+        // The only report of a failed start: QProcess::errorOccurred says the same again.
+        const QString reason = process_.errorString();
+        if (process_.state() != QProcess::NotRunning) { // still trying after the timeout
+            exitAsked_ = true;
+            process_.kill();
+            process_.waitForFinished(1000);
+        }
+        emit failed(simulatorStartError(config.nvc, reason));
         return false;
     }
 
     // The shell queues these until it is ready. The first tells the command layer that a GUI is attached, and
     // stops Tcl from running an unknown command word as a program (`pause`, `more`, `cmd`): such a program
     // would read the shell's standard input, which is this session's command stream, and the shell would
-    // never answer again.
+    // never answer again. A script that leaves the shell on purpose (`quit -code 2`) says so first: any other
+    // end with an error is one nobody asked for.
     startupIndices_.clear();
     if (!config.startupScripts.isEmpty())
-        send("namespace eval ::lvd { variable gui 1 }; namespace eval :: { variable auto_noexec 1 }");
+        send("namespace eval ::lvd { variable gui 1 }; namespace eval :: { variable auto_noexec 1 }; "
+             "trace add execution ::exit enter {apply {args {catch {::lvd::notify exit}}}}");
     for (const QString& c : config.commands)
         startupIndices_.push_back(send(c));
     for (const QString& s : config.startupScripts)
@@ -138,6 +194,7 @@ void NvcSession::stop(int timeoutMs) {
     // A run in progress reads `exit` only when it ends: end it first. Only once: a second break ends nvc.
     if (canInterrupt() && !interruptPending_)
         interrupt();
+    exitAsked_ = true;
     trace(">>", "exit\n");
     process_.write("exit\n");
     QElapsedTimer waited;
@@ -153,6 +210,7 @@ void NvcSession::stop(int timeoutMs) {
 void NvcSession::kill() {
     if (!running())
         return;
+    exitAsked_ = true;
     trace(">>", "<kill>\n");
     process_.kill();
     process_.waitForFinished(2000);
@@ -225,8 +283,18 @@ void NvcSession::onReadyRead() {
     }
     if (out.text.size() > done)
         emit output(out.text.mid(done));
-    for (const QStringList& n : out.notices)
-        emit notice(n);
+    // "*** Caught exception c0000005 (...)", "*** Caught signal 11 (...)": nvc's own crash handler, which
+    // ends the process with an ordinary exit code.
+    lineTail_ += out.text;
+    if (lineTail_.contains(QLatin1String("*** Caught ")))
+        caughtCrash_ = true;
+    lineTail_ = lineTail_.mid(lineTail_.lastIndexOf(QLatin1Char('\n')) + 1).right(200);
+    for (std::size_t i = 0; i < out.notices.size(); ++i) {
+        if (out.notices[i] == QStringList{QStringLiteral("exit")})
+            exitAsked_ = true;
+        else
+            emit notice(out.notices[i], out.noticePrompts[i] - 1);
+    }
     if (out.prompts > 0) {
         prompts_ += out.prompts;
         emit promptShown();
@@ -234,9 +302,11 @@ void NvcSession::onReadyRead() {
     updateBusy();
 }
 
-void NvcSession::onFinished(int exitCode, QProcess::ExitStatus) {
+void NvcSession::onFinished(int exitCode, QProcess::ExitStatus status) {
     onReadyRead();
     interruptPending_ = false;
+    end_ =
+        classifySimulatorEnd(exitCode, status == QProcess::CrashExit, caughtCrash_, exitAsked_, prompts_ > 0);
     emit finished(exitCode);
     if (lastBusy_) {
         lastBusy_ = false;

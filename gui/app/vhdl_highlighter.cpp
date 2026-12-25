@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/vhdl_highlighter.hpp"
 
+#include "app/verilog_tokens.hpp"
+
 #include <QApplication>
+#include <QFileInfo>
 #include <QPalette>
 #include <QSet>
 
@@ -296,7 +299,13 @@ std::vector<VhdlSpan> tokenizeVhdlLine(const QString& line, bool& inBlock) {
     return spans;
 }
 
-VhdlHighlighter::VhdlHighlighter(QTextDocument* document)
+SourceLanguage sourceLanguageOf(const QString& fileName) {
+    static const QStringList verilog = {"v", "vh", "sv", "svh"};
+    return verilog.contains(QFileInfo(fileName).suffix(), Qt::CaseInsensitive) ? SourceLanguage::Verilog
+                                                                               : SourceLanguage::Vhdl;
+}
+
+SourceHighlighter::SourceHighlighter(QTextDocument* document)
     : QSyntaxHighlighter(document) {
     const bool dark = QApplication::palette().color(QPalette::Base).lightness() < 128;
     auto fmt = [](const QColor& c, bool bold = false, bool italic = false) {
@@ -317,9 +326,11 @@ VhdlHighlighter::VhdlHighlighter(QTextDocument* document)
     set(VhdlToken::Attribute, fmt(dark ? QColor(0xdc, 0xdc, 0xaa) : QColor(0x70, 0x40, 0x90)));
 }
 
-void VhdlHighlighter::highlightBlock(const QString& text) {
+void SourceHighlighter::highlightBlock(const QString& text) {
     bool inBlock = previousBlockState() == 1;
-    for (const VhdlSpan& s : tokenizeVhdlLine(text, inBlock))
+    const auto spans = language_ == SourceLanguage::Verilog ? tokenizeVerilogLine(text, inBlock)
+                                                            : tokenizeVhdlLine(text, inBlock);
+    for (const VhdlSpan& s : spans)
         setFormat(s.start, s.length, formats_[static_cast<int>(s.kind)]);
     setCurrentBlockState(inBlock ? 1 : 0);
 }

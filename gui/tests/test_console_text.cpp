@@ -239,6 +239,19 @@ private slots:
         QVERIFY(c.complete("puts ", 5).candidates.isEmpty()); // not a path command, no slash
     }
 
+    void completesTheCommandsOf021() {
+        ConsoleCompleter c;
+        QCOMPARE(c.complete("vde", 3).candidates, QStringList{"vdel"});
+        QCOMPARE(c.complete("vdi", 3).candidates, QStringList{"vdir"});
+        QCOMPARE(c.complete("bd", 2).candidates, QStringList{"bd"});
+        QCOMPARE(c.complete("bp", 2).candidates, QStringList{"bp"});
+        QCOMPARE(c.complete("run ", 4).candidates, (QStringList{"-all", "-continue", "@"}));
+        QCOMPARE(c.complete("run @", 5).candidates, QStringList{"@"});
+        QVERIFY(c.complete("run @ ", 6).candidates.isEmpty());
+        QCOMPARE(c.complete("force -", 7).candidates, (QStringList{"-deposit", "-drive", "-freeze"}));
+        QCOMPARE(c.complete("vdel -", 6).candidates, (QStringList{"-all", "-lib"}));
+    }
+
     void completesFileNames() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

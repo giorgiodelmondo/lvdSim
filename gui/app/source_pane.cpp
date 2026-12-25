@@ -374,7 +374,7 @@ SourcePane::SourcePane(QWidget* parent)
     connect(back_, &QToolButton::clicked, this, [this] { goBack(); });
     connect(forward_, &QToolButton::clicked, this, [this] { goForward(); });
     view_ = new SourceView(this);
-    highlighter_ = new VhdlHighlighter(view_->document());
+    highlighter_ = new SourceHighlighter(view_->document());
 
     findEdit_ = new QLineEdit(this);
     findEdit_->setPlaceholderText(tr("Find (Ctrl+F)"));
@@ -517,6 +517,7 @@ bool SourcePane::openFile(const QString& path, int line) {
         error_ = tr("cannot read %1: %2").arg(path, f.errorString());
         return false;
     }
+    highlighter_->setLanguage(sourceLanguageOf(canonical));
     view_->setPlainText(QString::fromUtf8(f.readAll()));
     file_ = canonical;
     pathLabel_->setText(file_);

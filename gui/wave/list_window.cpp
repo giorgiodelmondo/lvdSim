@@ -166,25 +166,42 @@ void ListWindow::updateCount() {
     count_->setText(tr("%1 rows").arg(QLocale().toString(model_->rowCount())));
 }
 
-int ListWindow::addList(const AddWaveRequest& request) {
-    const WaveStore* store = model_->store();
-    if (store == nullptr)
+const WaveSpace& ListWindow::lookupSpace(WaveSpace& own) const {
+    if (space_ != nullptr && space_->current() == model_->store())
+        return *space_;
+    if (space_ != nullptr)
+        own = *space_; // the datasets; the wave window may have another current waveform
+    own.setCurrent(std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), model_->store()));
+    return own;
+}
+
+int ListWindow::addList(const AddWaveRequest& request, QString* error) {
+    if (model_->store() == nullptr)
         return 0;
+    WaveSpace own;
+    std::string why;
     std::vector<std::string> paths;
     if (request.expr) // an expression column: "=TEXT"
         paths.push_back("=" + *request.expr);
-    for (const std::string& pattern : request.patterns) {
-        if (space_ != nullptr && !WaveSpace::split(pattern).dataset.empty()) {
-            for (std::string& p : space_->expandPattern(pattern, request.recursive))
-                paths.push_back(std::move(p));
-            continue;
-        }
-        for (std::string& p : expandWavePattern(*store, pattern, request.recursive))
-            paths.push_back(std::move(p));
-    }
+    for (std::string& p : expandRequest(lookupSpace(own), request, &why))
+        paths.push_back(std::move(p));
+    if (error != nullptr)
+        *error = QString::fromStdString(why);
     const int n = model_->addSignals(paths, request.radix, request.label);
     if (n > 0)
         emit signalsAdded(n);
+    updateCount();
+    return n;
+}
+
+int ListWindow::deleteList(const DeleteRowsRequest& request) {
+    if (request.all) {
+        const int n = static_cast<int>(model_->signalColumns().size());
+        clear();
+        return n;
+    }
+    WaveSpace own;
+    const int n = model_->removeSignals(signalMatcher(lookupSpace(own), request));
     updateCount();
     return n;
 }

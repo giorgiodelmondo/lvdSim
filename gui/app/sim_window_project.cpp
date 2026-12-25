@@ -82,8 +82,10 @@ void SimWindow::createProjectDocks() {
     });
     connect(projectPane_, &ProjectPane::sourceRequested, this,
             [this](const QString& f, int line) { showSource(f, line); });
-    connect(projectPane_, &ProjectPane::simulateRequested, this,
-            [this](const QString& t) { simulateTest(t); });
+    connect(projectPane_, &ProjectPane::simulateRequested, this, [this](const QString& t) {
+        if (confirmDesign(project_->vsimArgsFor(t)))
+            simulateTest(t);
+    });
     connect(projectPane_, &ProjectPane::regressionRequested, this, [this](const QStringList& tests) {
         if (!project_->runRegression(tests))
             report(project_->lastError());

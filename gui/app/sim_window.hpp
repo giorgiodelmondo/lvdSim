@@ -34,10 +34,12 @@ class QMenu;
 
 namespace lvd::gui {
 
+class AboutDialog;
 class BreakpointPane;
 class CallStackPane;
 class CompileLibsDialog;
 class CoveragePane;
+class DocumentViewer;
 class LibraryPane;
 class ListWindow;
 class LocalsPane;
@@ -316,6 +318,34 @@ public:
     /// or finished simulation (the signals must be known). Errors are shown in the transcript.
     bool saveWaveFormat(const QString& path);
     bool loadWaveFormat(const QString& path);
+    /// The same for the native layout file (.lvdlayout), which replaces the rows. Errors are reported.
+    bool saveWaveLayout(const QString& path);
+    bool loadWaveLayout(const QString& path);
+
+    /// True when the user changed the wave rows (in the window or with a typed command, not by a script) and
+    /// did not save them since. Closing the window, or starting another design, then asks whether to save.
+    bool waveSetupUnsaved() const;
+    struct WaveSetupAnswer {
+        enum Choice { Save, Discard, Cancel } choice = Cancel;
+        bool dontAskAgain = false;
+        QString file; ///< where to save; empty: ask
+    };
+    /// Replaces the dialog (tests). Without it nothing is asked when dialogs are off or the platform has no
+    /// screen.
+    using WaveSetupPrompt = std::function<WaveSetupAnswer(const QString& question)>;
+    void setWaveSetupPrompt(WaveSetupPrompt prompt) { waveSetupPrompt_ = std::move(prompt); }
+    /// File > Ask to save changed wave rows; kept in the settings.
+    void setAskToSaveWaveSetup(bool on);
+    bool askToSaveWaveSetup() const;
+    static constexpr const char* kAskSaveWaveKey = "wave/askToSaveRows";
+    /// Starts a simulation chosen by the user: asks about unsaved wave rows first when the design is another
+    /// one. False when the user cancelled or it did not start.
+    bool startChosenDesign(const QStringList& vsimArgs);
+
+    /// Help > About lvdsim (modeless). The version of nvc is asked in the background.
+    AboutDialog* showAbout();
+    /// The document window of the Help menu, nullptr before it was opened.
+    DocumentViewer* documentViewer() const noexcept { return documents_; }
 
     /// Opens a finished FST file as a dataset next to the current simulation (File > Open dataset...). Its
     /// signals are named `name:/path` (name: the file name without extension, made a valid name, unless
@@ -366,7 +396,11 @@ private:
     void applyRenderDecision(const RenderDecision& d);
     void syncRenderer();
     void buildUi();
-    void onNotice(const QStringList& words);
+    void onNotice(const QStringList& words, int commandIndex);
+    void addWaveNotice(const QStringList& words);
+    void deleteNotice(const QStringList& words);
+    /// A command typed in the console: the rows it adds or deletes are changes of the user.
+    void sendTypedCommand(const QString& command);
     void onReply(int commandIndex, const QString& json);
     void onRunReply(const QString& json);
     void onStopReply(const QString& json);
@@ -407,12 +441,18 @@ private:
     void updateStatus();
     void report(const QString& error);
     void saveLayout();
-    void saveWaveFormatDialog();
+    bool saveWaveFormatDialog();
     void loadWaveFormatDialog();
     void loadLayout();
     void startDialog();
     void cleanupTemp();
     void openDatasetDialog();
+    // wave setup (sim_window_wave_setup.cpp)
+    bool maybeSaveWaveSetup(const QString& question);
+    bool confirmDesign(const QStringList& vsimArgs);
+    // Help menu (sim_window_help.cpp)
+    void buildHelpMenu();
+    bool showDocument(const QString& fileName);
     // coverage (sim_window_coverage.cpp)
     void createCoverageDock();
     void addCoverageFileActions(QMenu* file);
@@ -539,6 +579,15 @@ private:
     QString lastShellError_;
     QString outputTail_; ///< an unfinished output line
     QHash<int, std::function<void(const QString&)>> failures_;
+
+    bool waveUserEdited_ = false; ///< see waveSetupUnsaved()
+    bool applyingScript_ = false; ///< rows change because a script said so
+    QSet<int> typedCommands_;     ///< command numbers of typed commands that may change the wave rows
+    WaveSetupPrompt waveSetupPrompt_;
+    QAction* askSaveWaveAction_ = nullptr;
+    QPointer<AboutDialog> about_;
+    DocumentViewer* documents_ = nullptr;
+    NvcTool* versionTool_ = nullptr;
 
     ProcessesPane* processes_ = nullptr;
     SourcePane* source_ = nullptr;

@@ -17,7 +17,7 @@ class QToolButton;
 
 namespace lvd::gui {
 
-class VhdlHighlighter;
+class SourceHighlighter;
 
 /// How a breakpoint is drawn in the gutter.
 enum class BreakpointMark {
@@ -189,7 +189,7 @@ private:
     QString file_;
     QString error_;
     SourceView* view_ = nullptr;
-    VhdlHighlighter* highlighter_ = nullptr;
+    SourceHighlighter* highlighter_ = nullptr;
     QLineEdit* findEdit_ = nullptr;
     QLabel* pathLabel_ = nullptr;
     QLabel* findState_ = nullptr;

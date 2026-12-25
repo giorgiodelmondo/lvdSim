@@ -248,13 +248,22 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
             } else if (w == "-tolerance") {
                 if (!value("-tolerance", req.tolerance))
                     return R::failure("add wave: -tolerance needs a time");
+            } else if (w == "-ports") {
+                req.portFilter |= kPortFilterPorts;
+            } else if (w == "-in") {
+                req.portFilter |= kPortFilterIn;
+            } else if (w == "-out") {
+                req.portFilter |= kPortFilterOut;
+            } else if (w == "-inout") {
+                req.portFilter |= kPortFilterInOut;
+            } else if (w == "-internal") {
+                req.portFilter |= kPortFilterInternal;
             } else if (w == "-collapse") {
                 req.collapse = true;
             } else if (w == "-bits") {
                 req.showBits = true;
             } else if (w == "-position" || w == "-offset" || w == "-scale" || w == "-expand" ||
-                       w == "-collapse" || w == "-noupdate" || w == "-in" || w == "-out" || w == "-inout" ||
-                       w == "-internal" || w == "-ports" || w == "-time") {
+                       w == "-collapse" || w == "-noupdate" || w == "-time") {
                 if (w == "-position" || w == "-offset" || w == "-scale" || w == "-time")
                     ++i; // these take a value
             }
@@ -289,6 +298,151 @@ std::vector<std::string> expandWavePattern(const WaveStore& store, const std::st
     for (SignalId id : m.out)
         result.push_back(store.pathOf(id));
     return result;
+}
+
+namespace {
+
+unsigned portFilterBit(PortDirection d) {
+    switch (d) {
+    case PortDirection::In:
+        return kPortFilterIn;
+    case PortDirection::Out:
+    case PortDirection::Buffer:
+        return kPortFilterOut;
+    case PortDirection::InOut:
+        return kPortFilterInOut;
+    case PortDirection::Linkage:
+        return kPortFilterLinkage;
+    case PortDirection::Internal:
+        return kPortFilterInternal;
+    case PortDirection::Unknown:
+        break;
+    }
+    return kPortFilterNone;
+}
+
+PortDirection directionOf(const WaveSpace& space, const std::string& path) {
+    const WaveSpace::Split s = WaveSpace::split(path);
+    const WaveStore* st = space.store(s.dataset);
+    const SignalId id = st != nullptr ? st->findSignal(s.path) : kNoSignal;
+    return id == kNoSignal ? PortDirection::Unknown : st->entry(id).direction();
+}
+
+// `segs` (from `idx` on) against the scopes and the name of a dotted path, as Matcher does with a store.
+bool pathMatches(const std::vector<std::string>& path, std::size_t from, const std::vector<std::string>& segs,
+                 std::size_t idx, bool recursive) {
+    if (from + (segs.size() - idx) > path.size() || (!recursive && from + (segs.size() - idx) != path.size()))
+        return false;
+    for (; idx + 1 < segs.size(); ++idx, ++from)
+        if (!globMatch(segs[idx], path[from]))
+            return false;
+    return globMatch(segs[idx], path.back()) || globMatch(segs[idx], withoutRange(path.back()));
+}
+
+std::size_t removeSignals(DisplayItem& parent, const std::function<bool(const std::string&)>& matches) {
+    std::size_t removed = 0;
+    std::erase_if(parent.children, [&](DisplayItem& it) {
+        if (it.kind == ItemKind::Signal && matches(it.path)) {
+            ++removed;
+            return true;
+        }
+        if (it.kind != ItemKind::Group)
+            return false;
+        const std::size_t inside = removeSignals(it, matches);
+        removed += inside;
+        return inside != 0 && it.children.empty();
+    });
+    return removed;
+}
+
+} // namespace
+
+std::vector<std::string> expandRequest(const WaveSpace& space, const AddWaveRequest& req,
+                                       std::string* error) {
+    std::vector<std::string> out;
+    std::size_t rejected = 0, unknown = 0;
+    for (const std::string& pattern : req.patterns)
+        for (std::string& p : space.expandPattern(pattern, req.recursive)) {
+            if (req.portFilter != kPortFilterNone) {
+                const PortDirection d = directionOf(space, p);
+                if ((portFilterBit(d) & req.portFilter) == 0) {
+                    ++rejected;
+                    unknown += d == PortDirection::Unknown ? 1 : 0;
+                    continue;
+                }
+            }
+            out.push_back(std::move(p));
+        }
+    if (out.empty() && rejected != 0 && error != nullptr)
+        *error = unknown == rejected ? "the waveform does not tell the port modes of these signals"
+                                     : "no signal with that port mode matches";
+    return out;
+}
+
+Result<DeleteRowsRequest> parseDeleteRows(const std::vector<std::string>& words, const std::string& command) {
+    using R = Result<DeleteRowsRequest>;
+    DeleteRowsRequest req;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::string& w = words[i];
+        if (w == "-r" || w == "-recursive") {
+            req.recursive = true;
+        } else if (w == "-window") {
+            if (++i >= words.size())
+                return R::failure(command + ": -window needs a name");
+        } else if (w.size() > 1 && w[0] == '-') {
+            return R::failure(command + ": unknown option '" + w + "', nothing was deleted");
+        } else {
+            req.patterns.push_back(w);
+        }
+    }
+    if (req.recursive && req.patterns.empty())
+        return R::failure(command + ": -r needs a pattern, nothing was deleted");
+    req.all = req.patterns.empty() ||
+              std::find(req.patterns.begin(), req.patterns.end(), "*") != req.patterns.end();
+    return req;
+}
+
+std::function<bool(const std::string&)> signalMatcher(const WaveSpace& space, const DeleteRowsRequest& req) {
+    if (req.all)
+        return [](const std::string&) { return true; };
+    std::set<std::string> found;
+    struct Pattern {
+        std::string dataset;
+        std::vector<std::string> segs;
+    };
+    std::vector<Pattern> patterns;
+    for (const std::string& p : req.patterns) {
+        for (std::string& path : space.expandPattern(p, req.recursive))
+            found.insert(std::move(path));
+        const WaveSpace::Split s = WaveSpace::split(p);
+        if (std::vector<std::string> segs = splitPath(std::string(s.path)); !segs.empty())
+            patterns.push_back({std::string(s.dataset), std::move(segs)});
+    }
+    return [&space, found = std::move(found), patterns = std::move(patterns),
+            recursive = req.recursive](const std::string& path) {
+        if (found.count(path) != 0)
+            return true;
+        if (space.findPath(path) != nullptr)
+            return false; // the store knows the signal, and the patterns do not name it
+        const WaveSpace::Split s = WaveSpace::split(path);
+        std::string slashed(s.path);
+        std::replace(slashed.begin(), slashed.end(), '.', '/');
+        const std::vector<std::string> segs = splitPath(slashed);
+        return std::any_of(patterns.begin(), patterns.end(), [&](const Pattern& p) {
+            return p.dataset == s.dataset &&
+                   ((segs.size() > 1 && pathMatches(segs, 1, p.segs, 0, recursive)) ||
+                    (p.segs.size() > 1 && pathMatches(segs, 0, p.segs, 0, recursive)));
+        });
+    };
+}
+
+std::size_t removeSignalRows(DisplayModel& model, const WaveSpace& space, const DeleteRowsRequest& req) {
+    if (req.all) {
+        const std::size_t n = model.root().children.size();
+        model.root().children.clear();
+        return n;
+    }
+    return removeSignals(model.root(), signalMatcher(space, req));
 }
 
 namespace {
@@ -443,7 +597,11 @@ std::size_t applyAddWave(DisplayModel& model, const WaveSpace& space, const AddW
                 base = pattern.substr(0, at);
                 bit = std::atoi(pattern.c_str() + at + 1);
             }
-            for (std::string& p : space.expandPattern(base, req.recursive))
+            AddWaveRequest one;
+            one.patterns = {base};
+            one.recursive = req.recursive;
+            one.portFilter = req.portFilter;
+            for (std::string& p : expandRequest(space, one, error))
                 members.push_back(BusMember{std::move(p), bit});
         }
         if (members.empty())
@@ -459,10 +617,7 @@ std::size_t applyAddWave(DisplayModel& model, const WaveSpace& space, const AddW
         return 1;
     }
 
-    std::vector<std::string> paths;
-    for (const std::string& pattern : req.patterns)
-        for (std::string& p : space.expandPattern(pattern, req.recursive))
-            paths.push_back(std::move(p));
+    const std::vector<std::string> paths = expandRequest(space, req, error);
     if (paths.empty())
         return 0;
 

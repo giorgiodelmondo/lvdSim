@@ -609,3 +609,111 @@ TEST_CASE("add wave -height sets the row height in pixels of every row kind and 
     }
     CHECK(count == c.size());
 }
+
+namespace {
+
+WaveStore makePortStore() {
+    WaveStore st;
+    const ScopeId tb = st.addScope(kRootScope, "tb");
+    st.setDirection(st.addSignal(tb, "clk", SignalKind::Logic, 1), PortDirection::Internal);
+    const ScopeId u = st.addScope(tb, "u");
+    st.setDirection(st.addSignal(u, "i", SignalKind::Logic, 1), PortDirection::In);
+    st.setDirection(st.addSignal(u, "o[7:0]", SignalKind::Logic, 8), PortDirection::Out);
+    st.setDirection(st.addSignal(u, "io", SignalKind::Logic, 1), PortDirection::InOut);
+    st.setDirection(st.addSignal(u, "b", SignalKind::Logic, 1), PortDirection::Buffer);
+    st.setDirection(st.addSignal(u, "l", SignalKind::Logic, 1), PortDirection::Linkage);
+    st.setDirection(st.addSignal(u, "s", SignalKind::Logic, 1), PortDirection::Internal);
+    st.addSignal(u, "x", SignalKind::Logic, 1); // a waveform that does not tell the mode
+    return st;
+}
+
+WaveSpace spaceOf(const WaveStore& st) {
+    WaveSpace space;
+    space.setCurrent(std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), &st));
+    return space;
+}
+
+Words expandWords(const WaveStore& st, const Words& words, std::string* why = nullptr) {
+    return expandRequest(spaceOf(st), parseAddWave(words).value(), why);
+}
+
+} // namespace
+
+TEST_CASE("add wave port filters keep the signals of the modes asked for") {
+    const WaveStore st = makePortStore();
+    CHECK(expandWords(st, {"-in", "/u/*"}) == Words{"tb.u.i"});
+    CHECK(expandWords(st, {"-out", "/u/*"}) == Words{"tb.u.o[7:0]", "tb.u.b"}); // buffer is an output
+    CHECK(expandWords(st, {"-inout", "/u/*"}) == Words{"tb.u.io"});
+    CHECK(expandWords(st, {"-internal", "/u/*"}) == Words{"tb.u.s"});
+    CHECK(expandWords(st, {"-ports", "/u/*"}) ==
+          Words{"tb.u.i", "tb.u.o[7:0]", "tb.u.io", "tb.u.b", "tb.u.l"});
+    CHECK(expandWords(st, {"-in", "-inout", "/u/*"}) == Words{"tb.u.i", "tb.u.io"}); // they add up
+    CHECK(expandWords(st, {"-internal", "-r", "/*"}) == Words{"tb.clk", "tb.u.s"});
+    CHECK(expandWords(st, {"/u/*"}).size() == 7); // no filter: also the unknown one
+
+    std::string why;
+    CHECK(expandWords(st, {"-in", "/clk"}, &why).empty());
+    CHECK(why == "no signal with that port mode matches");
+    CHECK(expandWords(st, {"-in", "/u/x"}, &why).empty());
+    CHECK(why.find("does not tell") != std::string::npos);
+    why.clear();
+    CHECK(expandWords(st, {"-in", "/nothere"}, &why).empty());
+    CHECK(why.empty());
+
+    DisplayModel m;
+    REQUIRE(applyAddWave(m, st, parseAddWave({"-ports", "-vbus", "p", "/u/*"}).value()) == 1);
+    CHECK(m.root().children.front().members.size() == 5);
+}
+
+TEST_CASE("delete wave options are parsed, and a mistake deletes nothing") {
+    CHECK(parseDeleteRows({}, "delete wave").value().all);
+    CHECK(parseDeleteRows({"*"}, "delete wave").value().all);
+    CHECK(parseDeleteRows({"-window", ".w", "*"}, "delete wave").value().all);
+    const auto one = parseDeleteRows({"-r", "/tb/u/*"}, "delete wave");
+    CHECK_FALSE(one.value().all);
+    CHECK(one.value().recursive);
+    CHECK(one.value().patterns == Words{"/tb/u/*"});
+    CHECK_FALSE(parseDeleteRows({"-in"}, "delete wave").ok());
+    CHECK_FALSE(parseDeleteRows({"-r"}, "delete wave").ok());
+    CHECK_FALSE(parseDeleteRows({"-window"}, "delete wave").ok());
+}
+
+TEST_CASE("delete wave removes the rows of the matching signals only") {
+    const WaveStore st = makePortStore();
+    const WaveSpace space = spaceOf(st);
+    auto fresh = [&] {
+        DisplayModel m;
+        applyAddWave(m, st, parseAddWave({"/clk"}).value());
+        applyAddWave(m, st, parseAddWave({"-divider", "io"}).value());
+        applyAddWave(m, st, parseAddWave({"-group", "G", "/u/i", "/u/o"}).value());
+        applyAddWave(m, st, parseAddWave({"-group", "Empty"}).value());
+        applyAddWave(m, st, parseAddWave({"-label", "again", "/clk"}).value());
+        m.root().children.push_back(DisplayModel::makeSignal("old.dut.gone")); // of another design
+        return m;
+    };
+    auto remove = [&](DisplayModel& m, const Words& w) {
+        return removeSignalRows(m, space, parseDeleteRows(w, "delete wave").value());
+    };
+    DisplayModel m = fresh();
+    CHECK(remove(m, {"/clk"}) == 2); // every row of the signal, whatever its label
+    CHECK(m.root().children.size() == 4);
+    CHECK(remove(m, {"/nothere"}) == 0);
+    CHECK(remove(m, {"/tb/u/o"}) == 1); // with the name of the top, without the range
+    REQUIRE(m.root().children[1].children.size() == 1);
+    CHECK(remove(m, {"/u/*"}) == 1);
+    REQUIRE(m.root().children.size() == 3); // G went with its last row, the group that was empty stays
+    CHECK(m.root().children[1].label == "Empty");
+
+    m = fresh();
+    CHECK(remove(m, {"/*"}) == 2); // the signals of the top, as add wave /*
+    CHECK(remove(m, {"-r", "/*"}) == 3);
+    m = fresh();
+    CHECK(remove(m, {"/dut/gone"}) == 1);
+    m = fresh();
+    CHECK(remove(m, {"/old/dut/*"}) == 1);
+    m = fresh();
+    CHECK(remove(m, {"/old/*"}) == 0);
+    CHECK(remove(m, {"-r", "/old/*"}) == 1);
+    CHECK(remove(m, {"*"}) == 5);
+    CHECK(m.root().children.empty());
+}

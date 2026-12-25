@@ -65,6 +65,8 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
             for (const std::string& w : lvd::wave::parseTclList(rest.mid(prefix.size()).toStdString()))
                 words << QString::fromStdString(w);
             out.notices.push_back(words);
+            out.noticePrompts.push_back(promptsTotal_ -
+                                        static_cast<int>(data.mid(start + lead.size()).count(marker)));
             out.text += show(lead);
         } else if (rest.startsWith(json)) {
             // A -json reply: its own line, cut out of the text. It belongs to the command whose prompt was

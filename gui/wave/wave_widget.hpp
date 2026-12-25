@@ -150,6 +150,9 @@ public:
     /// lastEditError() may say why.
     std::size_t addWaveSignals(const lvd::wave::AddWaveRequest& request);
     void clearWave(); ///< removes all rows (`delete wave *`)
+    /// `delete wave PATTERN`: removes the signal rows the request names (all rows: clearWave()), as one step
+    /// of the undo history. Returns the number of rows removed.
+    std::size_t deleteWaveSignals(const lvd::wave::DeleteRowsRequest& request);
     /// The rows as a script of `add wave` commands (see lvd::wave::exportDoScript).
     std::string doScript() const;
     /// Applies the `add wave` commands of a script. Needs a store, otherwise nothing is added.

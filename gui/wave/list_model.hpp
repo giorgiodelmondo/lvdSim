@@ -10,6 +10,7 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -63,6 +64,8 @@ public:
     const std::vector<Column>& signalColumns() const noexcept { return columns_; }
     /// Column arguments below count from the first signal column (= table column 1).
     void removeSignalColumn(int index);
+    /// Removes the signal columns `matches` accepts (expression columns stay); returns how many.
+    int removeSignals(const std::function<bool(const std::string& path)>& matches);
     bool moveSignalColumn(int from, int to);
     void setRadix(int index, lvd::wave::Radix radix);
     void clearColumns();

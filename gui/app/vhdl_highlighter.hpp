@@ -20,15 +20,26 @@ struct VhdlSpan {
 /// carries the state of a block comment (VHDL-2008) from one line to the next. Pure function, tested alone.
 std::vector<VhdlSpan> tokenizeVhdlLine(const QString& line, bool& inBlock);
 
-/// QSyntaxHighlighter on top of tokenizeVhdlLine. The colours follow the lightness of the palette.
-class VhdlHighlighter : public QSyntaxHighlighter {
+enum class SourceLanguage { Vhdl, Verilog };
+
+/// Verilog for .v, .vh, .sv and .svh files, VHDL for every other name.
+SourceLanguage sourceLanguageOf(const QString& fileName);
+
+/// QSyntaxHighlighter on top of tokenizeVhdlLine and tokenizeVerilogLine. The colours follow the lightness of
+/// the palette.
+class SourceHighlighter : public QSyntaxHighlighter {
 public:
-    explicit VhdlHighlighter(QTextDocument* document);
+    explicit SourceHighlighter(QTextDocument* document);
+
+    /// Applies to text set from now on; the text on view is not coloured again.
+    void setLanguage(SourceLanguage language) { language_ = language; }
+    SourceLanguage language() const noexcept { return language_; }
 
 protected:
     void highlightBlock(const QString& text) override;
 
 private:
+    SourceLanguage language_ = SourceLanguage::Vhdl;
     QTextCharFormat formats_[7];
 };
 

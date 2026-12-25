@@ -40,7 +40,7 @@ const QHash<QString, QStringList>& optionTable() {
         h.insert("add wave", wave);
         h.insert("add list", wave);
         h.insert("add mem", words("-addressradix -dataradix -radix -wordsperline"));
-        h.insert("force", words("-cancel -deposit -drive -freeze -repeat"));
+        h.insert("force", words("-deposit -drive -freeze"));
         h.insert("examine", words("-binary -decimal -hexadecimal -json -radix"));
         h.insert("exa", h.value("examine"));
         h.insert("find signals", words("-json -r"));
@@ -62,6 +62,8 @@ const QHash<QString, QStringList>& optionTable() {
                                "-quiet -suppress -sv -timescale -v2k5 -work"));
         h.insert("vlib", words("-dos -short -type -unix"));
         h.insert("vmap", words("-c -del"));
+        h.insert("vdir", words("-lib"));
+        h.insert("vdel", words("-all -lib"));
         return h;
     }();
     return t;
@@ -93,6 +95,8 @@ QStringList fileExtensions(const QString& command) {
         return {"do", "tcl", "udo"};
     if (command == "vcom")
         return {"vhd", "vhdl", "vho"};
+    if (command == "bp" || command == "bd")
+        return {"vhd", "vhdl", "vho", "v", "sv", "svh", "vh"};
     if (command == "vlog")
         return {"v", "sv", "svh", "vh", "svi"};
     if (command == "readmem")
@@ -219,8 +223,8 @@ QStringList ConsoleCompleter::builtinCommands() {
         words("help exit copyright find run step breakpoint stack locals restart examine exa force "
               "noforce deposit readmem echo describe processes "
               "add delete log wave view radix configure transcript onerror onbreak onElabError "
-              "quietly do when bp vcd quit "
-              "vlib vmap vcom vlog "
+              "quietly do when bp bd vcd quit "
+              "vlib vmap vdir vdel vcom vlog "
               "after append array break catch cd clock close concat continue dict encoding eof error "
               "eval expr fconfigure file flush for foreach format gets glob global if incr info join "
               "lappend lassign lindex linsert list llength lmap lrange lrepeat lreplace lreverse "
@@ -281,6 +285,10 @@ Completion ConsoleCompleter::complete(const QString& text, int cursor) const {
         r.kind = Completion::Kind::Value;
         filterInto(words("ascii binary decimal hexadecimal octal signed unsigned"), w, Qt::CaseInsensitive,
                    &r.candidates);
+    } else if (cmd == QLatin1String("run") && ctx.words.size() == 1 &&
+               (w.isEmpty() || w == QLatin1String("@"))) {
+        r.kind = Completion::Kind::Value; // run @ TIME: up to an absolute time
+        filterInto(words("-all -continue @"), w, Qt::CaseSensitive, &r.candidates);
     } else if (w.startsWith(QLatin1Char('-'))) {
         r.kind = Completion::Kind::Option;
         filterInto(optionsFor(key), w, Qt::CaseSensitive, &r.candidates);

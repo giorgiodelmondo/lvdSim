@@ -18,6 +18,26 @@
 
 namespace lvd::gui {
 
+/// How the simulator process ended.
+struct SimulatorEnd {
+    enum class Kind {
+        Requested, ///< the GUI ended it, a script or command left the shell, or it ended without an error
+        StartupFailure, ///< an error before the shell was ready: the design did not elaborate
+        MissingLibrary, ///< Windows could not load it: a DLL is missing or does not fit
+        Unexpected,     ///< a crash, or an error exit nobody asked for
+    };
+    Kind kind = Kind::Requested;
+    QString text; ///< for the user, empty for Requested
+};
+
+/// Classifies the end of the process. `crashed`: ended by a signal or an exception (QProcess::CrashExit);
+/// `caught`: nvc printed that it caught one; `asked`: the GUI asked it to end, or the shell ran `exit`;
+/// `ready`: the shell had shown a prompt.
+SimulatorEnd classifySimulatorEnd(int exitCode, bool crashed, bool caught, bool asked, bool ready);
+
+/// Why the simulator could not be started, with what to do about it.
+QString simulatorStartError(const QString& program, const QString& reason);
+
 /// An interactive `nvc -i` shell running as a child process. Commands go to its standard input, its
 /// output is cleaned up by OutputFilter and reported through signals. The simulator never runs inside
 /// the GUI process: if it crashes or hangs the GUI stays usable.
@@ -45,6 +65,9 @@ public:
 
     /// True from sending a command until the shell shows its prompt again (for example during `run`).
     bool busy() const noexcept { return sent_ + 1 > prompts_; }
+    /// How the process ended (valid when `finished` is emitted).
+    const SimulatorEnd& lastEnd() const noexcept { return end_; }
+    qint64 processId() const { return process_.processId(); }
     /// Commands sent so far, including the startup ones.
     int commandsSent() const noexcept { return sent_; }
     /// The command numbers of Config::commands of the last start, in order.
@@ -85,8 +108,9 @@ public:
 
 signals:
     void output(const QString& text); ///< transcript text, may end in the prompt
-    void
-    notice(const QStringList& words); ///< a GUI notice from the command layer, e.g. {"add","wave","-r","/*"}
+    /// A GUI notice from the command layer, e.g. {"add","wave","-r","/*"}. `commandIndex` is the value send()
+    /// returned for the command that caused it.
+    void notice(const QStringList& words, int commandIndex);
     /// One line of JSON printed by a `-json` command (not part of `output`). `commandIndex` is the value
     /// send() returned for the command that printed it. Emitted in order with `output`.
     void reply(int commandIndex, const QString& json);
@@ -107,6 +131,10 @@ private:
     int prompts_ = 0;
     bool lastBusy_ = false;
     QVector<int> startupIndices_;
+    bool exitAsked_ = false; ///< stop(), kill(), or the shell ran `exit`
+    bool caughtCrash_ = false;
+    QString lineTail_; ///< an unfinished output line, for the crash message
+    SimulatorEnd end_;
     std::unique_ptr<QFile> trace_; ///< raw stdin/stdout log when LVDSIM_SHELL_TRACE names a file
     QElapsedTimer traceClock_;
     WaitPolicy waitPolicy_;

@@ -68,14 +68,25 @@ add_library(lvdgui_app STATIC
     app/palette_repair.cpp
     app/portable_mode.cpp
     app/vhdl_highlighter.cpp
+    app/verilog_tokens.cpp
+    app/about_info.cpp
+    app/about_dialog.cpp
+    app/document_viewer.cpp
+    app/gui_options.cpp
+    app/startup_actions.cpp
     app/sim_window.cpp
     app/sim_window_coverage.cpp
     app/sim_window_source.cpp
+    app/sim_window_wave_setup.cpp
+    app/sim_window_help.cpp
     app/project_session.cpp
     app/project_pane.cpp
     app/problems_pane.cpp
     app/regression_pane.cpp
     app/sim_window_project.cpp)
+# The version shown by --version and Help > About, from project(VERSION).
+set_source_files_properties(app/about_info.cpp PROPERTIES
+    COMPILE_DEFINITIONS LVDSIM_GUI_VERSION="${PROJECT_VERSION}")
 target_include_directories(lvdgui_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lvdgui_app PUBLIC lvdgui_wave lvdtools)
 lvd_target_warnings(lvdgui_app)

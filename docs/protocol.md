@@ -120,8 +120,9 @@ Meaning of the fields:
   `input`, `output`, `inout` give `in`, `out`, `inout`), `"internal"` for a signal declared in the region. It is absent for a VHDL-2019
   mode view port and with older kernels: a reader must treat an absent member as "not known" (`lvd::gui::PortMode::Unknown`, a neutral
   icon). Only the `-json` reply has it; the plain `describe` reply is unchanged. Schema version stays 1 (a new member).
-- `now`, `delta`: simulation time and delta cycle number after the command, the same values as the Tcl
-  variables `$now` and `$deltas`.
+- `now`, `delta`: time and delta cycle number of the last event after the command. `delta` is the Tcl variable `$deltas`. `now` is the
+  kernel's own time and can be earlier than `$now` in scripts: the command layer (`tcl/compat`) makes `$now` the time the run reached,
+  12000000 after `run 12 ns` with the last event at 10 ns, where the reply says `"now":10000000`.
 - `run <time> <unit>` counts from the time the previous run reached (change set 05), not from `now`: after `run 100 ns` with the
   last event at 40 ns, a second `run 100 ns` runs to 200 ns. `now` itself still stays at the last event (see the breakpoint rule
   below); the live stream records the time reached.

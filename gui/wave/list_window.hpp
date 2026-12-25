@@ -46,8 +46,8 @@ public:
     void refresh();
 
     /// What `add list` does: the request's patterns are expanded like `add wave` patterns (-r, -radix, -label
-    /// are used). Returns the number of columns added.
-    int addList(const lvd::wave::AddWaveRequest& request);
+    /// are used, and the port filters). Returns the number of columns added.
+    int addList(const lvd::wave::AddWaveRequest& request, QString* error = nullptr);
     /// Dataset paths (`add list ref:/tb/*`) and the names in expression columns (`add list -expr {a and b}`)
     /// are looked up here (the wave window's space). nullptr: the store alone.
     void setSpace(const lvd::wave::WaveSpace* space) {
@@ -57,6 +57,9 @@ public:
     /// `add wave` style paths ("/top/dut/clk"), as dropped from the Objects pane.
     int addPaths(const QStringList& addWavePaths);
     void clear(); ///< `delete list *`
+    /// `delete list PATTERN`: removes the columns of the signals the request names (all: clear()). Returns
+    /// the number of columns removed.
+    int deleteList(const lvd::wave::DeleteRowsRequest& request);
 
     /// Selects the row at or before t (timescale units) and scrolls to it, without emitting timeSelected().
     void showTime(double t);
@@ -89,6 +92,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// The space of setSpace(), or `own` filled with the store alone.
+    const lvd::wave::WaveSpace& lookupSpace(lvd::wave::WaveSpace& own) const;
     void updateRowModeUi();
     void applyRowMode();
     void updateCount();

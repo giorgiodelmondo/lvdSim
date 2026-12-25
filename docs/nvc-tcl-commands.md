@@ -44,7 +44,7 @@ Checked in `src/tcl/tcl-shell.c` (the command table in `shell_new`) and with `he
 | Signal examine | `examine`, `exa` | Native. Strings are formatted by the NVC printer, no type information. |
 | Signal search | `find signals\|regions` | Native, glob on the full path, always recursive. |
 | Object info | `describe` | Name, path, kind, type. Returns a Tcl dict. |
-| Time | `$now` (fs), `$deltas` | Linked read-only variables, updated after `run`. |
+| Time | `$now` (fs), `$deltas` | Linked read-only variables, updated after `run`: the time of the last event. With `tcl/compat` loaded `$now` is the time the run reached. |
 | Force | `force`, `noforce` | Native. |
 | Restart | `restart` | Present, replies "not currently supported". |
 | Machine-readable replies | none | Every reply is Tcl list or dict text. |
@@ -92,7 +92,7 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
 - **Change set 04** (working tree, `kernel/upstream/04-shell-port-mode`): `describe -json` gives `"mode"` (`in`, `out`, `inout`,
   `buffer`, `linkage`, `internal`); the live stream writes `D <mode>` after each `V` record. The plain `describe` reply is unchanged.
 - **Change set 05** (`kernel/upstream/05-live-stream-run-end`): `run <time>` counts from the time the previous run reached (not from
-  `$now`, which stays at the last event), and the live stream ends each run with that time.
+  the kernel's own `$now`, which stays at the last event), and the live stream ends each run with that time.
 - **Change set 06** (`kernel/upstream/06-shell-source-debugger`): source line breakpoints, statement stepping, call stack and
   variables. JSON forms and how the GUI learns about a stop: `docs/protocol.md`, "Source debugger". Plain forms:
 

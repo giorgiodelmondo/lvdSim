@@ -1811,9 +1811,9 @@ void WaveWidget::wheelEvent(QWheelEvent* e) {
         autoFit_ = false;
         const double factor = std::pow(1.25, dy / 120.0);
         view_.widthPx = waveWidth();
-        view_.zoomAt(zoomAnchorX(std::clamp(e->position().x() - waveLeft(), 0.0,
-                                            static_cast<double>(view_.widthPx))),
-                     factor); // around the active cursor when it is in view, else around the pointer
+        view_.zoomAt(
+            zoomAnchorX(std::clamp(e->position().x() - waveLeft(), 0.0, static_cast<double>(view_.widthPx))),
+            factor); // around the active cursor when it is in view, else around the pointer
         clampView();
         if (follow_)
             pinToEnd(); // following: the end stays at the right edge, not the point under the pointer
@@ -2109,6 +2109,23 @@ ImportResult WaveWidget::loadDoScript(const std::string& script) {
     if (r.rowsAdded != 0)
         emit structureChanged();
     return r;
+}
+
+std::size_t WaveWidget::deleteWaveSignals(const DeleteRowsRequest& request) {
+    if (request.all) {
+        const std::size_t n = model_.root().children.size();
+        clearWave();
+        return n;
+    }
+    cancelRowDrag();
+    cancelRename();
+    Snapshot before{model_, selected_, tr("Delete")};
+    const std::size_t n = removeSignalRows(model_, space_, request);
+    if (n != 0) {
+        pushUndo(std::move(before));
+        afterEdit();
+    }
+    return n;
 }
 
 void WaveWidget::clearWave() {

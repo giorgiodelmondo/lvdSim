@@ -20,8 +20,8 @@ Contents: [1 Install](#1-install) - [2 Run a design in the GUI, live](#2-run-a-d
 [5 Vendor libraries](#5-vendor-libraries) - [6 The command line and batch flow](#6-the-command-line-and-batch-flow) -
 [7 Common problems](#7-common-problems) - [8 Where to go next](#8-where-to-go-next)
 
-The examples are in the source tree (`examples/`), not in the Windows package. Clone or download the repository, even if you
-use the packaged programs.
+The examples are in the folder `examples`, in the source tree and in the packages. Their scripts write next to the sources, so copy the
+folder of the package to a place where you can write and work in the copy.
 
 ## 1. Install
 
@@ -49,7 +49,7 @@ runtime DLLs that clash with the Qt runtime of the other programs.
 `lvdsim-0.2.0-win64-setup.exe` installs the same folder, per user by default (`%LOCALAPPDATA%\Programs\lvdsim`, no administrator
 rights) or for all users if you choose that in the first dialog. The **Select Additional Tasks** page has two check boxes:
 
-- **Add lvdsim to the PATH (vlib, vmap, vcom, vlog, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
+- **Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
   `nvc\bin`) to the user `PATH`, or to the system `PATH` for an all-users install, once; reinstalling does not add it twice and
   uninstalling removes only that entry. Untick it if you prefer to set `PATH` per terminal as above. Terminals that were already open
   keep the old `PATH`: open a new one after the installer finishes.
@@ -82,7 +82,7 @@ sh lvdsim-0.2.0-linux-x86_64.run
 ```
 
 It prints the licence summary (GPL-3.0-or-later), checks its checksum and installs into `~/.local/opt/lvdsim`. It creates symlinks
-for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vcom`, `vlog` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
+for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
 `~/.local/share`. Your `PATH` and shell startup files are **not** changed; if `~/.local/bin` is not on your `PATH` the installer says so
 and prints the line to add:
 
@@ -108,7 +108,7 @@ cmake --build --preset mingw-debug
 ctest --preset mingw-debug
 ```
 
-Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vcom vlog vsim`). A build-tree run has
+Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vdir vdel vcom vlog vsim`). A build-tree run has
 to be told where nvc is. Set this up once per shell; the rest of this tutorial assumes it whenever it says "build tree":
 
 ```sh
@@ -146,7 +146,7 @@ vcom -2008 -work work src/adc_model.vhd src/tb_mixed.vhd
 
 `vlib` prints `Creating library 'work'.` (`Library 'work' already exists.` if you run it again); the compilers print nothing when
 everything is fine. This is all the preparation there is: you do **not** run a simulation at this point. (Once a simulation is
-running, `vlib`, `vmap`, `vcom` and `vlog` can also be typed in the transcript line of the window; they run the same tools and the
+running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` can also be typed in the transcript line of the window; they run the same tools and the
 Library dock refreshes. The window itself cannot start without a compiled design.)
 
 The example folder has `run.sh` and `run.bat` that do this compile step and then start the window of section 2.2 with `sim.do` in one go
@@ -247,7 +247,7 @@ brought back with the **View** menu.
   drawn red.
 - **Radix**: `add wave -radix hexadecimal|binary|signed|unsigned|ascii ...` (shown above as `sample_hex`, `events_bin`,
   `avg_signed`). `-label` renames a row, `-divider` adds a yellow separator line.
-- **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` on the command line): the value column shows each signal at cursor 1.
+- **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` with a time in femtoseconds on the command line): the value column shows each signal at cursor 1.
   With two cursors, the band between the ruler and the first row carries the labels `C1 400 ns`, `C2 1.1 us` and the delta
   `700 ns`. The same band holds the report arrows of [section 4](#4-reports-in-the-transcript-and-the-event-band), so labels never cover a wave.
   `|+` puts the new cursor exactly on the active one (the yellow one when there is only one); drag it from there, the drag takes the new
@@ -481,6 +481,14 @@ Headless runs (`--screenshot`) and the tests never show it: there the simulator 
 On Windows the break is a console Ctrl+Break sent to the simulator alone (it runs in its own process group); on Linux it is SIGINT.
 The simulator reacts the same way to Ctrl+C typed in a terminal running `nvc -i` or `vsim -c`.
 
+**Unsaved rows.** When you close the window or start another design after changing the wave rows, lvdsim asks whether to save them as a
+wave format (`.do`). Rows added by a script do not count as a change. **Do not ask again** in the question, or **File > Ask to save changed
+wave rows**, switches this off and on.
+
+**Choosing rows from the console.** `add wave -ports /dut/*` adds only the ports; `-in`, `-out` (with `buffer`), `-inout` and `-internal`
+choose one kind and can be combined. `delete wave /dut/*` removes the rows of the matching signals, `delete wave *` or `delete wave` alone all
+rows. `add list` and `delete list` work the same way.
+
 ### The transcript
 
 Type any Tcl or simulator command in the line at the bottom of the window. The commands below were sent to the running
@@ -502,11 +510,18 @@ Type any Tcl or simulator command in the line at the bottom of the window. The c
 ```
 
 (`run` and `step` are sent with `-json` inserted: the GUI parses the machine-readable reply. You type plain `run 100 ns`.)
-A VHDL `std_logic` force needs the quotes, `'1'`; an unquoted `1` is an error from the kernel. The forced reset is visible in the `rst` row:
+`force` takes values the way scripts write them: `force /rst 1` (the quotes shown above also work), `force /bus 16#55`, `force /bus 0101`.
+`force -deposit` sets a value that lasts until a driver changes it. A force acts at once: a list of times, `-repeat` and `-cancel` are errors,
+so make clocks in the testbench. The forced reset is visible in the `rst` row:
 
 ![The rst row held high from 500 to 600 ns by force, and the transcript with examine results](images/transcript_force.png)
 
-Note that `examine` cannot print `real` signals yet; look at them in the wave window.
+`examine` prints scalars, vectors (`-radix hexadecimal`, `unsigned`, `decimal`, ...; `unsigned` and `signed` signals too) and `real`
+signals. All forms and limits of both commands are in [command-compat.md](command-compat.md).
+
+`quit -sim` typed here ends the simulation and leaves the window open, like **Stop**; `quit` closes the window. In a `do` script `quit -sim`
+is an error that ends the script, and the simulation stays. `bp tb.vhd 28` and `bd tb.vhd 28` set and delete a line breakpoint, which also
+appears in the Breakpoints and Source docks.
 
 #### Console comfort: history, completion, multi-line commands, links
 
@@ -921,7 +936,7 @@ Two ways: the scripts `scripts/libs/compile_libs.sh|.bat`, and the dialog in the
 
 ### Tools > Compile libraries...
 
-![Tools menu with Compile libraries and Library folders](images/menu_tools.png)
+![Tools menu with Compile libraries](images/menu_tools.png)
 
 Pick the vendor. The dialog proposes the installations it finds, and the libraries the scripts build by default:
 
@@ -1037,6 +1052,9 @@ export QT_QPA_FONTDIR='C:\Windows\Fonts'
 cd examples/mixed_language
 lvdsim-gui --settings fresh.ini -do sim.do work.tb_mixed --cursor 400000000 --cursor 1100000000 --screenshot out.png
 ```
+
+`--dataset`, `--breakpoint`, `--send`, `--load-format` and `--cursor` also work without `--screenshot`: the window opens, they are carried out
+in this order as soon as the simulator is idle, and the window stays. `lvdsim-gui --help` lists every option, `--version` prints the version.
 
 Other options: `--send "cmd"` (repeatable, runs once the kernel is idle), `--process NAME`, `--transcript out.txt`, `--size W H`,
 `--hide-dock NAME` and `--show-dock NAME` (library, structure, objects, transcript, processes, breakpoints, source),

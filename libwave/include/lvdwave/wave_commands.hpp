@@ -7,6 +7,7 @@
 #include <lvdwave/wave_space.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +18,17 @@ namespace lvd::wave {
 /// Splits a Tcl list ("a {b c} \"d e\" f\\ g") into its elements. Braces nest, double quotes group,
 /// a backslash escapes the next character. Unbalanced input is returned as far as it could be read.
 std::vector<std::string> parseTclList(std::string_view text);
+
+/// Which signals `-ports`, `-in`, `-out`, `-inout` and `-internal` let through; the options add up.
+enum PortFilter : unsigned {
+    kPortFilterNone = 0, ///< no option given: every signal
+    kPortFilterIn = 1,
+    kPortFilterOut = 2, ///< out and buffer
+    kPortFilterInOut = 4,
+    kPortFilterInternal = 8,
+    kPortFilterLinkage = 16,
+    kPortFilterPorts = kPortFilterIn | kPortFilterOut | kPortFilterInOut | kPortFilterLinkage,
+};
 
 /// A parsed `add wave` command.
 struct AddWaveRequest {
@@ -38,13 +50,14 @@ struct AddWaveRequest {
     std::optional<std::string> expr;    ///< -expr TEXT: one expression row (label from -label, else the text)
     bool compare = false;               ///< -compare REF TEST: compare rows of the signal pairs
     std::string tolerance;              ///< -tolerance T for -compare ("2ns", "2 ns", or store units)
+    unsigned portFilter = kPortFilterNone; ///< -ports, -in, -out, -inout, -internal: PortFilter bits
 };
 
 /// Parses the words after `add wave`: options -r/-recursive, -radix R, -hex -binary -octal -decimal
 /// -unsigned -signed -ascii, -color C (name or #rrggbb), -label L, -group G, -divider T,
 /// -format analog*, -min, -max, -height PIXELS (the row height of any row), -expr TEXT, -compare, -tolerance
-/// T; anything else that starts with
-/// '-' is skipped as a flag.
+/// T, the port filters -ports -in -out -inout -internal; anything else that starts with '-' is skipped as a
+/// flag.
 Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words);
 
 /// Signals of the store matching a path pattern, as dotted store paths in scope order.
@@ -55,6 +68,32 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words);
 /// below the ones it was found in.
 std::vector<std::string> expandWavePattern(const WaveStore& store, const std::string& pattern,
                                            bool recursive);
+
+/// The signals the request's patterns name, as prefixed dotted paths in the order of the patterns, without
+/// those its port filter rejects. When nothing is left, `error` (if given) says why, unless simply no signal
+/// matches. A signal whose mode the waveform does not tell passes no filter.
+std::vector<std::string> expandRequest(const WaveSpace& space, const AddWaveRequest& request,
+                                       std::string* error = nullptr);
+
+/// A parsed `delete wave` or `delete list` command.
+struct DeleteRowsRequest {
+    std::vector<std::string> patterns; ///< as for `add wave`
+    bool recursive = false;            ///< -r
+    bool all = false;                  ///< no pattern, or the pattern `*`: every row
+};
+
+/// Parses the words after `delete wave`: -r/-recursive, -window NAME (skipped) and patterns. Any other option
+/// is an error, so that a mistyped one cannot empty the window. `command` starts the error text.
+Result<DeleteRowsRequest> parseDeleteRows(const std::vector<std::string>& words, const std::string& command);
+
+/// Whether the patterns name the signal of a prefixed dotted path, resolved as `add wave` does. A signal its
+/// store does not have (a row kept from another design) is compared by its path alone.
+std::function<bool(const std::string& path)> signalMatcher(const WaveSpace& space,
+                                                           const DeleteRowsRequest& request);
+
+/// Removes the signal rows the request names, inside groups too, and the groups that become empty by it.
+/// Dividers, buses, expressions and compare rows only go with `all`. Returns the number of rows removed.
+std::size_t removeSignalRows(DisplayModel& model, const WaveSpace& space, const DeleteRowsRequest& request);
 
 /// Adds what the request describes to the display model (at the end, or inside the requested group).
 /// Signals already shown are added again, as in the familiar flow. Returns how many rows were added.
