@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,9 @@ struct ProcessOptions {
     std::vector<std::string> pathPrepend;                 ///< directories put in front of PATH for the child
     std::string workingDir;                               ///< empty: inherit
     bool capture = false; ///< capture stdout and stderr (merged) instead of passing them through
+    /// If set, stdout and stderr (merged) are given to this function piece by piece as they arrive, and are
+    /// neither passed through nor kept in ProcessResult::output.
+    std::function<void(const std::string&)> onOutput;
 };
 
 struct ProcessResult {

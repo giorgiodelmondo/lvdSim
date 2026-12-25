@@ -10,6 +10,7 @@ target_compile_definitions(tools_tests PRIVATE LVD_COVERAGE_DATA="${CMAKE_CURREN
 add_executable(tools_integration_tests test_integration.cpp)
 target_link_libraries(tools_integration_tests PRIVATE lvdtools Catch2::Catch2WithMain)
 target_compile_definitions(tools_integration_tests PRIVATE
+    LVD_VERSION="${PROJECT_VERSION}"
     LVD_CLI_EXE="$<TARGET_FILE:lvdsim-cli>"
     LVD_KERNEL_BUILD="${CMAKE_SOURCE_DIR}/kernel/nvc/build")
 lvd_target_warnings(tools_integration_tests)

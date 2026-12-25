@@ -27,6 +27,16 @@ namespace eval ::lvd {
         return -code error "$name is not supported yet ($hint)"
     }
 
+    # Commands that are accepted without effect say so once per session. An ordinary text line on stdout, so
+    # that it also shows in the transcript of the GUI.
+    variable noted {}
+    proc note {command text} {
+        variable noted
+        if {[dict exists $noted $command]} { return }
+        dict set noted $command 1
+        puts "** Note: (lvdsim) $command has no effect: $text"
+    }
+
     # "100 ns", "100ns", "1.5 us", "0.25ms" -> integer femtoseconds
     proc timeToFs {args} {
         set text [string trim [join $args " "]]
@@ -44,21 +54,36 @@ namespace eval ::lvd {
         return [expr {wide(round($value * $mult))}]
     }
 
-    # The familiar flow accepts 16#FF, 2#1010, 0xFF and plain numbers; the native force takes plain values.
-    proc forceValue {v} {
-        if {[regexp {^([0-9]+)#([0-9a-fA-F_]+)$} $v -> base digits]} {
-            set digits [string map {_ {}} $digits]
-            switch -- $base {
-                2  { return [expr {wide("0b$digits")}] }
-                8  { return [expr {wide("0o$digits")}] }
-                10 { return [expr {wide($digits)}] }
-                16 { return [expr {wide("0x$digits")}] }
-                default { return -code error "unsupported number base $base in \"$v\"" }
-            }
-        }
-        if {[regexp -nocase {^0x[0-9a-f]+$} $v]} { return [expr {wide($v)}] }
-        return $v
+}
+
+# --- now ---------------------------------------------------------------------------------------
+# The kernel links ::now (read only, in fs) to the time of the last event, so after `run 12 ns` it still holds
+# 10 ns when nothing happened later. The next run counts from 12 ns, and that is what $now has to say. The
+# read trace below raises the value to the time the last run reached; the kernel's own value wins when it is
+# later (after step, or while a process is stopped at a source line). A trace on a variable is off while its
+# own handler runs, which is why the handler can write the read only variable.
+namespace eval ::lvd {
+    variable reached 0    ;# time up to which the simulation has been run, in fs
+    variable restarts 0   ;# number of restarts, so that a run that ended in a restart can tell
+    proc readNow {args} {
+        variable reached
+        if {![info exists ::now] || $::now < $reached} { set ::now $reached }
     }
+}
+trace add variable ::now read ::lvd::readNow
+
+rename restart ::lvd::nativeRestart
+proc restart {args} {
+    set opts {}
+    foreach a $args {
+        # Restart without asking, and window contents that are kept anyway: nothing to do.
+        if {$a ni {-f -force -nolist -nolog -nowave}} { lappend opts $a }
+    }
+    set result [::lvd::nativeRestart {*}$opts]
+    set ::lvd::reached 0
+    incr ::lvd::restarts
+    if {"-noforce" in $opts} { set ::lvd::forces {} }
+    return $result
 }
 
 # --- run ---------------------------------------------------------------------------------------
@@ -69,8 +94,8 @@ proc ::lvd::stoppedInProcess {} {
     expr {[llength [info commands ::stack]] > 0 && ![catch {::stack}]}
 }
 
-# While a process is stopped at a source line, run without a time (and run -continue) resumes the
-# suspended run; a time is refused by the kernel then, with its own message.
+# run [<time>|-all|-continue|@ <time>]. While a process is stopped at a source line, run without a time (and
+# run -continue) resumes the suspended run; a time is refused by the kernel then, with its own message.
 proc run {args} {
     set all 0
     set rest {}
@@ -86,51 +111,320 @@ proc run {args} {
             default   { lappend rest $a }
         }
     }
-    if {$all || ([llength $rest] == 0 && [::lvd::stoppedInProcess])} {
-        ::lvd::nativeRun {*}$json
-    } elseif {[llength $rest] == 0} {
-        ::lvd::nativeRun {*}$json $::lvd::defaultRunFs fs
+    set stopped [::lvd::stoppedInProcess]
+    if {$stopped && ($all || [llength $rest] == 0)} { return [::lvd::nativeRun {*}$json] }
+
+    set absolute [string match @* [lindex $rest 0]]
+    if {$absolute} { set rest [string range [string trim [join $rest " "]] 1 end] }
+    if {$all} {
+        set duration {}
+    } elseif {[llength $rest] == 0 && !$absolute} {
+        set duration $::lvd::defaultRunFs
     } else {
-        ::lvd::nativeRun {*}$json [::lvd::timeToFs {*}$rest] fs
+        set duration [::lvd::timeToFs {*}$rest]
+        if {$absolute && !$stopped} {
+            set duration [expr {$duration - $::now}]
+            if {$duration < 0} {
+                return -code error "run @: the time [string trim [join $rest " "]] is before the current time ($::now fs)"
+            }
+            if {$duration == 0} {   ;# already there; the kernel refuses a run of no length
+                if {$json eq {}} { return }
+                return "{\"v\":1,\"now\":$::now,\"delta\":$::deltas,\"status\":\"paused\"}"
+            }
+        }
+    }
+
+    # At the global level: commands given while a process is stopped at a breakpoint run inside this call, and
+    # must see the user's variables and $now, not the ones of this procedure.
+    set restarts $::lvd::restarts
+    if {$duration eq {}} {
+        set target {}
+        set result [uplevel #0 [list ::lvd::nativeRun {*}$json]]
+    } else {
+        set target [expr {$::now + $duration}]
+        set result [uplevel #0 [list ::lvd::nativeRun {*}$json $duration fs]]
+    }
+    if {$::lvd::unloaded} {   ;# quit -sim while a process was stopped ended this run
+        if {$::lvd::refused ne {}} { return -code error $::lvd::refused }
+        return
+    }
+    if {$restarts != $::lvd::restarts} { return $result }   ;# restarted while a process was stopped
+    if {[regexp {^breakpoint \d+ at (\d+) fs|"breakpoint":\{"id":\d+,"time":(\d+)} $result -> plain fromJson]} {
+        set target $plain$fromJson
+    } elseif {[regexp {^interrupted at|"status":"interrupted"} $result]} {
+        set target {}   ;# ended at the last event: the kernel's own time
+    }
+    if {$target ne {}} { set ::lvd::reached $target }
+    return $result
+}
+
+# --- force / noforce / deposit -----------------------------------------------------------------
+# The native commands want VHDL literals ('1', "0101") of exactly the right size. These wrappers take values the
+# way scripts write them (1, z, 16#55, 0x55, 10#5, 0101) and turn them into what the signal needs, which they
+# find out from its type name and its present value.
+rename force ::lvd::nativeForce
+rename noforce ::lvd::nativeNoforce
+rename deposit ::lvd::nativeDeposit
+
+namespace eval ::lvd {
+    variable forces {}   ;# name -> value of the forces given, for the list when the kernel cannot print it
+
+    # The name as the kernel knows it: as written, else in lower case (VHDL names have no case). An unknown
+    # name is returned as written, for the kernel's own message.
+    proc signalName {name} {
+        set lower [string tolower $name]
+        if {$lower eq $name || [string first "\\" $name] >= 0} { return $name }
+        if {![catch {nativeExamine $name} message] || ![string match "*cannot find name*" $message]} { return $name }
+        if {![catch {nativeExamine $lower} message] || ![string match "*cannot find name*" $message]} { return $lower }
+        return $name
+    }
+
+    # Declared type of a signal, or of the array when name is an element such as /dut/mem(3).
+    proc signalType {name} {
+        set start [expr {[string last / $name] + 1}]
+        if {[catch {dict get [::describe $name] type} type]
+            && (![regexp -indices -start $start {[(\[]} $name at]
+                || [catch {dict get [::describe [string range $name 0 [lindex $at 0]-1]] type} type])} {
+            return UNKNOWN
+        }
+        return $type
+    }
+
+    # VHDL type names are in upper case (or extended identifiers), Verilog ones are keywords, perhaps none.
+    proc isVerilogType {type} { regexp {^([a-z]|\[|$)} $type }
+
+    # Digits of base 2, 8 or 16 as bits; a metavalue digit stands for a whole group.
+    proc digitsToBits {digits base} {
+        set width [dict get {2 1 8 3 16 4} $base]
+        set bits {}
+        foreach c [split [string toupper [string map {_ {}} $digits]] {}] {
+            if {[string first $c "UXZWLH-"] >= 0} {
+                append bits [string repeat $c $width]
+            } elseif {[scan $c %x n] == 1 && $n < $base} {
+                append bits [format %0${width}b $n]
+            } else {
+                return -code error "'$c' is not a digit of base $base"
+            }
+        }
+        if {$bits eq {}} { return -code error "no digits" }
+        return $bits
+    }
+
+    # A value for a vector of width bits as a string of exactly that many bits. Returns {} when the text is
+    # not in one of the known forms; a value that is, but does not fit, is an error.
+    proc vectorBits {value width} {
+        set value [string trim $value]
+        set base 2
+        if {[regexp {^"([^"]*)"$} $value -> digits]
+            || [regexp {^0[bB]([^#'"]+)$} $value -> digits]} {
+        } elseif {[regexp -nocase {^([xbo])"([^"]*)"$} $value -> letter digits]
+                  || [regexp -nocase {^\d*'s?([bodh])([^'"]+)$} $value -> letter digits]} {
+            set base [dict get {b 2 o 8 d 10 h 16 x 16} [string tolower $letter]]
+        } elseif {[regexp {^(\d+)#([^#]+)#?$} $value -> base digits]} {
+            if {$base ni {2 8 10 16}} { return -code error "value '$value': number base $base is not supported" }
+        } elseif {[regexp {^0[xX]([^#'"]+)$} $value -> digits]} {
+            set base 16
+        } elseif {[regexp {^0[oO]([^#'"]+)$} $value -> digits]} {
+            set base 8
+        } elseif {[regexp -nocase {^[01uxzwlh_-]+$} $value]
+                  && !([regexp {^-\d+$} $value] && [string length $value] != $width)} {
+            set digits $value
+        } else {
+            return {}
+        }
+
+        if {$base == 10} {
+            set number [string map {_ {}} $digits]
+            if {![regexp {^-?\d+$} $number]} { return -code error "value '$value' is not a decimal number" }
+            scan $number %lld number
+            if {$number >= (1 << $width) || $number < -(1 << ($width - 1))} {
+                return -code error "value '$value' does not fit into $width bits"
+            }
+            if {$number < 0} { set number [expr {$number + (1 << $width)}] }
+            return [format %0${width}llb $number]
+        }
+
+        if {[catch {digitsToBits $digits $base} bits]} { return -code error "value '$value': $bits" }
+        set length [string length $bits]
+        if {$length > $width} {
+            if {[string trim [string range $bits 0 end-$width] 0] ne {}} {
+                return -code error "value '$value' does not fit into $width bits"
+            }
+            return [string range $bits end-[expr {$width - 1}] end]
+        }
+        # Missing bits on the left are 0, or the metavalue the value starts with (z is all high impedance).
+        set first [string index $bits 0]
+        set fill [expr {[string first $first "UXZW-"] >= 0 ? $first : 0}]
+        return [string repeat $fill [expr {$width - $length}]]$bits
+    }
+
+    # A based number (16#2A, 0x2A) as a decimal one, anything else unchanged: for integers and reals.
+    proc plainNumber {value} {
+        set prefix {2 0b 8 0o 10 {} 16 0x}
+        if {[regexp {^(-?)(\d+)#(-?)([0-9a-fA-F_]+)#?$} $value -> minus base minus2 digits]
+            && [dict exists $prefix $base]} {
+            set digits [string map {_ {}} $digits]
+            if {$base == 10} { set digits [string trimleft $digits 0]; if {$digits eq {}} { set digits 0 } }
+            set number [dict get $prefix $base]$digits
+            if {![string is entier -strict $number]} { return -code error "value '$value' is not a number" }
+            if {"$minus$minus2" ne {}} { return [expr {-$number}] }
+            return [expr {$number}]
+        }
+        if {[regexp -nocase {^0x[0-9a-f]+$} $value]} { return [expr {$value}] }
+        return $value
+    }
+
+    # The spellings of value to offer to the kernel for this signal, the best one first.
+    proc signalValues {name value} {
+        set type [signalType $name]
+        set known [expr {![catch {nativeExamine $name} current]}]
+
+        if {[isVerilogType $type]} {
+            set keyword [lindex [split $type " \["] 0]
+            if {$keyword in {real shortreal realtime}} {
+                return -code error "the simulator cannot set Verilog signals of type $keyword"
+            }
+            if {!$known} { return [list $value] }
+            set width [string length $current]
+            if {[regexp {^'(.)'$} $value -> c]} { set value $c }
+            if {$keyword in {integer int shortint longint byte time} && [regexp {^-?\d+$} $value]} {
+                set value 10#$value
+            }
+            set bits [vectorBits $value $width]
+            if {$bits eq {}} { return [list $value] }
+            return [list [string map {U X W X - X L 0 H 1} $bits]]
+        }
+
+        if {!$known} { return [list [plainNumber $value]] }
+        if {$current in {TRUE FALSE}} {
+            return [list [expr {$value eq "1" ? "true" : $value eq "0" ? "false" : $value}]]
+        }
+        if {[regexp {^'.'$} $current]} {   ;# std_logic, bit, character and similar
+            if {[string length $value] == 1} { return [list $value '$value' '[string toupper $value]'] }
+            if {[regexp {^'.'$} $value]} { return [list $value [string toupper $value]] }
+            if {[regexp {^(\d+#|0[xXbBoO]|\d*'[sS]?[bodhBODH])} $value]} { return [list '[vectorBits $value 1]'] }
+            return [list $value]
+        }
+        set bits [bitString $current]
+        if {$bits ne {} && $type ne "STRING"} {
+            set text [vectorBits $value [string length $bits]]
+            if {$text ne {}} { return [list $text] }
+            if {[regexp {^-?\d+$} $value]} {
+                return -code error "value '$value' is not a bit string; write 10#$value for a decimal number"
+            }
+            return [list $value]
+        }
+        if {[regexp {^-?\d+$} $current]} { return [list [plainNumber $value]] }
+        return [list $value]
+    }
+
+    # Runs `command name value` (force or deposit) with the first spelling the kernel takes and returns its
+    # result; *used is the spelling. The message for the last one is the error otherwise.
+    proc assignSignal {command opts name value usedVar} {
+        upvar 1 $usedVar used
+        if {[catch {signalValues $name $value} candidates]} {
+            return -code error "[string tolower [string range $command 6 end]] $name: $candidates"
+        }
+        foreach used $candidates {
+            if {![catch {$command {*}$opts $name $used} result options]} { return $result }
+        }
+        return -options $options $result
+    }
+
+    # The forced signals. The kernel stops its list with an error at a signal of a type it cannot print (real);
+    # then the list comes from the commands that were given.
+    proc listForces {} {
+        variable forces
+        set printable 1
+        dict for {name value} $forces {
+            if {[catch {nativeExamine $name} message] && [string match "*cannot display*" $message]} {
+                set printable 0
+            }
+        }
+        if {$printable} { return [nativeForce] }
+        dict for {name value} $forces { puts [list force $name $value] }
+    }
+
+    proc forgetForce {name} {
+        variable forces
+        foreach known [dict keys $forces] {
+            if {$known eq $name || $name eq "*" || [string first "${name}(" $known] == 0
+                || [string first "${name}\[" $known] == 0} {
+                dict unset forces $known
+            }
+        }
     }
 }
 
-# --- force / noforce ---------------------------------------------------------------------------
-rename force ::lvd::nativeForce
-
 proc force {args} {
+    set usage "usage: force \[-freeze|-drive|-deposit\] <signal> <value>"
     set positional {}
-    set i 0
-    while {$i < [llength $args]} {
+    set opts {}
+    set deposit 0
+    set timed 0
+    for {set i 0} {$i < [llength $args]} {incr i} {
         set a [lindex $args $i]
+        switch -- $a {
+            -freeze - -drive { continue }
+            -deposit { set deposit 1; continue }
+            -json { lappend opts -json; continue }
+            -repeat - -r - -cancel - -c { set timed 1; incr i; continue }
+        }
         if {[llength $positional] == 0 && [string match -* $a]} {
-            if {$a eq "-cancel" || $a eq "-repeat"} { incr i }   ;# these take a time argument
-            incr i
-            continue
+            return -code error "force: unknown option $a; $usage"
         }
         lappend positional $a
-        incr i
     }
-    if {[llength $positional] == 0} { return [::lvd::nativeForce] }   ;# list the forced signals
-    if {[llength $positional] < 2} {
-        return -code error "usage: force \[-freeze|-drive|-deposit\] <signal> <value> \[<time> ...\]"
+    if {[llength $positional] == 0 && !$timed && !$deposit} { return [::lvd::listForces] }
+    if {[llength $positional] < 2} { return -code error $usage }
+    set times [join [lassign $positional name value] " "]
+
+    # `force s 1 0` (now) is an ordinary force. A value at a later time cannot be done from here: a force given
+    # between two runs acts at the time of the last event, so the edges would be at the wrong times.
+    if {$timed || [string first "," "$value $times"] >= 0
+        || ($times ne {} && ![regexp -nocase {^0+(\.0+)?\s*([fpnum]?s|sec)?$} $times])} {
+        return -code error "force $name: values at later times (time lists, -repeat, -cancel) are not supported;\
+            nothing was forced. Drive the signal in the testbench, or give one force before each run"
     }
-    if {[llength $positional] > 2} {
-        ::lvd::warn "force with a time list is not supported, applying the first value now"
-    }
-    ::lvd::nativeForce [lindex $positional 0] [::lvd::forceValue [lindex $positional 1]]
+
+    set name [::lvd::signalName $name]
+    if {$deposit} { return [::lvd::assignSignal nativeDeposit $opts $name $value used] }
+    set result [::lvd::assignSignal nativeForce $opts $name $value used]
+    ::lvd::forgetForce $name
+    dict set ::lvd::forces $name $used
+    return $result
+}
+
+proc noforce {args} {
+    set names {}
+    foreach n $args { lappend names [expr {$n eq "*" ? $n : [::lvd::signalName $n]}] }
+    set result [::lvd::nativeNoforce {*}$names]
+    foreach n $names { ::lvd::forgetForce $n }
+    return $result
+}
+
+proc deposit {args} {
+    set opts {}
+    while {[lindex $args 0] eq "-json"} { lappend opts -json; set args [lrange $args 1 end] }
+    if {[llength $args] != 2} { return -code error "usage: deposit <signal> <value>" }
+    lassign $args name value
+    return [::lvd::assignSignal nativeDeposit $opts [::lvd::signalName $name] $value used]
 }
 
 # --- examine -----------------------------------------------------------------------------------
-# The native examine looks names up exactly as written and prints vectors of std_logic in binary whatever
-# the radix. VHDL names are not case sensitive (`/dut/REG_DATA` is `/dut/reg_data`) and a radix is expected
-# to apply to vectors too, so this wrapper retries a name that is not found in lower case and converts bit
-# strings to the radix asked for (hexadecimal, octal, unsigned, decimal/signed). -json is passed through
-# unchanged: the GUI uses it with names it got from the kernel.
+# The native examine looks names up exactly as written, prints vectors of std_logic in binary whatever the
+# radix, prints unsigned and signed as an aggregate of characters, and cannot print a real. VHDL names are not
+# case sensitive (`/dut/REG_DATA` is `/dut/reg_data`) and a radix is expected to apply to vectors too, so this
+# wrapper retries a name that is not found in lower case, writes one-dimensional arrays of bits as bit strings
+# and converts them to the radix asked for (hexadecimal, octal, unsigned, decimal/signed). -json is passed
+# through unchanged: the GUI uses it with names it got from the kernel.
 rename examine ::lvd::nativeExamine
 catch {rename exa {}}
 
 namespace eval ::lvd {
+    variable defaultRadix {}           ;# set by the radix command, as examineRadix returns it
+    variable defaultRadixName symbolic ;# ... and as the user wrote it
+
     # Radix names of the familiar flow -> hex, oct, unsigned, signed or {} (the native default).
     proc examineRadix {name} {
         switch -- [string tolower [string trimleft $name -]] {
@@ -149,10 +443,40 @@ namespace eval ::lvd {
         if {![catch {nativeExamine {*}$opts $name} value options]} { return $value }
         set lower [string tolower $name]
         if {$lower ne $name && [string first "\\" $name] < 0 && [string match "*cannot find name*" $value]
-            && ![catch {nativeExamine {*}$opts $lower} lowered]} {
+            && ![catch {examineName $opts $lower} lowered]} {
             return $lowered
         }
+        if {[string match "*cannot display type*" $value] && ![catch {examineReal $name} real]} { return $real }
         return -options $options $value
+    }
+
+    # A real signal, which the native command cannot print, read through the VHPI commands of the shell.
+    proc examineReal {name} {
+        set root [::vhpi::handle RootInst [::vhpi::null]]
+        set path [string map {/ :} [string trimleft $name /]]
+        set value [::vhpi::get_value [::vhpi::handle_by_name $path $root]]
+        if {![string is double -strict $value]} { return -code error "not a real" }
+        return $value
+    }
+
+    # The bits of a value that is a vector of std_logic or bit: "0101" or ('0', '1', '0', '1'); else {}.
+    proc bitString {value} {
+        if {[regexp {^"([01UXZWLH-]+)"$} $value -> bits]} { return $bits }
+        if {[regexp {^\('[01UXZWLH-]'(, '[01UXZWLH-]')*\)$} $value]} {
+            return [string map {( {} ) {} ' {} , {} " " {}} $value]
+        }
+        return {}
+    }
+
+    # Every aggregate of bit characters in a value, also inside a larger one, as a bit string.
+    proc joinBits {value} {
+        set out {}
+        while {[regexp -indices {\('[01UXZWLH-]'(, '[01UXZWLH-]')*\)} $value at]} {
+            lassign $at first last
+            append out [string range $value 0 $first-1] "\"[bitString [string range $value $first $last]]\""
+            set value [string range $value $last+1 end]
+        }
+        return $out$value
     }
 
     # Digits of the bit string bits (most significant first) in groups of `width` bits. A group with
@@ -207,7 +531,7 @@ namespace eval ::lvd {
 
 proc examine {args} {
     if {[lsearch -exact $args -json] >= 0} { return [::lvd::nativeExamine {*}$args] }
-    set radix {}
+    set radix $::lvd::defaultRadix
     set names {}
     for {set i 0} {$i < [llength $args]} {incr i} {
         set a [lindex $args $i]
@@ -230,7 +554,14 @@ proc examine {args} {
     set opts [expr {$radix eq "hex" ? {-hex} : {}}]
     set values {}
     foreach n $names {
-        lappend values [::lvd::convertValue [::lvd::examineName $opts $n] $radix]
+        set value [::lvd::joinBits [::lvd::examineName $opts $n]]
+        # A Verilog value is a bit string without quotes; a VHDL integer may look the same.
+        if {$radix ne {} && [regexp {^[01xz]+$} $value]
+            && [::lvd::isVerilogType [::lvd::signalType [::lvd::signalName $n]]]} {
+            lappend values [::lvd::convertBits $value $radix]
+        } else {
+            lappend values [::lvd::convertValue $value $radix]
+        }
     }
     if {[llength $values] == 1} { return [lindex $values 0] }
     return $values
@@ -238,15 +569,80 @@ proc examine {args} {
 interp alias {} exa {} examine
 
 # --- leaving -----------------------------------------------------------------------------------
+# quit -sim in batch mode: the process cannot give the design back, so the design counts as unloaded and the
+# script goes on. Whatever needs a design is an error from then on, so that nothing is skipped in silence; a
+# script that only ends after it is a success. The waveform and coverage files are complete when vsim ends.
+namespace eval ::lvd {
+    variable unloaded 0
+    variable refused {}      ;# error of a command given while the run that quit -sim ended was still stopped
+    variable designCommands {
+        run step restart examine exa force noforce deposit describe find breakpoint bp bd when stack locals
+        processes readmem coverage add delete log vcd
+    }
+    variable ownBodies {}    ;# command -> body, set at the end of this file
+
+    proc commandBody {name} {
+        if {[llength [info procs ::$name]] == 0} { return {} }
+        return [info body ::$name]
+    }
+
+    proc unloadDesign {} {
+        variable unloaded
+        variable designCommands
+        variable ownBodies
+        if {$unloaded} { return }
+        set stopped [stoppedInProcess]
+        set unloaded 1
+        puts "** Note: (lvdsim) quit -sim: the design is not available from here on; the script goes on without it"
+        foreach name $designCommands {
+            # A procedure of the script with the same name (log, for example) stays.
+            if {[commandBody $name] eq [dict get $ownBodies $name]} {
+                interp alias {} ::$name {} ::lvd::noDesign $name
+            }
+        }
+        foreach full [concat [info commands ::lvd::native*] [info commands ::vhpi::*]] {
+            interp alias {} $full {} ::lvd::noDesign [string trimleft $full :]
+        }
+        if {$stopped} {
+            # The kernel would now read commands from standard input before it leaves the stopped process. At
+            # the end of the input it ends the run at once, and the script goes on after it.
+            catch {close stdin}
+            catch {open [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] r}
+        }
+        return
+    }
+
+    proc noDesign {name args} {
+        variable refused
+        set refused "$name: there is no design after quit -sim. This simulator process belongs to one design and\
+            cannot load another; use a separate vsim command for the next design"
+        return -code error $refused
+    }
+}
+
 proc quit {args} {
     set code 0
+    set sim 0
+    set codeGiven 0
     for {set i 0} {$i < [llength $args]} {incr i} {
         set a [lindex $args $i]
         if {$a eq "-code"} {
             incr i
             set code [lindex $args $i]
+            set codeGiven 1
+        } elseif {$a eq "-sim"} {
+            set sim 1
         }
-        ;# -f, -force, -sim and -noprompt are accepted and need no action
+        ;# -f, -force and -noprompt are accepted and need no action
+    }
+    if {$sim} {
+        if {$::lvd::gui} {
+            # A script started in the GUI stops here and the session stays.
+            return -code error "quit -sim: the design cannot be unloaded, this simulator process belongs to it.\
+                Use quit to end the simulation, and a new vsim command for the next design"
+        }
+        if {$codeGiven} { ::lvd::warn "quit -sim: -code is ignored, give it to the quit that ends the script" }
+        return [::lvd::unloadDesign]
     }
     exit -code $code
 }
@@ -258,15 +654,27 @@ proc add {what args} {
     ::lvd::notify add $what {*}$args
 }
 proc delete {what args} { ::lvd::notify delete $what {*}$args }
-proc log {args} { return }
-proc wave {args} { return }
 proc view {args} { ::lvd::notify view {*}$args }   ;# GUI: shows the named windows (view memory, view list)
-proc radix {args} { return }
-proc configure {args} { return }
-proc transcript {args} { return }
-proc onerror {args} { return }
-proc onbreak {args} { return }
-proc onElabError {args} { return }
+proc log {args} { ::lvd::note log "vsim -wlf or -lvdwave records every signal, and so does the GUI" }
+proc wave {args} { ::lvd::note wave "zoom and cursors of the wave window are not controlled by commands; add wave is" }
+proc configure {args} { ::lvd::note configure "window settings are made in the GUI" }
+proc transcript {args} { ::lvd::note transcript "vsim -c -l <file> writes everything that is printed to a file" }
+proc onerror {args} { ::lvd::note onerror "an error always ends the script" }
+proc onbreak {args} { ::lvd::note onbreak "a script goes on after a run was interrupted" }
+proc onElabError {args} { ::lvd::note onElabError "vsim ends with an error status when the elaboration fails" }
+
+# radix <name> sets the radix of examine without -radix; radix alone tells it.
+proc radix {args} {
+    if {[llength $args] == 0} { return $::lvd::defaultRadixName }
+    set name [string trimleft [lindex $args 0] -]
+    if {[llength $args] > 1 || [catch {::lvd::examineRadix $name} radix]} {
+        ::lvd::note "this form of radix" "radix binary, octal, hexadecimal, unsigned or decimal sets the radix of examine"
+        return
+    }
+    set ::lvd::defaultRadix $radix
+    set ::lvd::defaultRadixName $name
+    return
+}
 proc quietly {args} { uplevel 1 $args; return }   ;# runs the command without printing its result
 
 # --- do ----------------------------------------------------------------------------------------
@@ -348,8 +756,65 @@ proc do {file args} {
     ::lvd::runScript $file
 }
 
+# --- breakpoints -------------------------------------------------------------------------------
+# step and breakpoint are native commands of the fork (patch 0005); bp and bd are the familiar names.
+
+namespace eval ::lvd { variable breakLines {} }   ;# breakpoint id -> line given to bp
+
+# bp: the list. bp <file> <line> [<commands>]: stop at a source line and run the commands there, if given.
+proc bp {args} {
+    set usage "usage: bp <file> <line> \[{<commands>}\]"
+    if {[llength $args] == 0} { return [::breakpoint list] }
+    if {[string match -* [lindex $args 0]]} {
+        return -code error "bp: option [lindex $args 0] is not supported (conditions need kernel support); $usage"
+    }
+    if {[llength $args] ni {2 3} || ![string is digit -strict [lindex $args 1]]} { return -code error $usage }
+    lassign $args file line commands
+    set opts {}
+    if {[string trim $commands] ne {}} { set opts [list -command $commands] }
+    set id [::breakpoint add {*}$opts ${file}:$line]
+    dict set ::lvd::breakLines $id $line   ;# the kernel moves it to the next line with a statement
+    return $id
+}
+
+# bd <id>, bd all, bd <file> <line>
+proc bd {args} {
+    if {[llength $args] == 1} {
+        return [::breakpoint delete [string trimleft [lindex $args 0] -]]
+    }
+    if {[llength $args] != 2 || ![string is digit -strict [lindex $args 1]]} {
+        return -code error "usage: bd <id>|all or bd <file> <line>"
+    }
+    lassign $args file line
+    set found 0
+    foreach b [::breakpoint list] {
+        if {![dict exists $b file]} { continue }   ;# a time breakpoint
+        set id [dict get $b id]
+        if {($line == [dict get $b line]
+             || ([dict exists $::lvd::breakLines $id] && $line == [dict get $::lvd::breakLines $id]))
+            && [string map {\\ /} [dict get $b file]] eq [string map {\\ /} $file]} {
+            ::breakpoint delete $id
+            set found 1
+        }
+    }
+    if {!$found} { return -code error "bd: no breakpoint at $file:$line; bp lists them" }
+}
+
 # --- not available yet -------------------------------------------------------------------------
-proc when {args} { ::lvd::unsupported when "needs kernel support" }
-proc bp {args} { ::lvd::unsupported bp "needs kernel support" }
-# step and breakpoint are native commands of the fork (patch 0005)
+proc when {args} {
+    return -code error "when is not supported: the simulator cannot stop on a signal condition. Stop at a\
+        source line with bp <file> <line>, or stop in the design (std.env.stop, or an assertion with\
+        severity failure)"
+}
 proc vcd {args} { ::lvd::unsupported vcd "use vsim -wlf or -lvdwave to record a waveform" }
+
+# A second vsim in a batch script. The GUI has its own way to start a simulation.
+if {!$::lvd::gui} {
+    proc vsim {args} {
+        return -code error "vsim: this simulator process belongs to one design and cannot load another; use a\
+            separate vsim command for the next design"
+    }
+}
+
+foreach name $::lvd::designCommands { dict set ::lvd::ownBodies $name [::lvd::commandBody $name] }
+unset name

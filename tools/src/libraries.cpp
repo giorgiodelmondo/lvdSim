@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 
@@ -130,6 +131,43 @@ std::vector<std::string> searchPathArgs(const std::vector<std::string>& folders,
         }
     }
     return args;
+}
+
+std::string deleteLibrary(const std::string& path) {
+    const fs::path dir(path);
+    const std::string refused = "'" + path + "' is not deleted: ";
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(dir, ec)) || !fs::is_directory(dir, ec))
+        return refused + "not a directory";
+    const fs::path marker = dir / "_NVC_LIB";
+    if (!fs::is_regular_file(marker, ec))
+        return refused + "it is not an nvc library (there is no _NVC_LIB file in it)";
+
+    std::vector<fs::path> files;
+    fs::directory_iterator it(dir, ec);
+    if (ec)
+        return refused + ec.message();
+    for (const fs::directory_entry& e : it) {
+        if (e.path() == marker)
+            continue;
+        // Units and the index are all in nvc's own file format, which starts with these four letters.
+        char magic[4] = {};
+        std::error_code e2;
+        const bool regular = !e.is_symlink(e2) && e.is_regular_file(e2);
+        if (regular)
+            std::ifstream(e.path(), std::ios::binary).read(magic, sizeof magic);
+        if (!regular || std::string(magic, sizeof magic) != "FBUF")
+            return refused + "'" + e.path().filename().string() + "' in it does not belong to an nvc library";
+        files.push_back(e.path());
+    }
+    files.push_back(marker); // last, so that what is left after a failure is still recognised
+    files.push_back(dir);
+    for (const fs::path& f : files) {
+        fs::remove(f, ec);
+        if (ec)
+            return "cannot delete '" + f.generic_string() + "': " + ec.message();
+    }
+    return {};
 }
 
 } // namespace lvd::tools

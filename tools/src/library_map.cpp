@@ -140,6 +140,27 @@ done:
     return out;
 }
 
+std::string withoutLibraryMapping(std::string_view iniText, std::string_view name) {
+    const std::string key = lower(name);
+    std::string out;
+    bool inLibrary = false;
+    for (std::size_t pos = 0; pos < iniText.size();) {
+        const std::size_t nl = iniText.find('\n', pos);
+        const std::size_t next = nl == std::string_view::npos ? iniText.size() : nl + 1;
+        const std::string_view line = iniText.substr(pos, next - pos); // with its line ending
+        pos = next;
+        const std::string t = trim(line);
+        const std::string sec = sectionName(t);
+        if (!sec.empty())
+            inLibrary = sec == "library";
+        std::string k, v;
+        if (inLibrary && sec.empty() && !isComment(t) && splitKeyValue(t, k, v) && lower(k) == key)
+            continue;
+        out += line;
+    }
+    return out;
+}
+
 std::optional<std::string> resolveLibrary(std::string_view name, const LibraryMap& map,
                                           const std::function<bool(const std::string&)>& dirExists) {
     if (auto p = map.pathOf(name)) return p;

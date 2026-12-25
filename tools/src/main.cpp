@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// lvdsim-cli: one binary that behaves as vlib, vmap, vcom, vlog or vsim depending on the name it is
-// started with (copies or links named like the tool), or as `lvdsim-cli <tool> ...`.
-// The environment variables it understands are listed in docs/command-compat.md.
+// lvdsim-cli: one binary that behaves as vlib, vmap, vdir, vdel, vcom, vlog or vsim depending on the name it
+// is started with (copies or links named like the tool), or as `lvdsim-cli <tool> ...`. The environment
+// variables it understands are listed in docs/command-compat.md.
 #include "environment.hpp"
+#include "libraries.hpp"
 #include "library_map.hpp"
 #include "process.hpp"
 #include "project_cli.hpp"
@@ -13,6 +14,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string_view>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <stdio.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace lvd::tools;
@@ -26,48 +34,94 @@ std::string toolNameFromProgram(const std::string& argv0) {
     return stem;
 }
 
-void printWarnings(const Plan& plan) {
-    for (const std::string& w : plan.warnings)
-        std::cerr << "** Warning: " << w << "\n";
+/// Prints to the terminal and, with -l, to the log file as well (there with plain line ends).
+class Output {
+public:
+    /// Returns false when the file cannot be written.
+    bool openLog(const std::string& path) {
+        log_.open(path, std::ios::binary | std::ios::trunc);
+#ifdef _WIN32
+        _setmode(_fileno(stdout), _O_BINARY); // the simulator's output comes with its own line ends
+#endif
+        return log_.is_open();
+    }
+    bool logging() const { return log_.is_open(); }
+    void out(const std::string& text) {
+        std::cout << text << std::flush;
+        toLog(text);
+    }
+    void err(const std::string& text) {
+        std::cerr << text << std::flush;
+        toLog(text);
+    }
+
+private:
+    void toLog(std::string text) {
+        if (!log_.is_open())
+            return;
+        std::erase(text, '\r');
+        log_ << text << std::flush;
+    }
+    std::ofstream log_;
+};
+
+/// The ini file with the plan's mappings added and removed. Returns false when it cannot be written.
+bool updateMappings(const Plan& plan, const std::string& iniPath) {
+    if (plan.mappings.empty() && plan.removedMappings.empty())
+        return true;
+    std::string text = readTextFile(iniPath).value_or("");
+    for (const auto& [name, path] : plan.mappings)
+        text = withLibraryMapping(text, name, path);
+    for (const std::string& name : plan.removedMappings)
+        text = withoutLibraryMapping(text, name);
+    std::ofstream out(iniPath, std::ios::binary | std::ios::trunc);
+    out << text;
+    out.close();
+    return !out.fail();
 }
 
 int execute(const Plan& plan, const std::string& tool, const Environment& env) {
-    printWarnings(plan);
-    if (!plan.ok()) {
-        std::cerr << "** Error: (" << tool << ") " << plan.error << "\n";
+    Output output;
+    const auto fail = [&](const std::string& text) {
+        output.err("** Error: (" + tool + ") " + text + "\n");
         return 1;
-    }
+    };
+    if (!plan.logFile.empty() && !output.openLog(plan.logFile))
+        return fail("cannot write the log file '" + plan.logFile + "'");
+
+    for (const std::string& w : plan.warnings)
+        output.err("** Warning: " + w + "\n");
+    if (!plan.ok())
+        return fail(plan.error);
 
     if (plan.gui) {
         std::vector<std::string> argv{env.guiExe};
         argv.insert(argv.end(), plan.guiArgs.begin(), plan.guiArgs.end());
         const ProcessResult r = runProcess(argv, env.processOptions());
-        if (!r.started) {
-            std::cerr << "** Error: (" << tool << ") " << r.error
-                      << "; set LVDSIM_GUI to the lvdsim-gui executable\n";
-            return 1;
-        }
+        if (!r.started)
+            return fail(r.error + "; set LVDSIM_GUI to the lvdsim-gui executable");
         return r.exitCode;
     }
 
     for (const std::string& d : plan.directories) {
         std::error_code ec;
         fs::create_directories(d, ec);
-        if (ec) {
-            std::cerr << "** Error: (" << tool << ") cannot create directory '" << d << "': " << ec.message()
-                      << "\n";
-            return 1;
-        }
+        if (ec)
+            return fail("cannot create directory '" + d + "': " + ec.message());
     }
 
-    for (const auto& [name, path] : plan.mappings) {
-        const std::string text = readTextFile(env.iniPath).value_or("");
-        std::ofstream out(env.iniPath, std::ios::binary | std::ios::trunc);
-        out << withLibraryMapping(text, name, path);
+    if (!updateMappings(plan, env.iniPath))
+        return fail("cannot write '" + env.iniPath + "'");
+
+    if (!plan.deleteLibrary.empty()) {
+        const std::string problem = deleteLibrary(plan.deleteLibrary);
+        if (!problem.empty())
+            return fail(problem);
+        output.out("Deleted library '" + plan.deleteLibrary + "'.\n");
     }
 
     if (!plan.message.empty())
-        std::cout << plan.message << std::flush;
+        output.out(plan.message);
 
     for (const TempFile& f : plan.keepFiles) {
         std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
@@ -83,15 +137,16 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
         tempPaths.push_back(f.path);
     }
 
+    ProcessOptions options = env.processOptions();
+    if (output.logging())
+        options.onOutput = [&output](const std::string& text) { output.out(text); };
     int rc = 0;
     for (const NvcCall& call : plan.calls) {
         std::vector<std::string> argv{env.nvc};
         argv.insert(argv.end(), call.args.begin(), call.args.end());
-        const ProcessResult r = runProcess(argv, env.processOptions());
+        const ProcessResult r = runProcess(argv, options);
         if (!r.started) {
-            std::cerr << "** Error: (" << tool << ") " << r.error
-                      << "; set LVDSIM_NVC to the nvc executable\n";
-            rc = 1;
+            rc = fail(r.error + "; set LVDSIM_NVC to the nvc executable");
             break;
         }
         if (r.exitCode != 0) {
@@ -108,6 +163,43 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
     return rc;
 }
 
+constexpr const char* kTools = "vlib, vmap, vdir, vdel, vcom, vlog, vsim, compile, regress or project";
+
+/// -version and -help. Returns false when args ask for neither.
+bool answerAboutTool(const std::string& tool, const std::vector<std::string>& args) {
+    const auto given = [&args](std::string_view name) {
+        return std::any_of(args.begin(), args.end(), [&](const std::string& a) {
+            return a == name || (a[0] == '-' && a.substr(1) == name);
+        });
+    };
+    if (given("-version")) {
+        std::cout << tool << " (lvdsim) " << LVDSIM_VERSION << "\n";
+        const Environment env = discoverEnvironment();
+        ProcessOptions o = env.processOptions();
+        o.capture = true;
+        const ProcessResult r = runProcess({env.nvc, "--version"}, o);
+        if (r.started && r.exitCode == 0)
+            std::cout << r.output.substr(0, r.output.find_first_of("\r\n")) << "\n";
+        else
+            std::cout << "nvc: not found (LVDSIM_NVC names the executable)\n";
+        return true;
+    }
+    if (given("-help")) {
+        const std::string help = toolHelp(tool);
+        if (!help.empty())
+            std::cout << help;
+        else
+            std::cout << "usage: lvdsim-cli <tool> [options]\n"
+                         "Runs one of the lvdsim tools: "
+                      << kTools
+                      << ".\nEach of the first seven is also a program of its own; `<tool> -help` lists its "
+                         "options. compile, "
+                         "regress and\nproject work on a project file (docs/projects.md).\n";
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -115,12 +207,19 @@ int main(int argc, char** argv) {
     std::string tool = toolNameFromProgram(argc > 0 ? argv[0] : "");
     if (tool == "lvdsim-cli" || tool == "lvdsim") {
         if (args.empty()) {
-            std::cerr << "usage: lvdsim-cli <vlib|vmap|vcom|vlog|vsim|compile|regress|project> [options]\n";
+            std::cerr << "usage: lvdsim-cli <vlib|vmap|vdir|vdel|vcom|vlog|vsim|compile|regress|project> "
+                         "[options]\n";
             return 2;
         }
+        if (args.front().starts_with('-') && answerAboutTool("lvdsim-cli", {args.front()}))
+            return 0;
         tool = args.front();
         args.erase(args.begin());
     }
+
+    const Planner planner = plannerFor(tool);
+    if (planner != nullptr && answerAboutTool(tool, args))
+        return 0;
 
     const Environment env = discoverEnvironment();
     // Project commands (docs/projects.md): they run several nvc calls themselves instead of producing a plan.
@@ -131,21 +230,9 @@ int main(int argc, char** argv) {
         if (tool == name)
             return run(args, env);
 
-    Plan plan;
-    if (tool == "vlib")
-        plan = planVlib(args, env.ctx);
-    else if (tool == "vmap")
-        plan = planVmap(args, env.ctx);
-    else if (tool == "vcom")
-        plan = planVcom(args, env.ctx);
-    else if (tool == "vlog")
-        plan = planVlog(args, env.ctx);
-    else if (tool == "vsim")
-        plan = planVsim(args, env.ctx);
-    else {
-        std::cerr << "lvdsim-cli: unknown tool '" << tool
-                  << "' (expected vlib, vmap, vcom, vlog, vsim, compile, regress or project)\n";
+    if (planner == nullptr) {
+        std::cerr << "lvdsim-cli: unknown tool '" << tool << "' (expected " << kTools << ")\n";
         return 2;
     }
-    return execute(plan, tool, env);
+    return execute(planner(args, env.ctx), tool, env);
 }

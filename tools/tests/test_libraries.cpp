@@ -156,3 +156,38 @@ TEST_CASE("nvc gets a larger unit heap unless LVDSIM_NVC_OPTS sets one") {
     unsetenv("LVDSIM_NVC_OPTS");
 #endif
 }
+
+TEST_CASE("only a directory that is an nvc library is deleted") {
+    Tree t;
+    const auto put = [&](const std::string& rel, const std::string& text) {
+        fs::create_directories((t.root / rel).parent_path());
+        std::ofstream(t.root / rel, std::ios::binary) << text;
+    };
+    const auto path = [&](const std::string& rel) { return (t.root / rel).string(); };
+
+    put("lib/_NVC_LIB", "lvdsim\n");
+    put("lib/_index", "FBUFZ-");
+    put("lib/WORK.T", "FBUFZ-");
+    SECTION("a library") {
+        REQUIRE(deleteLibrary(path("lib")).empty());
+        REQUIRE_FALSE(fs::exists(t.root / "lib"));
+    }
+    SECTION("a file of somebody else inside: nothing is deleted") {
+        put("lib/notes.txt", "keep me");
+        REQUIRE(deleteLibrary(path("lib")).find("notes.txt") != std::string::npos);
+        REQUIRE(fs::exists(t.root / "lib/WORK.T"));
+        REQUIRE(fs::exists(t.root / "lib/_index"));
+    }
+    SECTION("a directory inside: nothing is deleted") {
+        put("lib/sub/WORK.T", "FBUFZ-");
+        REQUIRE_FALSE(deleteLibrary(path("lib")).empty());
+        REQUIRE(fs::exists(t.root / "lib/WORK.T"));
+    }
+    SECTION("no marker, not there, not a directory") {
+        put("plain/WORK.T", "FBUFZ-");
+        REQUIRE(deleteLibrary(path("plain")).find("not an nvc library") != std::string::npos);
+        REQUIRE(fs::exists(t.root / "plain/WORK.T"));
+        REQUIRE_FALSE(deleteLibrary(path("missing")).empty());
+        REQUIRE_FALSE(deleteLibrary(path("lib/WORK.T")).empty());
+    }
+}

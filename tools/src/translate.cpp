@@ -63,12 +63,21 @@ std::vector<std::string> splitOn(const std::string& s, char sep) {
 /// the option is recorded under the name without the '*' with the rest of the word as its value.
 constexpr int kJoined = -1;
 
-/// A known option. handled=false options are accepted and have no effect on nvc. A name ending in '*'
-/// matches any option with that prefix (for example "-voptargs=*"); exact names are tried first.
+/// What an option does here.
+enum class Use {
+    Handled,   ///< translated or acted on
+    AlreadySo, ///< asks for what happens anyway (no banner, full visibility of signals): silent
+    NoEffect,  ///< accepted so that existing scripts run, but nothing changes: named in one warning
+};
+
+/// A known option. A name ending in '*' matches any option with that prefix (for example "-voptargs=*");
+/// exact names are tried first.
 struct OptSpec {
     const char* name;
     int nargs;
-    bool handled;
+    Use use;
+    const char* nvc = nullptr;  ///< Handled: the nvc option it stands for, when that is all there is to do
+    const char* help = nullptr; ///< for -help; the argument, if any, comes first: "<lib>  compile into ..."
 };
 
 struct Option {
@@ -79,6 +88,7 @@ struct Option {
 struct Parsed {
     std::vector<Option> options;
     std::vector<std::string> positional;
+    std::vector<std::string> nvcOptions; ///< from OptSpec::nvc, in the order given, each once
 
     const Option* find(const std::string& name) const {
         for (const Option& o : options)
@@ -131,9 +141,15 @@ void unsupported(const std::string& what, const Context& ctx, bool strict, Plan&
     }
 }
 
+void addOnce(std::vector<std::string>& list, const std::string& text) {
+    if (std::find(list.begin(), list.end(), text) == list.end())
+        list.push_back(text);
+}
+
 Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>& specs, const Context& ctx,
                  bool strict, Plan& plan) {
     Parsed out;
+    std::vector<std::string> noEffect;
     for (std::size_t i = 0; i < in.size() && plan.error.empty(); ++i) {
         const std::string& a = in[i];
 
@@ -143,8 +159,7 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
                 out.options.push_back({"+define", splitOn(a.substr(8), '+')});
             else if (startsWith(a, "+incdir+"))
                 out.options.push_back({"+incdir", splitOn(a.substr(8), '+')});
-            else if (!startsWith(a, "+acc") && !startsWith(a, "+nowarn") && a != "+notimingchecks" &&
-                     a != "+nospecify")
+            else
                 unsupported("option '" + a + "'", ctx, strict, plan);
             continue;
         }
@@ -190,8 +205,19 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
                 opt.values.push_back(in[++i]);
             }
         }
-        if (spec->handled)
+        if (spec->use == Use::NoEffect)
+            addOnce(noEffect, hasInline ? opt.name : a);
+        if (spec->use == Use::Handled) {
+            if (spec->nvc != nullptr)
+                addOnce(out.nvcOptions, spec->nvc);
             out.options.push_back(std::move(opt));
+        }
+    }
+    if (!noEffect.empty()) {
+        std::string names;
+        for (const std::string& n : noEffect)
+            names += (names.empty() ? "" : " ") + n;
+        plan.warnings.push_back("(lvdsim) accepted without effect: " + names);
     }
     return out;
 }
@@ -216,6 +242,207 @@ void noteCompileCoverage(const Parsed& p, Plan& plan) {
     plan.message += "** Note: (lvdsim) +cover is accepted, but nvc selects coverage when the design is "
                     "elaborated, not when it is compiled; nothing is recorded now. Use: " +
                     hint + '\n';
+}
+
+// +notimingchecks of vcom and vlog: timing checks are switched off for the whole design by vsim.
+void noteTimingChecks(const Parsed& p, Plan& plan) {
+    if (p.has("+notimingchecks"))
+        plan.message +=
+            "** Note: (lvdsim) +notimingchecks is accepted, but timing checks are switched off when "
+            "the design is elaborated, not when it is compiled. Use: vsim +notimingchecks\n";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Option tables
+
+const std::vector<OptSpec>& vlibOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-type", 1, Use::AlreadySo},
+        {"-unix", 0, Use::AlreadySo},
+        {"-dos", 0, Use::AlreadySo},
+        {"-short", 0, Use::AlreadySo},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vmapOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-del", 0, Use::Handled, nullptr, "remove the mappings of the names given"},
+        {"-c", 0, Use::NoEffect},
+        {"-inifile", 1, Use::NoEffect},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vdirOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-lib", 1, Use::Handled, nullptr, "<lib>  library to list (default work)"},
+        {"-l", 0, Use::NoEffect},
+        {"-r", 0, Use::NoEffect},
+        {"-all", 0, Use::AlreadySo},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vdelOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-all", 0, Use::Handled, nullptr, "delete the whole library, directory included"},
+        {"-lib", 1, Use::Handled, nullptr, "<lib>  library to delete (default work)"},
+        {"-verbose", 0, Use::AlreadySo},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vcomOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-work", 1, Use::Handled, nullptr, "<lib>  library to compile into (default work)"},
+        {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
+        {"-f", 1, Use::Handled, nullptr, "<file>  read more arguments from a file"},
+        {"-l", 1, Use::Handled, nullptr, "<file>  also write everything that is printed to a file"},
+        {"-93", 0, Use::Handled, nullptr, "VHDL-1993"},
+        {"-2002", 0, Use::Handled, nullptr, "VHDL-2002"},
+        {"-2008", 0, Use::Handled, nullptr, "VHDL-2008 (the default)"},
+        {"-2019", 0, Use::Handled, nullptr, "VHDL-2019"},
+        {"-87", 0, Use::Handled, nullptr, "taken as -93, with a warning"},
+        // Ambiguous operators resolve in favour of the explicitly declared one, which nvc does when relaxed.
+        {"-explicit", 0, Use::Handled, "--relaxed",
+         "an explicit operator hides an implicit one (older FPGA models)"},
+        {"-check_synthesis", 0, Use::Handled, "--check-synthesis", "warn about common synthesis mistakes"},
+        {"-lvdpsl", 0, Use::Handled, "--psl", "read PSL directives in comments (-- psl ...)"},
+        {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
+        {"+cover=*", kJoined, Use::Handled}, // +cover=sbt
+        {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
+        {"-quiet", 0, Use::AlreadySo},
+        {"-nologo", 0, Use::AlreadySo},
+        {"-novopt", 0, Use::AlreadySo},
+        {"-noaccel", 1, Use::AlreadySo},
+        {"+acc*", 0, Use::AlreadySo},
+        {"-nocheck", 0, Use::NoEffect},
+        {"-lint", 0, Use::NoEffect},
+        {"-pedanticerrors", 0, Use::NoEffect},
+        {"-suppress", 1, Use::NoEffect},
+        {"-nowarn", 1, Use::NoEffect},
+        {"+nowarn*", 0, Use::NoEffect},
+        {"-O0", 0, Use::NoEffect},
+        {"-O1", 0, Use::NoEffect},
+        {"-O2", 0, Use::NoEffect},
+        {"-O3", 0, Use::NoEffect},
+        {"-O4", 0, Use::NoEffect},
+        {"-O5", 0, Use::NoEffect},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vlogOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-work", 1, Use::Handled, nullptr, "<lib>  library to compile into (default work)"},
+        {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
+        {"-f", 1, Use::Handled, nullptr, "<file>  read more arguments from a file"},
+        {"-l", 1, Use::Handled, nullptr, "<file>  also write everything that is printed to a file"},
+        {"-sv", 0, Use::Handled, "--keywords=1800-2017", "SystemVerilog"},
+        {"-mfcu", 0, Use::Handled, "--single-unit", "all files are one compilation unit (macros carry over)"},
+        {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
+        {"+cover=*", kJoined, Use::Handled},
+        {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
+        {"-quiet", 0, Use::AlreadySo},
+        {"-nologo", 0, Use::AlreadySo},
+        {"-novopt", 0, Use::AlreadySo},
+        {"-sfcu", 0, Use::AlreadySo},
+        {"+acc*", 0, Use::AlreadySo},
+        {"-incr", 0, Use::NoEffect},
+        {"-lint", 0, Use::NoEffect},
+        {"-pedanticerrors", 0, Use::NoEffect},
+        {"-timescale", 1, Use::NoEffect},
+        {"-suppress", 1, Use::NoEffect},
+        {"-nowarn", 1, Use::NoEffect},
+        {"+nowarn*", 0, Use::NoEffect},
+        {"+nospecify", 0, Use::NoEffect},
+        {"-vopt", 0, Use::NoEffect},
+        {"-v2k5", 0, Use::NoEffect},
+        {"-O0", 0, Use::NoEffect},
+        {"-O1", 0, Use::NoEffect},
+        {"-O2", 0, Use::NoEffect},
+        {"-O3", 0, Use::NoEffect},
+        {"-O4", 0, Use::NoEffect},
+        {"-O5", 0, Use::NoEffect},
+    };
+    return t;
+}
+
+const std::vector<OptSpec>& vsimOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-c", 0, Use::Handled, nullptr, "batch mode; without it the GUI opens"},
+        {"-batch", 0, Use::Handled, nullptr, "the same as -c"},
+        {"-gui", 0, Use::Handled, nullptr, "open the GUI (the default)"},
+        {"-do", 1, Use::Handled, nullptr, "<file or commands>  run a script, or commands separated by ;"},
+        {"-lib", 1, Use::Handled, nullptr, "<lib>  library of the design unit (default work)"},
+        {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
+        {"-l", 1, Use::Handled, nullptr,
+         "<file>  also write everything that is printed to a file (batch mode)"},
+        {"-g", 1, Use::Handled, nullptr, "<name>=<value>  set a generic that has no value in a generic map"},
+        {"-G", 1, Use::Handled, nullptr, "<name>=<value>  set a generic, also over a generic map"},
+        {"-g*", kJoined, Use::Handled}, // -gNAME=VALUE, -g/top/inst/NAME=VALUE
+        {"-G*", kJoined, Use::Handled},
+        {"-wlf", 1, Use::Handled, nullptr, "<file>  record the waveform as <file>.fst"},
+        {"-lvdwave", 1, Use::Handled, nullptr, "<file>  record the waveform in exactly this FST file"},
+        {"-lvdlive", 1, Use::Handled, nullptr, "<file>  record a live waveform stream"},
+        {"-lvdarrays", 0, Use::Handled, nullptr, "record memories too"},
+        {"-coverage", 0, Use::Handled, nullptr, "collect code coverage"},
+        {"-lvdcover", 1, Use::Handled, nullptr, "<kinds>  kinds of coverage, e.g. statement,branch or sb"},
+        {"-lvdcoverfile", 1, Use::Handled, nullptr, "<file>  coverage database (default <top>.ncdb)"},
+        {"-sdfmin", 1, Use::Handled, nullptr,
+         "[<instance>=]<file>  annotate the minimum delays of an SDF file"},
+        {"-sdftyp", 1, Use::Handled, nullptr, "[<instance>=]<file>  annotate the typical delays"},
+        {"-sdfmax", 1, Use::Handled, nullptr, "[<instance>=]<file>  annotate the maximum delays"},
+        {"+notimingchecks", 0, Use::Handled, "--no-timing-checks", "switch the timing checks off"},
+        {"-pli", 1, Use::Handled},
+        {"-foreign", 1, Use::Handled},
+        {"-quiet", 0, Use::AlreadySo},
+        {"-novopt", 0, Use::AlreadySo},
+        {"-voptargs=*", 0, Use::AlreadySo},
+        {"-nolog", 0, Use::AlreadySo},
+        {"-nowlf", 0, Use::AlreadySo},
+        {"+acc*", 0, Use::AlreadySo},
+        {"-t", 1, Use::NoEffect},
+        {"-sv_seed", 1, Use::NoEffect},
+        {"-sv_lib", 1, Use::NoEffect},
+        {"-msgmode", 1, Use::NoEffect},
+        {"-title", 1, Use::NoEffect},
+        {"-onfinish", 1, Use::NoEffect},
+        {"-assertdebug", 0, Use::NoEffect},
+        {"-wlfdeleteonquit", 0, Use::NoEffect},
+        {"-displaymsgmode", 1, Use::NoEffect},
+        {"-suppress", 1, Use::NoEffect},
+        {"+nowarn*", 0, Use::NoEffect},
+        {"+nospecify", 0, Use::NoEffect},
+    };
+    return t;
+}
+
+/// The tools, their planners and what -help says about them.
+struct ToolSpec {
+    const char* name;
+    Planner planner;
+    const std::vector<OptSpec>& (*options)();
+    const char* usage;
+    const char* summary;
+};
+
+const std::vector<ToolSpec>& toolSpecs() {
+    static const std::vector<ToolSpec> t = {
+        {"vlib", planVlib, vlibOptions, "vlib <library>...", "Creates library directories."},
+        {"vmap", planVmap, vmapOptions, "vmap [<name> [<directory>]]  or  vmap -del <name>...",
+         "Records which directory a library name stands for (in lvdsim.ini), shows one mapping or all."},
+        {"vdir", planVdir, vdirOptions, "vdir [-lib <library>]", "Lists the design units of a library."},
+        {"vdel", planVdel, vdelOptions, "vdel [-lib <library>] -all",
+         "Deletes a library. A directory that holds anything but an nvc library is refused."},
+        {"vcom", planVcom, vcomOptions, "vcom [options] <file>...", "Compiles VHDL files."},
+        {"vlog", planVlog, vlogOptions, "vlog [options] [+define+<name>=<value>] [+incdir+<dir>] <file>...",
+         "Compiles Verilog and SystemVerilog files."},
+        {"vsim", planVsim, vsimOptions, "vsim [options] [<library>.]<top> [<top>...]",
+         "Loads a design and simulates it, in the GUI or in batch mode (-c)."},
+    };
+    return t;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -467,12 +694,49 @@ DesignUnitName parseDesignUnit(const std::string& text) {
 
 // ---------------------------------------------------------------------------------------------
 
+Planner plannerFor(const std::string& tool) {
+    for (const ToolSpec& t : toolSpecs())
+        if (tool == t.name)
+            return t.planner;
+    return nullptr;
+}
+
+std::string toolHelp(const std::string& tool) {
+    for (const ToolSpec& t : toolSpecs()) {
+        if (tool != t.name)
+            continue;
+        std::string out = std::string("usage: ") + t.usage + "\n" + t.summary + "\n\nOptions:\n";
+        const auto row = [&out](const std::string& name, const std::string& text) {
+            const std::size_t width = 34;
+            out +=
+                "  " + name + std::string(name.size() < width ? width - name.size() : 1, ' ') + text + "\n";
+        };
+        std::string noEffect;
+        for (const OptSpec& o : t.options()) {
+            if (o.use == Use::NoEffect)
+                noEffect += std::string(" ") + o.name;
+            if (o.help == nullptr)
+                continue;
+            const std::string help = o.help;
+            const std::size_t gap = help.find("  "); // "<argument>  text"
+            if (gap == std::string::npos)
+                row(o.name, help);
+            else
+                row(std::string(o.name) + " " + help.substr(0, gap), help.substr(gap + 2));
+        }
+        row("-strict", "an option that is not supported is an error, not a warning");
+        row("-version, -help", "print the version, or this text");
+        if (!noEffect.empty())
+            out += "\nAccepted without effect:" + noEffect + "\n";
+        return out;
+    }
+    return {};
+}
+
 Plan planVlib(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
-    const std::vector<OptSpec> specs = {
-        {"-type", 1, false}, {"-unix", 0, false}, {"-dos", 0, false}, {"-short", 0, false}};
-    const Parsed p = parseArgs(args, specs, ctx, strict, plan);
+    const Parsed p = parseArgs(args, vlibOptions(), ctx, strict, plan);
     if (!plan.ok())
         return plan;
     if (p.positional.empty()) {
@@ -495,12 +759,22 @@ Plan planVlib(std::vector<std::string> args, const Context& ctx) {
 Plan planVmap(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
-    const std::vector<OptSpec> specs = {{"-c", 0, false}, {"-del", 1, false}, {"-inifile", 1, false}};
-    const Parsed p = parseArgs(args, specs, ctx, strict, plan);
+    const Parsed p = parseArgs(args, vmapOptions(), ctx, strict, plan);
     if (!plan.ok())
         return plan;
 
-    if (p.positional.empty()) {
+    if (p.has("-del")) {
+        if (p.positional.empty())
+            plan.error = "usage: vmap -del <logical_name>...";
+        for (const std::string& name : p.positional) {
+            if (ctx.libs.pathOf(name)) {
+                plan.removedMappings.push_back(name);
+                plan.message += "Removing the mapping of library '" + name + "'.\n";
+            } else {
+                plan.warnings.push_back("(lvdsim) library '" + name + "' is not mapped");
+            }
+        }
+    } else if (p.positional.empty()) {
         for (const auto& [name, path] : ctx.libs.entries())
             plan.message += name + " = " + path + "\n";
         if (plan.message.empty())
@@ -520,6 +794,57 @@ Plan planVmap(std::vector<std::string> args, const Context& ctx) {
     return plan;
 }
 
+Plan planVdir(std::vector<std::string> args, const Context& ctx) {
+    Plan plan;
+    const bool strict = takeStrict(args);
+    const Parsed p = parseArgs(args, vdirOptions(), ctx, strict, plan);
+    if (!plan.ok())
+        return plan;
+    if (p.positional.size() > (p.has("-lib") ? 0U : 1U)) {
+        plan.error = "usage: vdir [-lib <library>]; single design units cannot be chosen";
+        return plan;
+    }
+    const std::string lib = p.positional.empty() ? p.value("-lib", "work") : p.positional.front();
+    const auto path = resolveLibrary(lib, ctx.libs, ctx.dirExists);
+    if (!path) {
+        plan.error = "library '" + lib + "' not found";
+        return plan;
+    }
+    NvcCall call;
+    call.args = ctx.nvcGlobalArgs;
+    // A library given by its directory is listed under the name of the directory.
+    const std::size_t slash = lib.find_last_of("/\\:");
+    call.args.push_back("--work=" + (slash == std::string::npos ? lib : lib.substr(slash + 1)) + ":" + *path);
+    call.args.push_back("--list");
+    plan.calls.push_back(std::move(call));
+    return plan;
+}
+
+Plan planVdel(std::vector<std::string> args, const Context& ctx) {
+    Plan plan;
+    const bool strict = takeStrict(args);
+    const Parsed p = parseArgs(args, vdelOptions(), ctx, strict, plan);
+    if (!plan.ok())
+        return plan;
+    if (!p.positional.empty()) {
+        // nvc keeps an index of the library; without the unit's file it calls the library corrupt.
+        plan.error =
+            "single design units cannot be deleted; use vdel [-lib <library>] -all and compile again";
+        return plan;
+    }
+    if (!p.has("-all")) {
+        plan.error = "usage: vdel [-lib <library>] -all";
+        return plan;
+    }
+    const std::string lib = p.value("-lib", "work");
+    const auto path = resolveLibrary(lib, ctx.libs, ctx.dirExists);
+    if (!path)
+        plan.error = "library '" + lib + "' not found";
+    else
+        plan.deleteLibrary = *path;
+    return plan;
+}
+
 Plan planVcom(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
@@ -530,29 +855,16 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx) {
         return plan;
     }
 
-    const std::vector<OptSpec> specs = {
-        {"-work", 1, true},      {"-L", 1, true},
-        {"-87", 0, true},        {"-93", 0, true},
-        {"-2002", 0, true},      {"-2008", 0, true},
-        {"-2019", 0, true},      {"-quiet", 0, false},
-        {"-novopt", 0, false},   {"-explicit", 0, true},
-        {"-nocheck", 0, false},  {"-check_synthesis", 0, false},
-        {"-lint", 0, false},     {"-pedanticerrors", 0, false},
-        {"-suppress", 1, false}, {"-nowarn", 1, false},
-        {"-O0", 0, false},       {"-O1", 0, false},
-        {"-O2", 0, false},       {"-O3", 0, false},
-        {"-O4", 0, false},       {"-O5", 0, false},
-        {"-nologo", 0, false},   {"-noaccel", 1, false},
-        {"+cover", 0, true},     {"+cover=*", kJoined, true}, // +cover=sbt
-    };
-    const Parsed p = parseArgs(args, specs, ctx, strict, plan);
+    const Parsed p = parseArgs(args, vcomOptions(), ctx, strict, plan);
     if (!plan.ok())
         return plan;
     if (p.positional.empty()) {
         plan.error = "no VHDL source files given";
         return plan;
     }
+    plan.logFile = p.value("-l");
     noteCompileCoverage(p, plan);
+    noteTimingChecks(p, plan);
 
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
@@ -560,10 +872,7 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx) {
     if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args))
         return plan;
     call.args.push_back("-a");
-    // -explicit: ambiguous operators resolve in favour of the explicitly declared one, which is what nvc does
-    // with --relaxed.
-    if (p.has("-explicit"))
-        call.args.push_back("--relaxed");
+    call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
     call.args.insert(call.args.end(), p.positional.begin(), p.positional.end());
     plan.calls.push_back(std::move(call));
     return plan;
@@ -579,47 +888,23 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx) {
         return plan;
     }
 
-    const std::vector<OptSpec> specs = {
-        {"-work", 1, true},
-        {"-L", 1, true},
-        {"-sv", 0, true},
-        {"-quiet", 0, false},
-        {"-novopt", 0, false},
-        {"-incr", 0, false},
-        {"-mfcu", 0, false},
-        {"-lint", 0, false},
-        {"-pedanticerrors", 0, false},
-        {"-timescale", 1, false},
-        {"-suppress", 1, false},
-        {"-nowarn", 1, false},
-        {"-vopt", 0, false},
-        {"-nologo", 0, false},
-        {"-v2k5", 0, false},
-        {"-O0", 0, false},
-        {"-O1", 0, false},
-        {"-O2", 0, false},
-        {"-O3", 0, false},
-        {"-O4", 0, false},
-        {"-O5", 0, false},
-        {"+cover", 0, true},
-        {"+cover=*", kJoined, true},
-    };
-    const Parsed p = parseArgs(args, specs, ctx, strict, plan);
+    const Parsed p = parseArgs(args, vlogOptions(), ctx, strict, plan);
     if (!plan.ok())
         return plan;
     if (p.positional.empty()) {
         plan.error = "no Verilog source files given";
         return plan;
     }
+    plan.logFile = p.value("-l");
     noteCompileCoverage(p, plan);
+    noteTimingChecks(p, plan);
 
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
     if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args))
         return plan;
     call.args.push_back("-a");
-    if (p.has("-sv"))
-        call.args.push_back("--keywords=1800-2017");
+    call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
     for (const std::string& d : p.allValues("+define")) {
         call.args.push_back("-D");
         call.args.push_back(d);
@@ -637,55 +922,13 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
 
-    const std::vector<OptSpec> specs = {
-        {"-c", 0, true},
-        {"-batch", 0, true},
-        {"-gui", 0, true},
-        {"-do", 1, true},
-        {"-lib", 1, true},
-        {"-L", 1, true},
-        {"-g", 1, true},
-        {"-G", 1, true},
-        {"-g*", kJoined, true}, // -gNAME=VALUE, -g/top/inst/NAME=VALUE
-        {"-G*", kJoined, true},
-        {"-wlf", 1, true},
-        {"-lvdwave", 1, true},
-        {"-lvdlive", 1, true},
-        {"-lvdarrays", 0, true},
-        {"-lvdcover", 1, true},
-        {"-lvdcoverfile", 1, true},
-        {"-l", 1, true},
-        {"-sdfmin", 1, true},
-        {"-sdftyp", 1, true},
-        {"-sdfmax", 1, true},
-        {"-pli", 1, true},
-        {"-foreign", 1, true},
-        {"-t", 1, false},
-        {"-quiet", 0, false},
-        {"-novopt", 0, false},
-        {"-voptargs=*", 0, false},
-        {"-sv_seed", 1, false},
-        {"-sv_lib", 1, false},
-        {"-msgmode", 1, false},
-        {"-title", 1, false},
-        {"-onfinish", 1, false},
-        {"-coverage", 0, true},
-        {"-assertdebug", 0, false},
-        {"-nolog", 0, false},
-        {"-wlfdeleteonquit", 0, false},
-        {"-nowlf", 0, false},
-        {"-displaymsgmode", 1, false},
-        {"-suppress", 1, false},
-    };
-    const Parsed p = parseArgs(args, specs, ctx, strict, plan);
+    const Parsed p = parseArgs(args, vsimOptions(), ctx, strict, plan);
     if (!plan.ok())
         return plan;
 
     for (const char* n : {"-pli", "-foreign"})
         if (p.has(n))
             unsupported(std::string("option '") + n + "'", ctx, strict, plan);
-    if (p.has("-l"))
-        plan.warnings.push_back("(lvdsim) -l <logfile> is ignored; redirect the output instead");
     if (!plan.ok())
         return plan;
 
@@ -695,6 +938,11 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     }
     const bool batch = p.has("-c") || p.has("-batch");
     const bool gui = !batch;
+    if (batch)
+        plan.logFile = p.value("-l");
+    else if (p.has("-l"))
+        plan.warnings.push_back(
+            "(lvdsim) -l <file> has no effect in GUI mode; the transcript can be saved there");
 
     // Several design units are elaborated together as top levels, e.g. `vsim work.top work.glbl`. NVC
     // elaborates all of them from the work library, so every unit must come from the same library.
@@ -753,6 +1001,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     }
 
     call.args.push_back("-e");
+    call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
     for (const GenericOverride& g : generics)
         call.args.push_back(nvcGenericArg(g));
 

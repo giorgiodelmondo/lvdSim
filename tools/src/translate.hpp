@@ -42,7 +42,10 @@ struct Plan {
     std::vector<TempFile> files;          ///< write before running, delete afterwards
     std::vector<TempFile> keepFiles;      ///< write before running and keep (library markers)
     std::vector<std::pair<std::string, std::string>>
-        mappings; ///< library name -> path to record in lvdsim.ini
+        mappings;                             ///< library name -> path to record in lvdsim.ini
+    std::vector<std::string> removedMappings; ///< library names to take out of lvdsim.ini (vmap -del)
+    std::string deleteLibrary; ///< library directory to delete (vdel -all; the caller checks what is in it)
+    std::string logFile;       ///< -l: file that gets everything the command prints, empty without
     std::vector<std::string> warnings;
     std::string message; ///< informational text for stdout
     std::string error;   ///< non-empty: print and exit with 1, run nothing
@@ -63,8 +66,13 @@ struct Plan {
 
 /// vlib [-type directory] [-unix|-dos] <name>...
 Plan planVlib(std::vector<std::string> args, const Context& ctx);
-/// vmap [<name> [<path>]]: with a path records a mapping, with a name shows it, without arguments lists all.
+/// vmap [<name> [<path>]]: with a path records a mapping, with a name shows it, without arguments lists all;
+/// vmap -del <name>... removes mappings.
 Plan planVmap(std::vector<std::string> args, const Context& ctx);
+/// vdir [-lib lib] [lib]: lists the units of a library.
+Plan planVdir(std::vector<std::string> args, const Context& ctx);
+/// vdel [-lib lib] -all: deletes a library directory.
+Plan planVdel(std::vector<std::string> args, const Context& ctx);
 /// vcom [-work lib] [-93|-2002|-2008|-2019] [-L lib] [-f file] files...
 Plan planVcom(std::vector<std::string> args, const Context& ctx);
 /// vlog [-work lib] [-sv] [+define+X=1] [+incdir+dir] [-L lib] [-f file] files...
@@ -73,6 +81,13 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx);
 /// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top. Generic names may be
 /// hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
+
+/// The planner of a tool (vlib, vmap, vdir, vdel, vcom, vlog, vsim), nullptr for any other name.
+using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);
+Planner plannerFor(const std::string& tool);
+
+/// What `<tool> -help` prints, made from the tool's option table; empty for an unknown tool.
+std::string toolHelp(const std::string& tool);
 
 /// Replace every "-f file" in args by the whitespace separated words of that file (recursively, quotes
 /// group words). Sets *error and returns the input unchanged if a file cannot be read.

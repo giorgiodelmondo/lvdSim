@@ -141,7 +141,7 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
 
-    if (options.capture) {
+    if (options.capture || options.onOutput) {
         SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
         if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) {
             result.error = "CreatePipe failed";
@@ -170,8 +170,12 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     if (readEnd != nullptr) {
         char buf[4096];
         DWORD n = 0;
-        while (ReadFile(readEnd, buf, sizeof buf, &n, nullptr) && n > 0)
-            result.output.append(buf, n);
+        while (ReadFile(readEnd, buf, sizeof buf, &n, nullptr) && n > 0) {
+            if (options.onOutput)
+                options.onOutput(std::string(buf, n));
+            else
+                result.output.append(buf, n);
+        }
         CloseHandle(readEnd);
     }
     WaitForSingleObject(pi.hProcess, INFINITE);
@@ -327,7 +331,8 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     }
 
     int fds[2] = {-1, -1};
-    if (options.capture && pipe(fds) != 0) {
+    const bool piped = options.capture || options.onOutput;
+    if (piped && pipe(fds) != 0) {
         result.error = "pipe failed";
         return result;
     }
@@ -345,7 +350,7 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
         return result;
     }
     if (pid == 0) {
-        if (options.capture) {
+        if (piped) {
             dup2(fds[1], STDOUT_FILENO);
             dup2(fds[1], STDERR_FILENO);
             close(fds[0]);
@@ -375,12 +380,16 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
 
     const SigintGuard ignoreSigint; // set after fork: the child keeps its own disposition
     close(errPipe[1]);
-    if (options.capture) {
+    if (piped) {
         close(fds[1]);
         char buf[4096];
         ssize_t n;
-        while ((n = read(fds[0], buf, sizeof buf)) > 0)
-            result.output.append(buf, static_cast<std::size_t>(n));
+        while ((n = read(fds[0], buf, sizeof buf)) > 0) {
+            if (options.onOutput)
+                options.onOutput(std::string(buf, static_cast<std::size_t>(n)));
+            else
+                result.output.append(buf, static_cast<std::size_t>(n));
+        }
         close(fds[0]);
     }
     char flag;

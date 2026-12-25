@@ -56,6 +56,56 @@ TEST_CASE("vmap records, shows and lists mappings") {
     REQUIRE_FALSE(planVmap({"a", "b", "c"}, c).ok());
 }
 
+TEST_CASE("vmap removes mappings") {
+    Context c = makeCtx();
+    c.libs.set("unisim", "libs/unisim");
+    auto p = planVmap({"-del", "UNISIM"}, c);
+    REQUIRE(p.ok());
+    REQUIRE(p.removedMappings == Args{"UNISIM"});
+    REQUIRE(p.mappings.empty());
+    REQUIRE(p.warnings.empty());
+
+    auto other = planVmap({"-del", "unisim", "nothere"}, c); // clean scripts must not fail on it
+    REQUIRE(other.ok());
+    REQUIRE(other.removedMappings == Args{"unisim"});
+    REQUIRE(other.warnings.size() == 1);
+    REQUIRE_FALSE(planVmap({"-del"}, c).ok());
+}
+
+TEST_CASE("vdir lists a library with nvc") {
+    Context c = makeCtx({"work", "libs/cells"});
+    c.libs.set("unisim", "libs/unisim");
+    REQUIRE(planVdir({}, c).calls[0].args == Args{"--work=work:work", "--list"});
+    REQUIRE(planVdir({"-lib", "unisim"}, c).calls[0].args == Args{"--work=unisim:libs/unisim", "--list"});
+    REQUIRE(planVdir({"libs/cells"}, c).calls[0].args == Args{"--work=cells:libs/cells", "--list"});
+    REQUIRE_FALSE(planVdir({"nothere"}, c).ok());
+    REQUIRE_FALSE(planVdir({"-lib", "work", "unit"}, c).ok());
+}
+
+TEST_CASE("vdel deletes whole libraries only") {
+    Context c = makeCtx();
+    c.libs.set("mylib", "libs/mylib");
+    REQUIRE(planVdel({"-all"}, c).deleteLibrary == "work");
+    REQUIRE(planVdel({"-lib", "mylib", "-all"}, c).deleteLibrary == "libs/mylib");
+    for (const Args& bad : {Args{}, Args{"top"}, Args{"-all", "top"}, Args{"-lib", "nothere", "-all"}}) {
+        const auto p = planVdel(bad, c);
+        CHECK_FALSE(p.ok());
+        CHECK(p.deleteLibrary.empty());
+    }
+}
+
+TEST_CASE("every tool has a planner and a help text") {
+    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vsim"}) {
+        INFO(tool);
+        CHECK(plannerFor(tool) != nullptr);
+        CHECK(toolHelp(tool).find(std::string("usage: ") + tool) == 0);
+    }
+    CHECK(plannerFor("vopt") == nullptr);
+    CHECK(toolHelp("vopt").empty());
+    CHECK(toolHelp("vsim").find("+notimingchecks") != std::string::npos);
+    CHECK(toolHelp("vsim").find("Accepted without effect: -t ") != std::string::npos);
+}
+
 // ---------------------------------------------------------------------------------------------
 TEST_CASE("vcom translates to nvc analysis") {
     auto p = planVcom({"a.vhd", "b.vhd"}, makeCtx());
@@ -125,12 +175,37 @@ TEST_CASE("vcom arguments and unsupported options") {
     REQUIRE_FALSE(planVcom({"-2008"}, makeCtx()).ok()); // no files
     REQUIRE_FALSE(planVcom({"-work"}, makeCtx()).ok()); // missing argument
 
-    SECTION("known options without effect are silent") {
-        auto p = planVcom({"-quiet", "-novopt", "-O0", "-suppress", "1234", "-check_synthesis", "a.vhd"},
+    SECTION("known options without effect are named in one warning") {
+        auto p = planVcom({"-quiet", "-novopt", "-O0", "-suppress", "1234", "-suppress", "5", "a.vhd"},
                           makeCtx());
         REQUIRE(p.ok());
-        REQUIRE(p.warnings.empty());
+        REQUIRE(p.warnings == Args{"(lvdsim) accepted without effect: -O0 -suppress"});
+        REQUIRE(planVcom({"-strict", "-O0", "a.vhd"}, makeCtx()).ok());
         REQUIRE(p.calls[0].args.back() == "a.vhd"); // -suppress consumed its argument
+        REQUIRE(p.calls[0].args.size() == 4);
+    }
+    SECTION("options that ask for what happens anyway are silent") {
+        auto p = planVcom({"-quiet", "-nologo", "-novopt", "+acc", "+acc=v", "a.vhd"}, makeCtx());
+        REQUIRE(p.ok());
+        REQUIRE(p.warnings.empty());
+        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-a", "a.vhd"});
+    }
+    SECTION("synthesis checks and PSL reach nvc") {
+        auto p = planVcom({"-check_synthesis", "-lvdpsl", "-check_synthesis", "a.vhd"}, makeCtx());
+        REQUIRE(p.ok());
+        REQUIRE(p.warnings.empty());
+        REQUIRE(p.calls[0].args ==
+                Args{"--std=08", "--work=work:work", "-a", "--check-synthesis", "--psl", "a.vhd"});
+    }
+    SECTION("a log file") {
+        REQUIRE(planVcom({"-l", "c.log", "a.vhd"}, makeCtx()).logFile == "c.log");
+        REQUIRE(planVcom({"a.vhd"}, makeCtx()).logFile.empty());
+    }
+    SECTION("timing checks belong to vsim") {
+        auto p = planVcom({"+notimingchecks", "a.vhd"}, makeCtx());
+        REQUIRE(p.ok());
+        REQUIRE(p.warnings.empty());
+        REQUIRE(p.message.find("vsim +notimingchecks") != std::string::npos);
         REQUIRE(p.calls[0].args.size() == 4);
     }
     SECTION("-explicit relaxes operator resolution") {
@@ -190,8 +265,14 @@ TEST_CASE("vlog translates defines, include directories and -sv") {
     REQUIRE_FALSE(planVlog({}, makeCtx()).ok());
 
     auto ign = planVlog({"+acc", "-timescale", "1ns/1ps", "-quiet", "x.v"}, makeCtx());
-    REQUIRE(ign.warnings.empty());
+    REQUIRE(ign.warnings == Args{"(lvdsim) accepted without effect: -timescale"});
     REQUIRE(ign.calls[0].args.back() == "x.v");
+
+    auto unit = planVlog({"-mfcu", "+notimingchecks", "-l", "v.log", "x.v", "y.v"}, makeCtx());
+    REQUIRE(unit.warnings.empty());
+    REQUIRE(unit.calls[0].args == Args{"--work=work:work", "-a", "--single-unit", "x.v", "y.v"});
+    REQUIRE(unit.message.find("vsim +notimingchecks") != std::string::npos);
+    REQUIRE(unit.logFile == "v.log");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -390,8 +471,22 @@ TEST_CASE("vsim ignores performance and debug options without eating the design 
                        "both", "-assertdebug", "top"},
                       makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.warnings.empty());
+    REQUIRE(p.warnings == Args{"(lvdsim) accepted without effect: -t -sv_seed -msgmode -assertdebug"});
     REQUIRE(p.calls[0].args[3] == "top");
+}
+
+TEST_CASE("vsim switches timing checks off and writes a log") {
+    auto p = planVsim({"-c", "+notimingchecks", "-l", "run.log", "-gW=1", "top"}, makeCtx());
+    REQUIRE(p.ok());
+    REQUIRE(p.warnings.empty());
+    REQUIRE(p.logFile == "run.log");
+    REQUIRE(p.calls[0].args ==
+            Args{"--std=08", "--work=work:work", "-e", "--no-timing-checks", "--generic-default=*.W=1", "top", "-i"});
+
+    auto gui = planVsim({"-l", "run.log", "top"}, makeCtx()); // the GUI has its own transcript
+    REQUIRE(gui.ok());
+    REQUIRE(gui.logFile.empty());
+    REQUIRE(gui.warnings.size() == 1);
 }
 
 TEST_CASE("vsim reports what it cannot do") {

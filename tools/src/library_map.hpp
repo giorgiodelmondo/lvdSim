@@ -29,6 +29,10 @@ private:
 /// or adding the entry or the section). Line endings of the input are kept.
 std::string withLibraryMapping(std::string_view iniText, std::string_view name, std::string_view path);
 
+/// Text of an ini file without the entry of `name` in its [Library] section; everything else, comments
+/// included, stays as it is.
+std::string withoutLibraryMapping(std::string_view iniText, std::string_view name);
+
 /// Where a library lives: the mapping if there is one, otherwise a directory with the library's name in
 /// the current directory. nullopt if neither exists.
 std::optional<std::string> resolveLibrary(std::string_view name, const LibraryMap& map,

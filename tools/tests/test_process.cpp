@@ -69,6 +69,16 @@ TEST_CASE("the working directory can be set") {
     REQUIRE((!r.started || r.exitCode != 0));
 }
 
+TEST_CASE("output can be followed while the program runs") {
+    std::string seen;
+    ProcessOptions o;
+    o.onOutput = [&seen](const std::string& text) { seen += text; };
+    const auto r = runProcess({"cmake", "-E", "echo", "followed"}, o);
+    REQUIRE(r.exitCode == 0);
+    REQUIRE(seen.find("followed") != std::string::npos);
+    REQUIRE(r.output.empty());
+}
+
 TEST_CASE("the executable path is known") {
     REQUIRE_FALSE(executablePath().empty());
 }

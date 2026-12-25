@@ -2,11 +2,10 @@
 // End to end: the real lvdsim-cli drives a real nvc through vlib, vcom and vsim -c.
 #include <catch2/catch_test_macros.hpp>
 #include <coverage.hpp>
-#include <process.hpp>
-
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <process.hpp>
 #include <sstream>
 
 #ifdef _WIN32
@@ -76,7 +75,8 @@ struct Sandbox {
         o.workingDir = dir.string();
         o.capture = true;
         o.env = {{"LVDSIM_NVC", nvc.exe}, {"LVDSIM_NVC_LIBDIR", nvc.libDir}};
-        if (!nvc.dllDir.empty()) o.env.emplace_back("LVDSIM_NVC_DLLDIR", nvc.dllDir);
+        if (!nvc.dllDir.empty())
+            o.env.emplace_back("LVDSIM_NVC_DLLDIR", nvc.dllDir);
         o.env.insert(o.env.end(), extraEnv.begin(), extraEnv.end());
         return runProcess(argv, o);
     }
@@ -88,7 +88,8 @@ struct Sandbox {
         ProcessOptions o;
         o.workingDir = dir.string();
         o.capture = true;
-        if (!nvc.dllDir.empty()) o.pathPrepend.push_back(nvc.dllDir);
+        if (!nvc.dllDir.empty())
+            o.pathPrepend.push_back(nvc.dllDir);
         return runProcess(argv, o);
     }
 };
@@ -119,10 +120,11 @@ begin
 end;
 )";
 
-#define REQUIRE_NVC(sb) \
-    if (!(sb).nvc.found) SKIP("nvc not found (set LVDSIM_NVC); looked for " + (sb).nvc.exe)
+#define REQUIRE_NVC(sb)                                                                                      \
+    if (!(sb).nvc.found)                                                                                     \
+    SKIP("nvc not found (set LVDSIM_NVC); looked for " + (sb).nvc.exe)
 
-}  // namespace
+} // namespace
 
 TEST_CASE("vlib, vcom and vsim -c run a design") {
     Sandbox sb;
@@ -137,7 +139,7 @@ TEST_CASE("vlib, vcom and vsim -c run a design") {
     auto com = sb.run("vcom", {"-2008", "t.vhd"});
     INFO(com.output);
     REQUIRE(com.exitCode == 0);
-    REQUIRE(com.output.find("not an NVC library") == std::string::npos);  // vlib made a proper library
+    REQUIRE(com.output.find("not an NVC library") == std::string::npos); // vlib made a proper library
 
     auto sim = sb.run("vsim", {"-c", "-do", "run 100 ns; puts \"cnt=[examine /cnt]\"; quit -f", "work.t"});
     INFO(sim.output);
@@ -153,22 +155,28 @@ TEST_CASE("familiar simulator commands in a script") {
     REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
 
     SECTION("force, noforce and run with and without a space in the time") {
-        auto r = sb.run("vsim", {"-c", "-do",
-                                 "force -freeze /cnt 99; run 20ns; puts \"a=[examine /cnt]\"; noforce /cnt; run 20 ns; "
-                                 "puts \"b=[examine /cnt]\"; quit -f",
-                                 "t"});
+        auto r = sb.run(
+            "vsim", {"-c", "-do",
+                     "force -freeze /cnt 99; run 20ns; puts \"a=[examine /cnt]\"; noforce /cnt; run 20 ns; "
+                     "puts \"b=[examine /cnt]\"; quit -f",
+                     "t"});
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         REQUIRE(r.output.find("a=99") != std::string::npos);
-        REQUIRE(r.output.find("b=102") != std::string::npos);  // released signals resume counting from the forced value
+        REQUIRE(r.output.find("b=102") !=
+                std::string::npos); // released signals resume counting from the forced value
     }
     SECTION("based numbers in force") {
-        auto r = sb.run("vsim", {"-c", "-do", "force /cnt 16#2A; run 1 ns; puts \"v=[examine /cnt]\"; quit -f", "t"});
+        auto r = sb.run("vsim",
+                        {"-c", "-do", "force /cnt 16#2A; run 1 ns; puts \"v=[examine /cnt]\"; quit -f", "t"});
         INFO(r.output);
         REQUIRE(r.output.find("v=42") != std::string::npos);
     }
     SECTION("commands that only matter in a GUI are accepted") {
-        auto r = sb.run("vsim", {"-c", "-do", "add wave -r /*; log -r /*; radix hex; onerror {quit -f}; run 10 ns; puts alive; quit -f", "t"});
+        auto r = sb.run(
+            "vsim",
+            {"-c", "-do",
+             "add wave -r /*; log -r /*; radix hex; onerror {quit -f}; run 10 ns; puts alive; quit -f", "t"});
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         REQUIRE(r.output.find("alive") != std::string::npos);
@@ -187,8 +195,9 @@ TEST_CASE("familiar simulator commands in a script") {
         REQUIRE(r.output.find("outer_done") != std::string::npos);
     }
     SECTION("unsupported commands fail with a clear message") {
-        auto r = sb.run("vsim", {"-c", "-do", "bp foo.vhd 3; quit -f", "t"});
-        REQUIRE(r.output.find("not supported yet") != std::string::npos);
+        auto r = sb.run("vsim", {"-c", "-do", "when {/clk == 1} {stop}; quit -f", "t"});
+        REQUIRE(r.exitCode != 0);
+        REQUIRE(r.output.find("when is not supported") != std::string::npos);
     }
     SECTION("a bad time is an error") {
         auto r = sb.run("vsim", {"-c", "-do", "run soon; puts after; quit -f", "t"});
@@ -270,6 +279,352 @@ end;
     }
 }
 
+// Signals of the types users force and examine.
+const char* kTypes = R"(
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+entity ty is end;
+architecture a of ty is
+  type state_t is (idle, busy);
+  type mem_t is array (0 to 3) of std_logic_vector(7 downto 0);
+  signal clk : std_logic := '0';
+  signal b : bit := '0';
+  signal en : boolean := false;
+  signal slv : std_logic_vector(7 downto 0) := x"AD";
+  signal u : unsigned(7 downto 0) := x"3C";
+  signal s : signed(7 downto 0) := x"F0";
+  signal i : integer := 0;
+  signal r : real := 1.5;
+  signal d : time := 1 ns;
+  signal st : state_t := idle;
+  signal mem : mem_t := (others => x"11");
+begin
+end;
+)";
+
+// Runs each command and prints "<command> => <result>", "<command> => error: <message>" for a failure.
+std::string traced(const std::vector<std::string>& commands) {
+    std::string script =
+        "proc traced {c} { if {[catch {uplevel #0 $c} r]} { set r \"error: $r\" }; puts \"$c => $r\" }\n";
+    for (const std::string& c : commands)
+        script += "traced {" + c + "}\n";
+    return script + "quit -f\n";
+}
+
+std::string withoutCr(std::string s) {
+    std::erase(s, '\r');
+    return s;
+}
+
+TEST_CASE("force and deposit take values as scripts write them") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("ty.vhd", kTypes);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"-2008", "ty.vhd"}).exitCode == 0);
+
+    // signal, value, what examine shows then; an empty expectation is an error that leaves the signal alone
+    struct Case {
+        const char *signal, *value, *shown;
+    };
+    const std::vector<Case> cases = {
+        {"/clk", "1", "'1'"},
+        {"/clk", "0", "'0'"},
+        {"/clk", "x", "'X'"},
+        {"/clk", "Z", "'Z'"},
+        {"/clk", "u", "'U'"},
+        {"/clk", "-", "'-'"},
+        {"/clk", "'1'", "'1'"},
+        {"/clk", "2#0", "'0'"},
+        {"/CLK", "1", "'1'"},
+        {"/clk", "5", ""},
+        {"/b", "1", "'1'"},
+        {"/b", "z", ""},
+        {"/en", "1", "TRUE"},
+        {"/en", "false", "FALSE"},
+        {"/slv", "16#55", "\"01010101\""},
+        {"/slv", "0x5a", "\"01011010\""},
+        {"/slv", "2#1010", "\"00001010\""},
+        {"/slv", "8#17", "\"00001111\""},
+        {"/slv", "10#5", "\"00000101\""},
+        {"/slv", "01100110", "\"01100110\""},
+        {"/slv", "101", "\"00000101\""},
+        {"/slv", "zzzz0011", "\"ZZZZ0011\""},
+        {"/slv", "z", "\"ZZZZZZZZ\""},
+        {"/slv", "x\"C3\"", "\"11000011\""},
+        {"/slv", "16#0AA", "\"10101010\""},
+        {"/slv", "16#1AA", ""},
+        {"/slv", "10#256", ""},
+        {"/slv", "101010101", ""},
+        {"/slv", "7", ""},
+        {"/slv", "16#GG", ""},
+        {"/u", "16#F0", "\"11110000\""},
+        {"/s", "10#-2", "\"11111110\""},
+        {"/s", "10#-129", ""},
+        {"/i", "16#2A", "42"},
+        {"/i", "-7", "-7"},
+        {"/r", "2.5", "2.5"},
+        {"/d", "{5 ns}", "5000000 FS"},
+        {"/st", "busy", "BUSY"},
+        {"/mem(2)", "16#22", "\"00100010\""},
+    };
+    std::string script =
+        "proc show {s v} { set e [catch {force $s $v}]; puts \"$s $v => $e [examine $s]\" }\n";
+    for (const Case& c : cases)
+        script += "show " + std::string(c.signal) + " {" + (c.value[0] == '{' ? "5 ns" : c.value) + "}\n";
+    sb.write("f.do", script + "quit -f\n");
+    const std::string out = withoutCr(sb.run("vsim", {"-c", "-do", "f.do", "ty"}).output);
+    INFO(out);
+    for (const Case& c : cases) {
+        const std::string head =
+            std::string(c.signal) + " " + (c.value[0] == '{' ? "5 ns" : c.value) + " => ";
+        const std::string want = *c.shown != '\0' ? head + "0 " + c.shown + "\n" : head + "1 ";
+        INFO(want);
+        CHECK(out.find(want) != std::string::npos);
+    }
+
+    SECTION("deposit, the list of forces with a real, noforce") {
+        sb.write("d.do", traced({"force -deposit /slv 16#77", "run 1 ns", "examine -hex /slv", "noforce /slv",
+                                 "deposit /slv 0x78", "run 1 ns", "examine -radix hex /slv", "force /r 2.5",
+                                 "force /i 3", "force", "noforce /R", "noforce *", "force"}));
+        const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "d.do", "ty"}).output);
+        INFO(o);
+        CHECK(o.find("examine -hex /slv => 77\n") != std::string::npos);
+        CHECK(o.find("noforce /slv => error:") != std::string::npos); // a deposit is not a force
+        CHECK(o.find("examine -radix hex /slv => 78\n") != std::string::npos);
+        CHECK(o.find("force /r 2.5\nforce /i 3\nforce => \n") != std::string::npos);
+        CHECK(o.find("noforce /R => \n") != std::string::npos);
+    }
+    SECTION("later times are refused, time zero is now") {
+        sb.write("l.do", traced({"force /clk 1 0", "force /clk 0 {0 ns}", "force /clk 1 0, 0 {5 ns}",
+                                 "force -freeze /clk 1 0, 0 {5 ns} -repeat {10 ns}",
+                                 "force /clk 1 -cancel {5 ns}", "force /clk 1 5", "examine /clk"}));
+        const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "l.do", "ty"}).output);
+        INFO(o);
+        CHECK(o.find("force /clk 1 0 => \n") != std::string::npos);
+        CHECK(o.find("force /clk 1 0, 0 {5 ns} => error:") != std::string::npos);
+        CHECK(o.find("-repeat {10 ns} => error:") != std::string::npos);
+        CHECK(o.find("-cancel {5 ns} => error:") != std::string::npos);
+        CHECK(o.find("force /clk 1 5 => error:") != std::string::npos);
+        CHECK(o.find("nothing was forced") != std::string::npos);
+        CHECK(o.find("examine /clk => '0'\n") != std::string::npos);
+    }
+    SECTION("examine of unsigned, signed and real, default radix") {
+        sb.write("e.do",
+                 traced({"examine /u /s", "examine -radix hex /u", "examine -radix unsigned /s",
+                         "examine -radix decimal /s", "examine /r", "radix hex", "radix", "examine /u",
+                         "examine -radix binary /u", "radix symbolic", "examine /slv"}));
+        const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "e.do", "ty"}).output);
+        INFO(o);
+        CHECK(o.find("examine /u /s => {\"00111100\"} {\"11110000\"}\n") != std::string::npos);
+        CHECK(o.find("examine -radix hex /u => 3C\n") != std::string::npos);
+        CHECK(o.find("examine -radix unsigned /s => 240\n") != std::string::npos);
+        CHECK(o.find("examine -radix decimal /s => -16\n") != std::string::npos);
+        CHECK(o.find("examine /r => 1.5\n") != std::string::npos);
+        CHECK(o.find("radix => hex\nexamine /u => 3C\n") != std::string::npos);
+        CHECK(o.find("examine -radix binary /u => \"00111100\"\n") != std::string::npos);
+        CHECK(o.find("examine /slv => \"10101101\"\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("force and examine of Verilog signals") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("m.v",
+             "module m; reg clk = 0; reg [7:0] v = 8'h5A; wire [7:0] w = v; integer k = 7; real x = 1.5;\n"
+             "initial #100 clk = 0; endmodule\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    auto com = sb.run("vlog", {"m.v"});
+    INFO(com.output);
+    if (com.exitCode != 0)
+        SKIP("this nvc build cannot analyse the sample Verilog: " + com.output);
+    sb.write("v.do", traced({"run 1 ns", "examine -radix hex /v", "force /clk 1", "examine /clk",
+                             "force /v 16#5", "examine /v", "force /v 0xZ1", "examine /v", "force /v 16#1FF",
+                             "force /k 10", "examine -radix decimal /k", "force /w 1", "force /x 1.5"}));
+    const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "v.do", "m"}).output);
+    INFO(o);
+    CHECK(o.find("examine -radix hex /v => 5A\n") != std::string::npos);
+    CHECK(o.find("examine /clk => 1\n") != std::string::npos);
+    CHECK(o.find("examine /v => 00000101\n") != std::string::npos);
+    CHECK(o.find("examine /v => zzzz0001\n") != std::string::npos);
+    CHECK(o.find("force /v 16#1FF => error:") != std::string::npos);
+    CHECK(o.find("examine -radix decimal /k => 10\n") != std::string::npos);
+    CHECK(o.find("force /w 1 => error:") != std::string::npos); // nets need the kernel
+    CHECK(o.find("force /x 1.5 => error:") != std::string::npos);
+}
+
+TEST_CASE("now is the time the run reached, in femtoseconds") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter); // an event every 5 ns
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    sb.write("n.do", traced({"set now",
+                             "run 12 ns",
+                             "set now",
+                             "run @ 21 ns",
+                             "set now",
+                             "run @21ns",
+                             "set now",
+                             "run @ 1 ns",
+                             "breakpoint add 23 ns",
+                             "run 100 ns",
+                             "set now",
+                             "step -time",
+                             "set now",
+                             "run -json @ 26 ns",
+                             "set now",
+                             "proc p {} { global now; return $now }",
+                             "p",
+                             "restart -f",
+                             "set now",
+                             "run 3 ns",
+                             "set now"}));
+    const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "n.do", "t"}).output);
+    INFO(o);
+    CHECK(o.find("set now => 0\nrun 12 ns => \nset now => 12000000\n") != std::string::npos);
+    CHECK(o.find("run @ 21 ns => \nset now => 21000000\nrun @21ns => \nset now => 21000000\n") !=
+          std::string::npos);
+    CHECK(o.find("run @ 1 ns => error:") != std::string::npos);
+    CHECK(o.find("run 100 ns => breakpoint 1 at 23000000 fs\nset now => 23000000\n") != std::string::npos);
+    CHECK(o.find("step -time => \nset now => 25000000\n") != std::string::npos);
+    CHECK(o.find("\"now\":25000000") != std::string::npos); // the JSON reply is the kernel's own
+    CHECK(o.find("set now => 26000000\n") != std::string::npos);
+    CHECK(o.find("p => 26000000\n") != std::string::npos);
+    CHECK(o.find("restart -f => \nset now => 0\nrun 3 ns => \nset now => 3000000\n") != std::string::npos);
+}
+
+TEST_CASE("quit -sim unloads the design and the script goes on") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    auto sim = [&](const std::string& script) {
+        ProcessResult r = sb.run("vsim", {"-c", "-do", script, "t"});
+        r.output = withoutCr(r.output);
+        return r;
+    };
+
+    SECTION("a script that ends after it is a success, with one note") {
+        for (const char* script :
+             {"run 5 ns; quit -sim", "run 5 ns; quit -sim; quit -sim; puts alive; echo x; quit -f"}) {
+            const auto r = sim(script);
+            INFO(script << "\n" << r.output);
+            CHECK(r.exitCode == 0);
+            const size_t note = r.output.find("** Note: (lvdsim) quit -sim:");
+            CHECK(note != std::string::npos);
+            CHECK(r.output.find("** Note: (lvdsim) quit -sim:", note + 1) == std::string::npos);
+            CHECK(r.output.find("rror") == std::string::npos);
+        }
+        CHECK(sim("quit -sim; puts alive").output.find("alive\n") != std::string::npos);
+    }
+    SECTION("the status of a later quit or exit counts") {
+        CHECK(sim("quit -sim; quit -code 4").exitCode == 4);
+        CHECK(sim("quit -sim; exit -code 5").exitCode == 5);
+    }
+    SECTION("commands that need the design fail") {
+        for (const char* command : {"run 1 ns", "step", "restart -f", "examine /cnt", "exa /cnt",
+                                    "force /cnt 1", "noforce /cnt", "deposit /cnt 1", "describe /cnt",
+                                    "find signals *", "bp t.vhd 8", "bd all", "add wave /*", "log -r /*"}) {
+            const auto r = sim("run 5 ns; quit -sim; " + std::string(command) + "; puts not_reached");
+            INFO(command << "\n" << r.output);
+            CHECK(r.exitCode != 0);
+            CHECK(r.output.find("there is no design after quit -sim") != std::string::npos);
+            CHECK(r.output.find("not_reached\n") == std::string::npos);
+        }
+    }
+    SECTION("a procedure of the script keeps its name") {
+        const auto r = sim("proc log {m} {puts \"my $m\"}; quit -sim; log text");
+        INFO(r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(r.output.find("my text\n") != std::string::npos);
+    }
+    SECTION("a second vsim is an error, with and without quit -sim") {
+        for (const char* script :
+             {"quit -sim; vsim work.t; puts not_reached", "vsim work.t; puts not_reached"}) {
+            const auto r = sim(script);
+            INFO(r.output);
+            CHECK(r.exitCode != 0);
+            CHECK(r.output.find("separate vsim command") != std::string::npos);
+            CHECK(r.output.find("not_reached\n") == std::string::npos);
+        }
+    }
+    SECTION("at a breakpoint it ends the run, also run -all") {
+        auto r = sim("bp t.vhd 8 {quit -sim}; run -all; puts after; quit -code 3");
+        INFO(r.output);
+        CHECK(r.exitCode == 3);
+        CHECK(r.output.find("after\n") != std::string::npos);
+        r = sim("bp t.vhd 8 {quit -sim; run}; run -all; puts not_reached");
+        INFO(r.output);
+        CHECK(r.exitCode != 0);
+        CHECK(r.output.find("not_reached\n") == std::string::npos);
+    }
+    SECTION("in the GUI it stays an error") {
+        // The GUI sets this variable before it loads the commands.
+        sb.write("gui.do", "namespace eval ::lvd {variable gui 1}\ncatch {quit -sim} m\nputs \"m=$m\"\nputs "
+                           "[examine /cnt]\n");
+        const auto r = sim("gui.do");
+        INFO(r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(r.output.find("m=quit -sim: the design cannot be unloaded") != std::string::npos);
+    }
+}
+
+TEST_CASE("bp and bd set, list and delete source line breakpoints") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter); // the process is on line 8
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    sb.write("b.do", traced({"bp t.vhd 8", "bp", "bd t.vhd 8", "bp", "bp t.vhd 8 {puts hit; run}", "run 6 ns",
+                             "bd 2", "run 20 ns", "bd 9", "bd t.vhd 8", "bp -cond {a} t.vhd 8", "bp t.vhd"}));
+    const std::string o = withoutCr(sb.run("vsim", {"-c", "-do", "b.do", "t"}).output);
+    INFO(o);
+    CHECK(o.find("bp t.vhd 8 => 1\n") != std::string::npos);
+    CHECK(o.find("bp => {id 1 file t.vhd line 8 hits 0}\n") != std::string::npos);
+    CHECK(o.find("bd t.vhd 8 => \nbp => \n") != std::string::npos);
+    CHECK(o.find("hit\n") != std::string::npos);
+    CHECK(o.find("hit\n", o.find("bd 2 =>")) == std::string::npos);
+
+    // the commands of a breakpoint see the global variables and the time of the stop
+    sb.write("g.do", "set count 0\nbp t.vhd 8 {incr count; set seen $now; run}\nrun 22 ns\nputs \"$count "
+                     "$seen $now\"\nquit -f\n");
+    const std::string g = withoutCr(sb.run("vsim", {"-c", "-do", "g.do", "t"}).output);
+    INFO(g);
+    CHECK(g.find("2 15000000 22000000\n") != std::string::npos);
+
+    CHECK(o.find("bd 9 => error:") != std::string::npos);
+    CHECK(o.find("bd t.vhd 8 => error:") != std::string::npos);
+    CHECK(o.find("t.vhd 8 => error: bp: option -cond") != std::string::npos);
+}
+
+TEST_CASE("commands without effect say so once") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    const std::vector<std::string> names = {"wave",    "configure", "log",        "transcript",
+                                            "onbreak", "onerror",   "onElabError"};
+    std::string script;
+    for (int round = 0; round < 3; ++round)
+        for (const std::string& n : names)
+            script += n + " something\n";
+    sb.write("q.do", script + "puts alive\nquit -f\n");
+    auto r = sb.run("vsim", {"-c", "-do", "q.do", "t"});
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    CHECK(r.output.find("alive") != std::string::npos);
+    for (const std::string& n : names) {
+        const std::string note = "** Note: (lvdsim) " + n + " has no effect";
+        INFO(note);
+        CHECK(r.output.find(note) != std::string::npos);
+        CHECK(r.output.find(note) == r.output.rfind(note));
+    }
+}
+
 TEST_CASE("run -all stops when the design finishes") {
     Sandbox sb;
     REQUIRE_NVC(sb);
@@ -330,7 +685,8 @@ TEST_CASE("wlf and lvdwave options write a waveform file") {
 
     auto r = sb.run("vsim", {"-c", "-wlf", "run1.wlf", "-do", "run 100 ns; quit -f", "t"});
     INFO(r.output);
-    if (r.exitCode != 0 && r.output.find("--wave") != std::string::npos) SKIP("this nvc build has no --wave for the interactive shell (kernel patch 0001)");
+    if (r.exitCode != 0 && r.output.find("--wave") != std::string::npos)
+        SKIP("this nvc build has no --wave for the interactive shell (kernel patch 0001)");
     REQUIRE(r.exitCode == 0);
     REQUIRE(fs::exists(sb.dir / "run1.fst"));
     REQUIRE(fs::file_size(sb.dir / "run1.fst") > 100);
@@ -343,7 +699,8 @@ TEST_CASE("Verilog goes through vlog") {
     REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
     auto r = sb.run("vlog", {"m.v"});
     INFO(r.output);
-    if (r.exitCode != 0) SKIP("this nvc build cannot analyse the sample Verilog: " + r.output);
+    if (r.exitCode != 0)
+        SKIP("this nvc build cannot analyse the sample Verilog: " + r.output);
     REQUIRE(r.exitCode == 0);
 }
 
@@ -368,17 +725,19 @@ endmodule
     REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
     auto com = sb.run("vlog", {"glbl.v", "top.v"});
     INFO(com.output);
-    if (com.exitCode != 0) SKIP("this nvc build cannot analyse the sample Verilog: " + com.output);
+    if (com.exitCode != 0)
+        SKIP("this nvc build cannot analyse the sample Verilog: " + com.output);
 
     auto one = sb.run("vsim", {"-c", "-do", "run 1 ns; quit -f", "work.top"});
-    REQUIRE(one.exitCode != 0);  // glbl is not part of the design
+    REQUIRE(one.exitCode != 0); // glbl is not part of the design
     REQUIRE(one.output.find("glbl") != std::string::npos);
 
     auto r = sb.run("vsim", {"-c", "-do", "run 300 ns; quit -f", "work.top", "work.glbl"});
     INFO(r.output);
     REQUIRE(r.exitCode == 0);
     REQUIRE(r.output.find("early=1") != std::string::npos);
-    REQUIRE(r.output.find("late=0") != std::string::npos);  // the 100 ns delay is in picoseconds, not femtoseconds
+    REQUIRE(r.output.find("late=0") !=
+            std::string::npos); // the 100 ns delay is in picoseconds, not femtoseconds
 }
 
 TEST_CASE("a VHDL component binds to a Verilog module in another library") {
@@ -417,7 +776,8 @@ end;
     REQUIRE(sb.run("vlib", {"vl"}).exitCode == 0);
     auto v = sb.run("vlog", {"-work", "vl", "vl.v"});
     INFO(v.output);
-    if (v.exitCode != 0) SKIP("this nvc build cannot analyse the sample Verilog: " + v.output);
+    if (v.exitCode != 0)
+        SKIP("this nvc build cannot analyse the sample Verilog: " + v.output);
     REQUIRE(sb.run("vcom", {"-work", "vl", "vcomp.vhd"}).exitCode == 0);
     auto c = sb.run("vcom", {"-L", "vl", "t.vhd"});
     INFO(c.output);
@@ -429,9 +789,10 @@ end;
                              "t"});
     INFO(r.output);
     REQUIRE(r.exitCode == 0);
-    REQUIRE(r.output.find("y1='1' y2='0'") != std::string::npos);  // inverter and buffer of i = '0'
-    REQUIRE(r.output.find("z1='1'") != std::string::npos);           // integer generic reached the Verilog parameter (D = 9)
-    REQUIRE(r.output.find("z2='0'") != std::string::npos);           // default of the component generic
+    REQUIRE(r.output.find("y1='1' y2='0'") != std::string::npos); // inverter and buffer of i = '0'
+    REQUIRE(r.output.find("z1='1'") !=
+            std::string::npos); // integer generic reached the Verilog parameter (D = 9)
+    REQUIRE(r.output.find("z2='0'") != std::string::npos); // default of the component generic
 }
 
 TEST_CASE("a Verilog design finds modules in a library given with -L") {
@@ -456,7 +817,8 @@ endmodule
     REQUIRE(sb.run("vlib", {"cells"}).exitCode == 0);
     auto l = sb.run("vlog", {"-work", "cells", "leaf.v"});
     INFO(l.output);
-    if (l.exitCode != 0) SKIP("this nvc build cannot analyse the sample Verilog: " + l.output);
+    if (l.exitCode != 0)
+        SKIP("this nvc build cannot analyse the sample Verilog: " + l.output);
     auto t = sb.run("vlog", {"-L", "cells", "top.v"});
     INFO(t.output);
     REQUIRE(t.exitCode == 0);
@@ -468,7 +830,7 @@ endmodule
     REQUIRE(r.output.find("y=0") != std::string::npos);
 
     auto missing = sb.run("vsim", {"-c", "-do", "run 5 ns", "top"});
-    REQUIRE(missing.exitCode != 0);  // without -L the module cannot be found
+    REQUIRE(missing.exitCode != 0); // without -L the module cannot be found
     REQUIRE(missing.output.find("leaf") != std::string::npos);
 }
 
@@ -515,9 +877,10 @@ end;
         REQUIRE(r.output.find("not supported") == std::string::npos);
         REQUIRE(r.output.find("bug mode") != std::string::npos);
     }
-    SECTION("hierarchical names, -G over an explicit generic map, strings with spaces and quotes, based literals") {
-        auto r = sb.run("vsim", {"-c", "-g/tb/u/WIDTH=8", "-G/tb/e/WIDTH=16#10#", "-gMSG=\"hello world\"", "-gV=x\"A5\"",
-                                 "-do", show, "work.tb"});
+    SECTION("hierarchical names, -G over an explicit generic map, strings with spaces and quotes, based "
+            "literals") {
+        auto r = sb.run("vsim", {"-c", "-g/tb/u/WIDTH=8", "-G/tb/e/WIDTH=16#10#", "-gMSG=\"hello world\"",
+                                 "-gV=x\"A5\"", "-do", show, "work.tb"});
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         REQUIRE(r.output.find("u=8 e=16") != std::string::npos);
@@ -546,7 +909,8 @@ end;
 )");
         REQUIRE(sb.run("vcom", {"-2008", "gen.vhd"}).exitCode == 0);
         auto r = sb.run("vsim", {"-c", "-g/gtb/g(2)/u/WIDTH=5", "-do",
-                                 "run 1 ns; puts \"w=[examine /g(1)/u/w] [examine /g(2)/u/w]\"; quit -f", "work.gtb"});
+                                 "run 1 ns; puts \"w=[examine /g(1)/u/w] [examine /g(2)/u/w]\"; quit -f",
+                                 "work.gtb"});
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         REQUIRE(r.output.find("w=4 5") != std::string::npos);
@@ -571,12 +935,14 @@ TEST_CASE("vsim -coverage writes a coverage database") {
     INFO(com.output);
     REQUIRE(com.exitCode == 0);
     REQUIRE(com.output.find("Warning") == std::string::npos);
-    REQUIRE(com.output.find("vsim -coverage -lvdcover sbf") != std::string::npos);  // the note says where it goes
+    REQUIRE(com.output.find("vsim -coverage -lvdcover sbf") !=
+            std::string::npos); // the note says where it goes
 
     const std::vector<std::pair<std::string, std::string>> oneThread = {{"NVC_MAX_THREADS", "1"}};
     auto exportDb = [&](const std::string& db) {
         const std::string xml = db + ".xml";
-        const auto r = sb.nvcRun(cov::exportArgs({(sb.dir / db).generic_string()}, (sb.dir / xml).generic_string()));
+        const auto r =
+            sb.nvcRun(cov::exportArgs({(sb.dir / db).generic_string()}, (sb.dir / xml).generic_string()));
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
         std::ifstream in(sb.dir / xml, std::ios::binary);
@@ -596,8 +962,9 @@ TEST_CASE("vsim -coverage writes a coverage database") {
         CHECK(x.db.findScope("/u") >= 0);
     }
     SECTION("chosen kinds into a named database") {
-        auto r = sb.run("vsim", {"-c", "-coverage", "-lvdcover", "b", "-lvdcoverfile", "only_branch.ncdb", "-do",
-                                 "run -all; quit", "u"},
+        auto r = sb.run("vsim",
+                        {"-c", "-coverage", "-lvdcover", "b", "-lvdcoverfile", "only_branch.ncdb", "-do",
+                         "run -all; quit", "u"},
                         oneThread);
         INFO(r.output);
         REQUIRE(r.exitCode == 0);
@@ -612,4 +979,136 @@ TEST_CASE("vsim -coverage writes a coverage database") {
         REQUIRE(r.exitCode == 0);
         REQUIRE_FALSE(fs::exists(sb.dir / "u.ncdb"));
     }
+}
+
+TEST_CASE("compile and elaboration options reach nvc") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+
+    SECTION("vcom -check_synthesis") {
+        sb.write("s.vhd",
+                 "entity s is port (a, b : in bit; q : out bit); end;\narchitecture r of s is begin\n"
+                 "process (a) begin q <= a and b; end process;\nend;\n");
+        CHECK(sb.run("vcom", {"s.vhd"}).output.find("sensitivity list") == std::string::npos);
+        CHECK(sb.run("vcom", {"-check_synthesis", "s.vhd"}).output.find("sensitivity list") !=
+              std::string::npos);
+    }
+    SECTION("vcom -lvdpsl") {
+        sb.write("p.vhd", "entity p is end;\narchitecture a of p is\n  signal clk, b : bit := '0';\nbegin\n"
+                          "  clk <= '1' after 5 ns;\n  -- psl default clock is rising_edge(clk);\n"
+                          "  -- psl assert always b report \"psl_seen\";\nend;\n");
+        const std::vector<std::string> sim = {"-c", "-do", "run 10 ns; quit -f", "p"};
+        REQUIRE(sb.run("vcom", {"p.vhd"}).exitCode == 0);
+        CHECK(sb.run("vsim", sim).output.find("psl_seen") == std::string::npos);
+        REQUIRE(sb.run("vcom", {"-lvdpsl", "p.vhd"}).exitCode == 0);
+        CHECK(sb.run("vsim", sim).output.find("psl_seen") != std::string::npos);
+    }
+    SECTION("vlog -mfcu") {
+        sb.write("a.v", "`define W 4\n");
+        sb.write("b.v", "module b; reg [`W-1:0] r; endmodule\n");
+        CHECK(sb.run("vlog", {"a.v", "b.v"}).output.find("undefined") != std::string::npos);
+        const auto r = sb.run("vlog", {"-mfcu", "a.v", "b.v"});
+        INFO(r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(r.output.find("undefined") == std::string::npos);
+    }
+    SECTION("vsim +notimingchecks") {
+        sb.write(
+            "tc.v",
+            "`timescale 1ns/1ns\nmodule ff(input d, input clk, output reg q);\n"
+            "  always @(posedge clk) q <= d;\n  specify $setup(d, posedge clk, 5); endspecify\nendmodule\n"
+            "module tc; reg d = 0, clk = 0; wire q; ff u(d, clk, q);\n"
+            "  initial begin #10 d = 1; #1 clk = 1; #5; end\nendmodule\n");
+        auto com = sb.run("vlog", {"tc.v"});
+        INFO(com.output);
+        REQUIRE(com.exitCode == 0);
+        CHECK(
+            sb.run("vsim", {"-c", "-do", "run -all; quit -f", "tc"}).output.find("timing check violation") !=
+            std::string::npos);
+        const auto off = sb.run("vsim", {"-c", "+notimingchecks", "-do", "run -all; quit -f", "tc"});
+        INFO(off.output);
+        CHECK(off.exitCode == 0);
+        CHECK(off.output.find("timing check violation") == std::string::npos);
+    }
+}
+
+TEST_CASE("the l option writes everything that is printed to a file") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    sb.write("bad.vhd", "entity broken is\n");
+    const auto text = [&](const char* name) {
+        std::ifstream in(sb.dir / name, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"-l", "ok.log", "-O5", "t.vhd"}).exitCode == 0);
+    CHECK(text("ok.log") == "** Warning: (lvdsim) accepted without effect: -O5\n");
+    CHECK(sb.run("vcom", {"-l", "bad.log", "bad.vhd"}).exitCode != 0);
+    CHECK(text("bad.log").find("bad.vhd") != std::string::npos);
+
+    const auto r =
+        sb.run("vsim", {"-c", "-l", "run.log", "-do", "run 12 ns; puts logged; quit -code 3", "t"});
+    INFO(r.output);
+    CHECK(r.exitCode == 3);
+    CHECK(r.output.find("logged") != std::string::npos);
+    CHECK(text("run.log") == withoutCr(r.output));
+
+    const auto no = sb.run("vsim", {"-c", "-l", "nodir/run.log", "-do", "puts started; quit", "t"});
+    CHECK(no.exitCode == 1);
+    CHECK(no.output.find("started") == std::string::npos);
+}
+
+TEST_CASE("version and help of every tool") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vsim"}) {
+        INFO(tool);
+        const auto v = sb.run(tool, {"-version"});
+        INFO(v.output);
+        CHECK(v.exitCode == 0);
+        CHECK(v.output.find(std::string(tool) + " (lvdsim) " LVD_VERSION) == 0);
+        CHECK(v.output.find("\nnvc ") != std::string::npos);
+        const auto h = sb.run(tool, {"--help"});
+        CHECK(h.exitCode == 0);
+        CHECK(h.output.find(std::string("usage: ") + tool) == 0);
+    }
+    CHECK(sb.run("--version", {}).output.find("lvdsim-cli (lvdsim) " LVD_VERSION) == 0);
+    CHECK(sb.run("--help", {}).exitCode == 0);
+    const auto none = sb.run("vsim", {"--version"}, {{"LVDSIM_NVC", "/no/such/nvc"}});
+    CHECK(none.exitCode == 0);
+    CHECK(none.output.find("nvc: not found") != std::string::npos);
+    CHECK(sb.run("vopt", {}).exitCode == 2);
+}
+
+TEST_CASE("vmap -del, vdir and vdel work on real libraries") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    fs::create_directories(sb.dir / "libs");
+    REQUIRE(sb.run("vlib", {"libs/mylib"}).exitCode == 0);
+    REQUIRE(sb.run("vmap", {"mylib", "libs/mylib"}).exitCode == 0);
+    REQUIRE(sb.run("vmap", {"other", "elsewhere"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"-work", "mylib", "t.vhd"}).exitCode == 0);
+    REQUIRE(sb.run("vsim", {"-c", "-do", "quit", "mylib.t"}).exitCode ==
+            0); // leaves an elaborated design there
+
+    const auto dir = sb.run("vdir", {"-lib", "mylib"});
+    INFO(dir.output);
+    CHECK(dir.exitCode == 0);
+    CHECK(dir.output.find("MYLIB.T-A") != std::string::npos);
+
+    sb.write("libs/mylib/notes.txt", "keep");
+    CHECK(sb.run("vdel", {"-lib", "mylib", "-all"}).exitCode == 1);
+    CHECK(fs::exists(sb.dir / "libs/mylib/MYLIB.T"));
+    fs::remove(sb.dir / "libs/mylib/notes.txt");
+    const auto del = sb.run("vdel", {"-lib", "mylib", "-all"});
+    INFO(del.output);
+    CHECK(del.exitCode == 0);
+    CHECK_FALSE(fs::exists(sb.dir / "libs/mylib"));
+
+    CHECK(sb.run("vmap", {"-del", "mylib"}).exitCode == 0);
+    std::ifstream ini(sb.dir / "lvdsim.ini", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(ini), {}) == "[Library]\nother = elsewhere\n");
 }

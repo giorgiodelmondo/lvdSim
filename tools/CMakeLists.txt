@@ -21,11 +21,12 @@ target_compile_definitions(lvdtools PRIVATE LVDSIM_SOURCE_TCL_DIR="${CMAKE_SOURC
 lvd_target_warnings(lvdtools)
 
 add_executable(lvdsim-cli src/main.cpp)
+target_compile_definitions(lvdsim-cli PRIVATE LVDSIM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lvdsim-cli PRIVATE lvdtools)
 lvd_target_warnings(lvdsim-cli)
 
 # The command names: copies of the multi-call binary next to it.
-set(LVD_TOOL_NAMES vlib vmap vcom vlog vsim)
+set(LVD_TOOL_NAMES vlib vmap vdir vdel vcom vlog vsim)
 foreach(tool ${LVD_TOOL_NAMES})
     add_custom_command(TARGET lvdsim-cli POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

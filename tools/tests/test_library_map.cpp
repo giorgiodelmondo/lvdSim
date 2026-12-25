@@ -69,6 +69,15 @@ TEST_CASE("withLibraryMapping edits only the library section") {
     }
 }
 
+TEST_CASE("removing a mapping leaves the rest of the file alone") {
+    const std::string ini = "; libs\n[Version]\nunisim = 1\n[Library]\nwork = work\n; unisim = old\nUnisim = libs/unisim\n[vsim]\ny = 2";
+    REQUIRE(withoutLibraryMapping(ini, "unisim") ==
+            "; libs\n[Version]\nunisim = 1\n[Library]\nwork = work\n; unisim = old\n[vsim]\ny = 2");
+    REQUIRE(withoutLibraryMapping(ini, "nothere") == ini);
+    REQUIRE(withoutLibraryMapping("[Library]\r\na = b\r\nc = d\r\n", "a") == "[Library]\r\nc = d\r\n");
+    REQUIRE(withoutLibraryMapping("", "a").empty());
+}
+
 TEST_CASE("resolveLibrary prefers the mapping, then a directory of that name") {
     LibraryMap m;
     m.set("mapped", "somewhere/else");
