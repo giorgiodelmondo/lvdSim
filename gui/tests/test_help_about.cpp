@@ -126,11 +126,19 @@ private slots:
             QVERIFY(w.documentViewer()->browser()->toPlainText().size() > 1000);
         }
 
+        // Tools has the work on designs and libraries; About is in Help only.
+        QMenu* tools = nullptr;
         for (QAction* a : w.menuBar()->actions())
-            if (a->text() == "&Tools") {
-                QCOMPARE(a->menu()->actions().size(), 1);
-                QVERIFY(a->menu()->actions().first()->text().contains("Compile libraries"));
-            }
+            if (a->text() == "&Tools")
+                tools = a->menu();
+        QVERIFY(tools != nullptr);
+        QStringList texts;
+        for (QAction* a : tools->actions())
+            texts << a->text().remove('&');
+        const QString all = texts.join('\n');
+        for (const char* t : {"Compile files", "New library", "Map library", "Compile libraries"})
+            QVERIFY2(all.contains(t), qPrintable(all));
+        QVERIFY2(!all.contains("About"), qPrintable(all));
     }
 };
 
