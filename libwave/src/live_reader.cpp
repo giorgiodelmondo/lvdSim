@@ -3,6 +3,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 
 namespace lvd::wave {
@@ -60,7 +61,7 @@ PortDirection directionFromWord(const std::string& w) {
 LiveReader::LiveReader(std::string path) : path_(std::move(path)), byHandle_(1, kNoSignal) {}
 
 Result<PollResult> LiveReader::poll(WaveStore& store) {
-    std::ifstream f(path_, std::ios::binary);
+    std::ifstream f(std::filesystem::path(path_), std::ios::binary); // UTF-8 on Windows too
     if (!f) return Result<PollResult>::failure("cannot open live waveform stream: " + path_);
 
     f.seekg(0, std::ios::end);

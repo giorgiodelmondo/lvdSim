@@ -7,8 +7,8 @@
 #include "translate.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <regex>
 #include <thread>
 
@@ -485,10 +485,8 @@ void Runner::startJob(std::size_t i) {
         if (!f.empty())
             fs::remove(f, ec);
     if (!j.scriptFile.empty()) {
-        if (FILE* f = std::fopen(j.scriptFile.c_str(), "wb")) {
-            std::fwrite(j.scriptContents.data(), 1, j.scriptContents.size(), f);
-            std::fclose(f);
-        }
+        std::ofstream f(fs::path(j.scriptFile), std::ios::binary | std::ios::trunc);
+        f << j.scriptContents;
     }
     auto a = std::make_unique<Active>();
     a->index = i;

@@ -403,14 +403,14 @@ int runRegressCommand(const std::vector<std::string>& args, const Environment& e
                 if (!rerun && !line.empty())
                     merged += line + "\n";
             }
-            std::ofstream(outDir + "/results.txt", std::ios::binary | std::ios::trunc) << merged;
+            std::ofstream(fs::path(outDir + "/results.txt"), std::ios::binary | std::ios::trunc) << merged;
         } else {
-            std::ofstream(outDir + "/results.txt", std::ios::binary | std::ios::trunc)
+            std::ofstream(fs::path(outDir + "/results.txt"), std::ios::binary | std::ios::trunc)
                 << regress::writeResults(jobs, outcomes);
         }
     }
     if (!opts.junit.empty()) {
-        std::ofstream out(opts.junit, std::ios::binary | std::ios::trunc);
+        std::ofstream out(fs::path(opts.junit), std::ios::binary | std::ios::trunc);
         out << regress::junitXml(lp.project.settings.name.empty() ? fs::path(lp.path).stem().string()
                                                                   : lp.project.settings.name,
                                  runner.jobs(), runner.outcomes(), nowIso());

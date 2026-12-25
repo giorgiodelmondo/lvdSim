@@ -21,15 +21,14 @@ namespace fs = std::filesystem;
 namespace lvd::tools {
 
 std::string envVar(const char* name) {
-    const char* v = std::getenv(name);
-    return v != nullptr ? v : "";
+    return environmentValue(name);
 }
 
 std::optional<std::string> readTextFile(const std::string& path) {
     std::error_code ec;
     if (!fs::is_regular_file(path, ec))
         return std::nullopt;
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(fs::path(path), std::ios::binary); // the path is UTF-8 on Windows too
     if (!f)
         return std::nullopt;
     std::ostringstream ss;
