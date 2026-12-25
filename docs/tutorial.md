@@ -437,7 +437,7 @@ The language, the rules of the comparison and the numbers are in [expressions.md
 
 ### The toolbars
 
-![Simulation toolbar (run, run -all, restart, stop, step delta, step time) and wave toolbar](images/toolbar.png)
+![Simulation toolbar (run, run -all, break, restart, stop, step delta, step time, source stepping) and wave toolbar](images/toolbar.png)
 
 Top row, left to right: **Run** with the run length next to it (`100 ns`; Enter in the box also runs), **Run -all**, **Break** (two amber
 bars; ends the run that is going, see below), **Restart** (back to time zero, wave rows kept, the startup script not run again; see below),
@@ -448,7 +448,7 @@ Bottom row: go to start, previous and next edge, the edge kind (any, rising, fal
 zoom out, zoom fit, Follow, add cursor, remove cursor, add divider.
 Hover a button for its tooltip. The menus mirror the actions:
 
-![Simulation menu: start, run, restart, stop, step, breakpoints](images/menu_sim.png)
+![Simulation menu: start, run, break, restart, stop, step, breakpoints, memories, coverage](images/menu_sim.png)
 
 **Restart** (also `restart` typed in the transcript) normally happens inside the running simulator: the kernel goes back to time zero in
 the same process (a few tens of milliseconds), keeps the Tcl procedures and variables, the breakpoints and the forces, and the wave
@@ -684,7 +684,7 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   Breakpoints list say why) or the line has no statement (empty or only a comment), so it is never reached.
 - **When a process reaches the line** the run is suspended. The Source dock opens the file at that line with a **yellow arrow** and a
   yellow line; the status bar says `Stopped at tb.vhd:28 in /accumulate` and shows the simulation time of the stop. The waveform shows
-  what was written up to the last completed run; the rest arrives when the run goes on.
+  everything up to that time.
 - **Verilog `$stop`** suspends the run the same way, without a breakpoint (kernel change set 36): the yellow arrow marks the `$stop`
   line, the status bar says `Stopped by $stop at tb.v:5` (`Stopped by $stop` when the simulator gives no source line), the transcript
   `# $stop: /initial#3#2 stopped at tb.v:5 (...)`. Call Stack, Locals and `examine` work as at a breakpoint; **Continue** goes on
@@ -886,7 +886,7 @@ Loading it into a fresh session of the same design (the transcript says `Loaded 
 
 ![Wave window after loading the saved wave format into a new session](images/wave_format_loaded.png)
 
-![File menu: save and load wave layout and wave format](images/menu_file.png)
+![File menu: save and load wave layout and wave format, ask to save changed rows, datasets, coverage](images/menu_file.png)
 
 ## 4. Reports in the transcript and the event band
 
