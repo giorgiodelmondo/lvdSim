@@ -55,7 +55,7 @@ trap 'rm -rf "$work"' EXIT
 
 # ---- programs ----
 cp "$bin/lvdsim-cli" "$bin/lvdsim-gui" "$stage/bin/"
-for t in vlib vmap vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
+for t in vlib vmap vdir vdel vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
 
 # ---- nvc, its VHDL libraries and the Tcl script library ----
 cp "$nvcBuild/bin/nvc" "$stage/nvc/bin/"
@@ -73,6 +73,28 @@ tclMods=$(ls -d /usr/share/tcltk/tcl8 2>/dev/null | head -1 || true)
 cp "$root/tcl/compat/lvdcompat.tcl" "$stage/tcl/compat/"
 cp "$root/scripts/libs/compile_libs.sh" "$root/scripts/libs/compile_libs.bat" "$stage/scripts/libs/"
 chmod +x "$stage/scripts/libs/compile_libs.sh"
+
+# Examples: the sources, run scripts and readmes only, never what running them leaves behind (work folders, compiled libraries,
+# waveforms, coverage databases). A folder counts as an example when it has a run.sh.
+mkdir -p "$stage/examples"
+cp "$root/examples/README.md" "$stage/examples/"
+for d in "$root"/examples/*/; do
+    [ -f "$d/run.sh" ] || continue
+    ex=$stage/examples/$(basename "$d")
+    mkdir -p "$ex"
+    for f in "$d"*.md "$d"*.bat "$d"*.sh "$d"*.do; do if [ -f "$f" ]; then cp "$f" "$ex/"; fi; done
+    cp -r "$d/src" "$ex/"
+    chmod +x "$ex"/*.sh
+done
+extra=$(find "$stage/examples" -type f ! -name '*.md' ! -name '*.bat' ! -name '*.sh' ! -name '*.do' ! -name '*.vhd' ! -name '*.v' ! -name '*.sv' | head -1)
+[ -z "$extra" ] || { echo "generated file in the packaged examples: $extra"; exit 1; }
+
+# Documents: the Help menu opens docs/tutorial.md and docs/command-compat.md, which link to the others.
+mkdir -p "$stage/docs"
+for f in "$root"/docs/*.md; do
+    [ "$(basename "$f")" = upstream-contribution.md ] || cp "$f" "$stage/docs/"
+done
+cp -r "$root/docs/images" "$stage/docs/"
 
 # ---- Qt plugins: only what a lvdsim session needs ----
 copyPlugins() {   # dir files...
@@ -145,7 +167,7 @@ done
 cat >"$stage/AppRun" <<'EOF'
 #!/bin/sh
 # lvdsim launcher. Without arguments it starts the GUI. "AppRun --run <tool> args" runs lvdsim-gui, lvdsim-cli, vlib,
-# vmap, vcom, vlog or vsim. A symlink named like a tool (vcom -> .../AppRun) runs that tool. The programs carry an RPATH
+# vmap, vdir, vdel, vcom, vlog or vsim. A symlink named like a tool (vcom -> .../AppRun) runs that tool. The programs carry an RPATH
 # into lib/, so bin/<tool> also works without this script; the script adds what Qt needs for the GUI.
 self=$(readlink -f "$0")
 here=$(dirname "$self")
@@ -154,13 +176,13 @@ case "$tool" in
     AppRun|AppRun.sh)
         tool=lvdsim-gui
         if [ "$1" = "--run" ]; then
-            [ $# -ge 2 ] || { echo "usage: AppRun --run <lvdsim-gui|lvdsim-cli|vlib|vmap|vcom|vlog|vsim> [arguments]" >&2; exit 2; }
+            [ $# -ge 2 ] || { echo "usage: AppRun --run <lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vsim> [arguments]" >&2; exit 2; }
             tool=$2
             shift 2
         fi ;;
 esac
 case "$tool" in
-    lvdsim-gui|lvdsim-cli|vlib|vmap|vcom|vlog|vsim) ;;
+    lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vsim) ;;
     *) echo "AppRun: unknown program '$tool'" >&2; exit 2 ;;
 esac
 if [ "$tool" = lvdsim-gui ]; then
@@ -245,13 +267,15 @@ cat >"$stage/README.txt" <<EOF
 lvdsim $version - open source HDL simulation front end (NVC kernel, familiar simulator commands)
 
 This folder is self contained (Linux x86_64). Start the GUI with ./AppRun (or the installed lvdsim-gui). The command line tools
-are in bin/ (vlib vmap vcom vlog vsim lvdsim-cli): add bin/ to PATH, or run "./AppRun --run vsim ...", or symlink vsim etc. to
+are in bin/ (vlib vmap vdir vdel vcom vlog vsim lvdsim-cli): add bin/ to PATH, or run "./AppRun --run vsim ...", or symlink vsim etc. to
 AppRun. nvc, its VHDL libraries, the Tcl library and the compatibility package are found relative to the program; no
 environment variables are needed.
 
 Needs: Linux x86_64 with glibc $minGlibc or newer (built on Debian 13). OpenGL, EGL, GBM, DRM, Vulkan, udev and libsystemd come from the
 host system (the GUI draws with the QPainter renderer when no usable GPU is present). The GUI needs an X11 or Wayland session
 (xcb and wayland Qt plugins are included); for headless use set QT_QPA_PLATFORM=offscreen. Fonts come from the host (fontconfig).
+
+Examples: copy examples/ to a place where you can write, then run mixed_language/run.sh there (see examples/README.md).
 
 Licence: GPL-3.0-or-later (licenses/lvdsim-GPL-3.0.txt). licenses/ lists every bundled library and its licence.
 Simulation libraries of FPGA vendors are not shipped: scripts/libs/compile_libs.sh builds them from your own installation.

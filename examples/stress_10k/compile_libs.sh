@@ -8,6 +8,7 @@
 # Run it once. It takes a minute or two.
 set -e
 cd "$(dirname "$0")"
+[ -w . ] || { echo "This folder is read only. Copy the examples folder to a place where you can write and run the script there." >&2; exit 1; }
 export LVDSIM_NVC_OPTS="${LVDSIM_NVC_OPTS:--M 128m}"   # unisim_VCOMP is a very large package
 
 ROOT="${1:-$XILINX_VIVADO}"

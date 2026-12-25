@@ -14,6 +14,7 @@ case "$1" in
     *) echo "Unknown argument '$1' (try --help)." >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")"
+[ -w . ] || { echo "This folder is read only. Copy the examples folder to a place where you can write and run the script there." >&2; exit 1; }
 for t in vlib vlog vcom; do
     command -v $t >/dev/null 2>&1 || { echo "Cannot find '$t' on PATH. Set up the shell as in examples/README.md section 1, or put the lvdsim folder on PATH." >&2; exit 1; }
 done

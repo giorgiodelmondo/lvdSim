@@ -30,7 +30,7 @@ Usage: sh $(basename "$self") [options]
 Install (default):
   --prefix DIR     install into DIR (default: \$HOME/.local/opt/lvdsim, /opt/lvdsim when run as root)
   --yes, -y        do not ask for confirmation
-  --no-symlinks    do not create the command symlinks (lvdsim-gui lvdsim-cli vlib vmap vcom vlog vsim)
+  --no-symlinks    do not create the command symlinks (lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vsim)
   --no-desktop     do not create the .desktop entry and the icon
   --no-path        do not touch shell startup files (this is the default; accepted for scripts)
   --add-path       append a marked PATH block to ~/.profile and ~/.bashrc (only on request)
@@ -197,7 +197,7 @@ do_install() {
 
     if [ "$SYMLINKS" = 1 ]; then
         mkdir_rec "$BINDIR" || die "cannot create $BINDIR"
-        for n in lvdsim-gui lvdsim-cli vlib vmap vcom vlog vsim; do
+        for n in lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vsim; do
             l=$BINDIR/$n
             if [ -L "$l" ] || [ -e "$l" ]; then
                 warn "$l exists and was not created by lvdsim; skipped"
@@ -246,7 +246,7 @@ do_install() {
     say "lvdsim $LVD_VERSION installed in $PREFIX"
     say "  start the GUI:  $PREFIX/AppRun"
     if [ "$SYMLINKS" = 1 ]; then
-        say "  commands:       $BINDIR/{lvdsim-gui,lvdsim-cli,vlib,vmap,vcom,vlog,vsim}"
+        say "  commands:       $BINDIR/{lvdsim-gui,lvdsim-cli,vlib,vmap,vdir,vdel,vcom,vlog,vsim}"
         case ":$PATH:" in
             *":$BINDIR:"*) ;;
             *) say "  hint: $BINDIR is not on your PATH. Add it to your shell startup file, or reinstall with --add-path:"
@@ -255,6 +255,7 @@ do_install() {
     else
         say "  commands:       $PREFIX/bin (add it to PATH, or run $PREFIX/AppRun --run vsim ...)"
     fi
+    say "  examples:       $PREFIX/examples (copy the folder before you run them, see its README.md)"
     say "  uninstall:      sh $(basename "$self") --uninstall --prefix \"$PREFIX\""
 }
 

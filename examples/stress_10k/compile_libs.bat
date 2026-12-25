@@ -3,6 +3,8 @@ rem Compile the Xilinx VHDL libraries this example needs into .\unisim and .\uni
 rem   set XILINX_VIVADO=C:\Xilinx\Vivado\2022.2
 rem   compile_libs.bat            or   compile_libs.bat C:\Xilinx\Vivado\2022.2
 cd /d "%~dp0"
+(break > .lvdsim_write_test) 2>nul || (echo This folder is read only. Copy the examples folder to a place where you can write and run the script there. 1>&2 & exit /b 1)
+del .lvdsim_write_test
 if "%LVDSIM_NVC_OPTS%"=="" set "LVDSIM_NVC_OPTS=-M 128m"
 set "ROOT=%~1"
 if "%ROOT%"=="" set "ROOT=%XILINX_VIVADO%"

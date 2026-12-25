@@ -23,6 +23,8 @@ echo Too many arguments ^(try --help^). 1>&2
 exit /b 2
 :argsdone
 cd /d "%HERE%"
+(break > .lvdsim_write_test) 2>nul || (echo This folder is read only. Copy the examples folder to a place where you can write and run the script there. 1>&2 & exit /b 1)
+del .lvdsim_write_test
 for %%T in (vlib vlog vcom) do where %%T >nul 2>nul || (echo Cannot find %%T on PATH. Set up the shell as in examples\README.md section 1, or put the lvdsim folder on PATH. 1>&2 & exit /b 1)
 if defined BATCH (where vsim >nul 2>nul || (echo Cannot find vsim on PATH ^(see examples\README.md section 1^). 1>&2 & exit /b 1))
 if not defined BATCH (where lvdsim-gui >nul 2>nul || (echo Cannot find lvdsim-gui on PATH. Set up the shell as in examples\README.md section 1, or put the lvdsim folder on PATH. "run.bat --batch" needs only the command line tools. 1>&2 & exit /b 1))

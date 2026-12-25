@@ -38,9 +38,9 @@ bin=$buildDir/bin
 
 mkdir -p "$stage/bin" "$stage/nvc/bin" "$stage/nvc/lib" "$stage/tcl/compat" "$stage/licenses"
 
-# Our programs: the five command names are copies of the multi-call lvdsim-cli.
+# Our programs: the seven command names are copies of the multi-call lvdsim-cli.
 cp "$bin/lvdsim-cli" "$stage/bin/"
-for t in vlib vmap vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
+for t in vlib vmap vdir vdel vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
 if [ -x "$bin/lvdsim-gui" ]; then cp "$bin/lvdsim-gui" "$stage/bin/"; else echo "note: no lvdsim-gui in this package (no Qt 6 dev packages)"; fi
 strip "$stage"/bin/* 2>/dev/null || true
 
@@ -56,6 +56,29 @@ cp "$root/tcl/compat/lvdcompat.tcl" "$stage/tcl/compat/"
 mkdir -p "$stage/scripts/libs"
 cp "$root/scripts/libs/compile_libs.sh" "$root/scripts/libs/compile_libs.bat" "$stage/scripts/libs/"
 chmod +x "$stage/scripts/libs/compile_libs.sh"
+
+# Examples: the sources, run scripts and readmes only, never what running them leaves behind (work folders, compiled libraries,
+# waveforms, coverage databases). A folder counts as an example when it has a run.sh.
+mkdir -p "$stage/examples"
+cp "$root/examples/README.md" "$stage/examples/"
+for d in "$root"/examples/*/; do
+    [ -f "$d/run.sh" ] || continue
+    ex=$stage/examples/$(basename "$d")
+    mkdir -p "$ex"
+    for f in "$d"*.md "$d"*.bat "$d"*.sh "$d"*.do; do if [ -f "$f" ]; then cp "$f" "$ex/"; fi; done
+    cp -r "$d/src" "$ex/"
+    chmod +x "$ex"/*.sh
+done
+extra=$(find "$stage/examples" -type f ! -name '*.md' ! -name '*.bat' ! -name '*.sh' ! -name '*.do' ! -name '*.vhd' ! -name '*.v' ! -name '*.sv' | head -1)
+[ -z "$extra" ] || { echo "generated file in the packaged examples: $extra"; exit 1; }
+
+# Documents: the Help menu opens docs/tutorial.md and docs/command-compat.md, which link to the others.
+mkdir -p "$stage/docs"
+for f in "$root"/docs/*.md; do
+    [ "$(basename "$f")" = upstream-contribution.md ] || cp "$f" "$stage/docs/"
+done
+cp -r "$root/docs/images" "$stage/docs/"
+
 cp -r "$root/packaging/licenses/." "$stage/licenses/"
 cp "$root/kernel/nvc/COPYING" "$stage/licenses/NVC-GPL-3.0.txt"
 cp "$root/third_party/fstapi/LICENSE" "$stage/licenses/fstapi-MIT.txt"
@@ -71,6 +94,7 @@ Add bin/ to PATH, then:
 nvc, its VHDL libraries and the Tcl command package are found relative to the program directory (nvc/, tcl/compat/).
 scripts/libs/compile_libs.sh builds the Xilinx (Vivado) and Altera (Quartus) simulation libraries from your own installation
 (lvdsim-gui: Tools > Compile libraries); no vendor sources are shipped.
+examples/ has small designs with run scripts: copy it to a place where you can write, then run mixed_language/run.sh there.
 No environment variables are needed; LVDSIM_NVC, LVDSIM_NVC_LIBDIR and LVDSIM_TCL_DIR still override.
 Licences are in licenses/ (GPL-3.0 for lvdsim and NVC, Qt under LGPL-3.0 linked dynamically).
 EON

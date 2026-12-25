@@ -109,6 +109,8 @@ lvdsim $Version - portable edition (Windows x64)
 No installer, no registry. Unzip this folder anywhere (a USB stick works), then start lvdsim-gui.exe.
 Command line tools: open a terminal in this folder and run vlib, vcom, vlog, vsim (or lvdsim-cli).
 They find nvc and the Tcl package relative to their own location; nothing is added to PATH.
+Examples: put this folder on PATH, copy the examples folder to a place where you can write, and run
+mixed_language\run.bat there (see examples\README.md).
 
 Portable mode is switched on by the file portable.txt next to lvdsim-gui.exe (delete it to use the normal per-user
 settings in the registry). Everything the program saves stays in the data folder of this directory:
@@ -228,7 +230,9 @@ data\lvdsim-gui.ini and compiled libraries in data\libraries (nothing in the reg
         } finally { $za.Dispose() }
         $required = 'lvdsim-gui.exe', 'lvdsim-cli.exe', 'vsim.exe', 'nvc/bin/nvc.exe', 'tcl/compat/lvdcompat.tcl',
                     'scripts/libs/compile_libs.bat', 'scripts/libs/compile_libs.sh', 'licenses/NVC-GPL-3.0.txt',
-                    'portable.txt', 'README-portable.txt', 'platforms/qwindows.dll'
+                    'portable.txt', 'README-portable.txt', 'platforms/qwindows.dll', 'vdel.exe', 'vdir.exe',
+                    'examples/README.md', 'examples/mixed_language/run.bat', 'examples/mixed_language/src/tb_mixed.vhd',
+                    'docs/tutorial.md', 'docs/command-compat.md', 'docs/images/hero.png'
         foreach ($r in $required) {
             if ($names -notcontains "$portName/$r") { Fail "portable zip lacks $portName/$r" }
         }
@@ -237,11 +241,17 @@ data\lvdsim-gui.ini and compiled libraries in data\libraries (nothing in the reg
         if ($names | Where-Object { $_ -match '\\' }) { Fail 'portable zip has backslashes in entry names' }
         Write-Host ("  portable zip {0:N1} MB, {1} entries, required files present" -f ((Get-Item -LiteralPath $zipFile).Length / 1MB), $names.Count)
     }
-    foreach ($r in 'lvdsim-gui.exe', 'nvc/bin/nvc.exe', 'tcl/compat/lvdcompat.tcl', 'scripts/libs/compile_libs.bat', 'licenses/NVC-GPL-3.0.txt') {
+    foreach ($r in 'lvdsim-gui.exe', 'nvc/bin/nvc.exe', 'tcl/compat/lvdcompat.tcl', 'scripts/libs/compile_libs.bat', 'licenses/NVC-GPL-3.0.txt',
+                   'examples/README.md', 'examples/mixed_language/run.bat', 'examples/mixed_language/src/tb_mixed.vhd',
+                   'docs/tutorial.md', 'docs/command-compat.md', 'docs/images/hero.png') {
         if (-not (Test-Path -LiteralPath (Join-Path $stage $r))) { Fail "package folder lacks $r" }
     }
     if (Test-Path -LiteralPath (Join-Path $stage 'portable.txt')) { Fail 'portable.txt in the installer payload' }
     Write-Host '  installer payload has no portable.txt'
+    $products = @(Get-ChildItem -LiteralPath (Join-Path $stage 'examples') -Recurse -File |
+                  Where-Object { $_.Extension -notin '.md', '.bat', '.sh', '.do', '.vhd', '.v', '.sv' })
+    if ($products.Count) { Fail "the examples in the package contain a generated file: $($products[0].FullName)" }
+    Write-Host '  examples present, sources and scripts only'
 
     # ---- dependency scan: every import resolves in the same folder or in Windows ----
     $objdump = Join-Path $msysBin 'objdump.exe'

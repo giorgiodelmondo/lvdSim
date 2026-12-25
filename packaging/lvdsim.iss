@@ -33,7 +33,7 @@ UninstallDisplayName=lvdsim {#AppVersion}
 UninstallDisplayIcon={app}\lvdsim-gui.exe
 
 [Tasks]
-Name: "addtopath"; Description: "Add lvdsim to the PATH (vlib, vmap, vcom, vlog, vsim and lvdsim-cli)"; GroupDescription: "Command line:"
+Name: "addtopath"; Description: "Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vsim and lvdsim-cli)"; GroupDescription: "Command line:"
 Name: "desktopicon"; Description: "Create a desktop icon for lvdsim"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]

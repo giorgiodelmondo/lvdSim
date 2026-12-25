@@ -139,7 +139,7 @@ EOF
 lvdsim $version - portable edition (Linux x86_64)
 
 No installation. Unpack this archive anywhere (a USB stick works) and run ./AppRun for the GUI, or "./AppRun --run vsim ..."
-(also vlib, vcom, vlog, lvdsim-cli). See README.txt for the requirements (glibc and the host graphics stack).
+(also vlib, vcom, vlog, lvdsim-cli). Examples: see examples/README.md. See README.txt for the requirements (glibc and the host graphics stack).
 
 Portable mode is switched on by portable.txt next to AppRun (delete it for the normal per-user settings in ~/.config).
 Everything the program saves stays in the data/ folder of this directory:
@@ -238,6 +238,14 @@ runFlow() {   # <bin dir with the tool names> <HOME> <dir to work in>
         || { cat "$3/vsim.out" 2>/dev/null >&2; return 1; }
     grep -q lvdsim-smoke-ok "$3/vsim.out"
 }
+runExample() {   # <package folder> <bin dir with the tool names> <HOME> <dir to work in>: a copy of the first example, without a window
+    [ -f "$1/examples/README.md" ] || { echo "no examples in $1" >&2; return 1; }
+    [ -f "$1/docs/tutorial.md" ] || { echo "no documents in $1" >&2; return 1; }
+    cp -r "$1/examples/mixed_language" "$4/mixed_language"
+    env -i HOME="$3" PATH="$2:/usr/bin:/bin" TMPDIR="$4" timeout 120 "$4/mixed_language/run.sh" --batch >"$4/example.out" 2>&1 \
+        || { cat "$4/example.out" >&2; return 1; }
+    grep -q 'avg {"00101110"}' "$4/example.out"
+}
 guiStart() {   # <launcher> <HOME> <dir with the compiled work library>: headless GUI start that saves its settings on close
     ( cd "$3" && env -i HOME="$2" PATH=/usr/bin:/bin TMPDIR="$3" QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$3"         timeout 120 "$1" work.smoke -do 'run 10 ns' --screenshot "$3/gui.png" >"$3/gui.out" 2>&1 ) || { cat "$3/gui.out" >&2; return 1; }
     [ -s "$3/gui.png" ]
@@ -250,12 +258,14 @@ listing() { ( cd "$1" && find . | LC_ALL=C sort ); }
 listing "$th" >"$work/home.before"
 env -i HOME="$th" PATH=/usr/bin:/bin sh "$runFile" --prefix "$tp" --yes --no-path >"$work/install.out" 2>&1 \
     || { cat "$work/install.out" >&2; die "smoke install failed"; }
-for t in vlib vmap vcom vlog vsim lvdsim-cli lvdsim-gui; do
+for t in vlib vmap vdir vdel vcom vlog vsim lvdsim-cli lvdsim-gui; do
     [ -L "$th/.local/bin/$t" ] || die "smoke install: symlink $t missing"
 done
 [ -e "$tp/portable.txt" ] && die "installed tree has portable.txt"
 runFlow "$th/.local/bin" "$th" "$work/run-installed" || die "smoke install: vlib/vcom/vsim -c flow failed"
 echo "  smoke install: symlinks ok, vlib/vcom/vsim -c ran from the installed tree"
+runExample "$tp" "$th/.local/bin" "$th" "$work/run-installed" || die "smoke install: the mixed_language example failed"
+echo "  smoke install: a copy of examples/mixed_language ran"
 if guiStart "$th/.local/bin/lvdsim-gui" "$th" "$work/run-installed"; then
     [ -e "$tp/data/lvdsim-gui.ini" ] && die "installed GUI wrote data/ inside the prefix (portable mode must be off)"
     if [ -d "$th/.config" ]; then echo "  installed GUI: settings in HOME/.config (normal mode)"
@@ -282,8 +292,9 @@ if [ "$portable" = 1 ]; then
     ph=$work/home-portable; mkdir -p "$ph"
     listing "$ph" >"$work/ph.before"
     mkdir -p "$work/bin-portable"
-    for t in vlib vmap vcom vlog vsim; do ln -s "$top/AppRun" "$work/bin-portable/$t"; done
+    for t in vlib vmap vdir vdel vcom vlog vsim; do ln -s "$top/AppRun" "$work/bin-portable/$t"; done
     runFlow "$work/bin-portable" "$ph" "$work/run-portable" || die "portable: vlib/vcom/vsim -c flow failed"
+    runExample "$top" "$work/bin-portable" "$ph" "$work/run-portable" || die "portable: the mixed_language example failed"
     guiStart "$top/AppRun" "$ph" "$work/run-portable" || die "portable: offscreen GUI start failed"
     [ -f "$top/data/lvdsim-gui.ini" ] || die "portable: settings file $portName/data/lvdsim-gui.ini was not written"
     listing "$ph" >"$work/ph.after"

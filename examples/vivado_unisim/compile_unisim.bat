@@ -4,6 +4,8 @@ rem The Xilinx sources are not part of lvdsim (Xilinx licence): point the script
 rem   compile_unisim.bat                       uses %XILINX_VIVADO%\data\vhdl\src\unisims
 rem   compile_unisim.bat C:\path\to\unisims    a folder with unisim_VCOMP.vhd and unisim_VPKG.vhd
 cd /d "%~dp0"
+(break > .lvdsim_write_test) 2>nul || (echo This folder is read only. Copy the examples folder to a place where you can write and run the script there. 1>&2 & exit /b 1)
+del .lvdsim_write_test
 rem Xilinx unisim_VCOMP is a very large package: give the compiler a bigger heap.
 if "%LVDSIM_NVC_OPTS%"=="" set "LVDSIM_NVC_OPTS=-M 128m"
 set "SRC=%~1"

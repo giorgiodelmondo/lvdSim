@@ -48,7 +48,7 @@ if (-not $SkipBuild) {
     & $cmake --build --preset $Preset;   if ($LASTEXITCODE) { throw 'build failed' }
 }
 $bin = Join-Path $root "build/$Preset/bin"
-foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vcom.exe','vlog.exe','vsim.exe') {
+foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vsim.exe') {
     if (-not (Test-Path (Join-Path $bin $f))) { throw "missing $f in $bin" }
 }
 $nvcExe = Join-Path $nvcBuild 'bin/nvc.exe'
@@ -56,8 +56,8 @@ if (-not (Test-Path $nvcExe)) { throw "nvc.exe not built: run kernel/build/build
 
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-# 1. Our programs. The five command names are copies of the multi-call lvdsim-cli.
-foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vcom.exe','vlog.exe','vsim.exe') {
+# 1. Our programs. The seven command names are copies of the multi-call lvdsim-cli.
+foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vsim.exe') {
     Copy-Item (Join-Path $bin $f) $stage
 }
 
@@ -114,6 +114,25 @@ New-Item -ItemType Directory -Force -Path $libsDir | Out-Null
 foreach ($f in 'compile_libs.bat','compile_libs.sh') {
     Copy-Item (Join-Path $root "scripts/libs/$f") $libsDir
 }
+
+# 4c. Examples: the sources, run scripts and readmes only, never what running them leaves behind (work folders, compiled
+# libraries, waveforms, coverage databases). A folder counts as an example when it has a run.bat.
+$exSrc = Join-Path $root 'examples'
+$exDir = Join-Path $stage 'examples'
+New-Item -ItemType Directory -Force -Path $exDir | Out-Null
+Copy-Item (Join-Path $exSrc 'README.md') $exDir
+foreach ($ex in (Get-ChildItem $exSrc -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'run.bat') })) {
+    $to = Join-Path $exDir $ex.Name
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    Get-ChildItem $ex.FullName -File | Where-Object { $_.Extension -in '.md','.bat','.sh','.do' } | Copy-Item -Destination $to
+    Copy-Item (Join-Path $ex.FullName 'src') $to -Recurse
+}
+
+# 4d. Documents: the Help menu opens docs/tutorial.md and docs/command-compat.md, which link to the others.
+$docDir = Join-Path $stage 'docs'
+New-Item -ItemType Directory -Force -Path $docDir | Out-Null
+Get-ChildItem (Join-Path $root 'docs') -File -Filter '*.md' | Where-Object { $_.Name -ne 'upstream-contribution.md' } | Copy-Item -Destination $docDir
+Copy-Item (Join-Path $root 'docs/images') $docDir -Recurse
 
 # 5. Licences.
 $lic = Join-Path $stage 'licenses'

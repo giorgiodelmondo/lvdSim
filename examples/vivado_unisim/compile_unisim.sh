@@ -10,6 +10,7 @@ set -e
 # Xilinx unisim_VCOMP is a very large package: give the compiler a bigger heap.
 export LVDSIM_NVC_OPTS="${LVDSIM_NVC_OPTS:--M 128m}"
 cd "$(dirname "$0")"
+[ -w . ] || { echo "This folder is read only. Copy the examples folder to a place where you can write and run the script there." >&2; exit 1; }
 
 SRC="${1:-$XILINX_VIVADO/data/vhdl/src/unisims}"
 if [ ! -f "$SRC/unisim_VCOMP.vhd" ] || [ ! -f "$SRC/unisim_VPKG.vhd" ]; then

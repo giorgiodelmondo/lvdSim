@@ -7,7 +7,7 @@ on that same running session. (Live means the viewer follows the kernel; the sim
 as the kernel can.) The simulation kernel is a small fork of the [NVC](https://github.com/nickg/nvc) VHDL simulator, always run as a
 **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
 scratch (a GPU renderer by default, with a QPainter tile renderer as the always-working fallback), the classic simulator command names
-`vlib`, `vmap`, `vcom`, `vlog` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
+`vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
 
 ![lvdsim main window simulating the mixed_language example: analog row, buses, cursors with a delta label, stopped at a source-line breakpoint with call stack and locals](docs/images/hero.png)
 
@@ -29,7 +29,7 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
   and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
   runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, interfaces, UVM and testbench features are not supported
   (see Status).
-- **Command line**: `vlib`, `vmap`, `vcom`, `vlog`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
+- **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
   `lvdsim.ini` maps libraries. The Tcl package `tcl/compat/lvdcompat.tcl` provides `add wave`, `force`, `noforce`, `examine`, `log` and friends.
   See [docs/command-compat.md](docs/command-compat.md).
 - **GUI** (`lvdsim-gui`): Library, Sim (structure), Project, Objects (with in/out/inout/buffer/internal icons), Processes, Source,
@@ -81,7 +81,7 @@ Download `lvdsim-<version>-linux-x86_64.run` and run it with sh (no root needed,
 
     sh lvdsim-0.2.0-linux-x86_64.run
 
-It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vcom vlog vsim` to
+It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vsim` to
 `~/.local/bin`, and a menu entry with an icon. It does **not** edit your `PATH` or shell startup files unless asked: if `~/.local/bin`
 is not on your `PATH` it prints the line to add (or install with `--add-path`). Useful options: `--prefix DIR`, `--yes`, `--no-symlinks`,
 `--no-desktop`, `--add-path`, `--uninstall`, `--extract DIR` (unpack only), `--check`, `--list`, `--license`, `--help`. Everything is
@@ -114,7 +114,8 @@ vsim -c -do "run 2 us; puts [list events [examine /events] avg [examine /avg]]; 
 ```
 
 It prints `events {"00000010"} avg {"00101110"}`.
-The examples are in this repository, not in the package. Each example folder also has `run.sh` and `run.bat`: with no argument they compile
+The examples are in the `examples` folder of the package and of this repository. Copy the folder to a place where you can write before running
+them. Each example folder also has `run.sh` and `run.bat`: with no argument they compile
 the design and open the GUI with the example's `sim.do` (close the window to end the run); with `--batch` they run without a window and print the
 result line (`run.bat --batch` above). With the package folder on `PATH`: `cd examples\mixed_language` and `run.bat`. See
 [examples/README.md](examples/README.md).

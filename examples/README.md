@@ -62,7 +62,23 @@ set LVDSIM_NVC_DLLDIR=C:\msys64\mingw64\bin
 ```
 
 `lvdsim-gui` is in the same folder, so the scripts find it with this `PATH`. With the portable package or the installer, the package folder
-(or the installed folder) on `PATH` is enough; run the scripts from a copy of the example, because the examples are not part of the package.
+(or the installed folder) on `PATH` is enough; no variables are needed.
+
+**Examples from a package.** The packages contain this folder (`examples` in the package or installation folder). The scripts write next to
+themselves (`work/`, waveform files, compiled vendor libraries), so **copy the `examples` folder to a place where you can write** and run them
+there; in a folder that is read only, such as an installation for all users, they stop with a message that says so. Copying also keeps your
+results when lvdsim is updated or removed. The links to `docs/` on this page work in the source repository only.
+
+```bat
+xcopy /e /i "%LOCALAPPDATA%\Programs\lvdsim\examples" "%USERPROFILE%\lvdsim-examples"
+cd /d "%USERPROFILE%\lvdsim-examples\mixed_language"
+run.bat --batch
+```
+
+```sh
+cp -r ~/.local/opt/lvdsim/examples ~/lvdsim-examples
+~/lvdsim-examples/mixed_language/run.sh --batch
+```
 
 **Extra GUI options from the environment.** The default (GUI) mode appends `LVDSIM_GUI_ARGS` to the `lvdsim-gui` command line. Use it for window
 options or for a headless run that exits by itself, for example a picture of the finished run on a machine without a display:

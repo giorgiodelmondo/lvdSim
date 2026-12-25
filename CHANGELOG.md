@@ -6,10 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `force` and `deposit` take values as scripts write them: `1`, `0`, `z`; for vectors based numbers and bit strings (`16#55`, `10#-5`, `x"55"`,
+  `8'h55`, `zzzz0011`). Short values are filled, values that do not fit are errors. `force -deposit` works.
+- `bp file line [{commands}]` and `bd` set, list and delete breakpoints on source lines. `run @ <time>` runs to an absolute time.
+- New tools `vdir` (list a library) and `vdel -all` (delete a library). `-version` and `-help` for every tool; `lvdsim-gui --version`
+  and `--help`. `-l file` writes a log for `vcom`, `vlog` and `vsim -c`.
+- `vsim +notimingchecks`, `vcom -check_synthesis` and `vlog -mfcu` take effect; `vcom -lvdpsl` reads PSL in comments.
+- GUI: Help menu with the tutorial, the command reference and an About box with the versions in use.
+- GUI: `delete wave` and `delete list` accept patterns; `add wave` and `add list` accept `-ports`, `-in`, `-out`, `-inout`, `-internal`.
+- GUI: `--load-format`, `--dataset`, `--cursor`, `--send` and `--breakpoint` work in a normal window, not only with `--screenshot`.
+- GUI: the program asks before changed wave rows are lost (File > Ask to save changed wave rows); Verilog and SystemVerilog sources
+  have their own colours.
+- The packages contain the examples and the documents.
+
 ### Changed
+- `examine` shows `unsigned`, `signed` and similar signals as bit strings, with `-radix` too, and reads `real` signals. `radix hex`
+  sets the default radix of `examine`.
+- `$now` is the time the simulation has reached, also when nothing happened at the end of the run.
+- `force /bus 7` on a vector is an error (write `10#7`); for Verilog `integer` variables `10` means ten.
+- `quit -sim` in a `vsim -c` script unloads the design and the script goes on, so scripts that end with it return status 0; commands
+  that need the design are errors after it. Typed in the GUI it ends the simulation and keeps the window.
+- Commands without effect in lvdsim say so once per session; options without effect are listed in one warning.
 - Kernel: merged upstream NVC up to `2e35844c9` (2026-12-13): elaboration option `--no-timing-checks`, basic checks of VITAL models, fixes for record
   conversions and aggregates, `'ACTIVE` in delta cycles and enumeration subtypes with `downto`. **Libraries compiled with an earlier kernel must be
   compiled again** (vendor libraries too).
+
+### Fixed
+- `vmap -del` removes the mapping. `delete wave <signal>` no longer empties the wave window.
+- GUI: closing the window while a compile command was running could crash the program.
+- GUI: clear messages when a file cannot be saved or loaded, when the simulator is not found (once, not twice) and when it ends
+  unexpectedly. Typed `bp` and `bd` update the breakpoint list and the source margin.
 
 ## [0.2.0] - 2026-12-04
 

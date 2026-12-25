@@ -6,6 +6,8 @@ rem   compile_libs.bat                       uses %XILINX_VIVADO%
 rem   compile_libs.bat C:\path\to\Vivado\2022.2
 rem Run it once. A few unisim models do not compile with NVC yet and are skipped (see docs\verilog-coverage.md).
 cd /d "%~dp0"
+(break > .lvdsim_write_test) 2>nul || (echo This folder is read only. Copy the examples folder to a place where you can write and run the script there. 1>&2 & exit /b 1)
+del .lvdsim_write_test
 if "%LVDSIM_NVC_OPTS%"=="" set "LVDSIM_NVC_OPTS=-M 128m"
 set "ROOT=%~1"
 if "%ROOT%"=="" set "ROOT=%XILINX_VIVADO%"
