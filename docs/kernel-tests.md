@@ -85,8 +85,13 @@ the source directory must sort after the build directory. It failed with `nvc-me
 sorts later. Choose the names accordingly. The MinGW `run_regr.o` of the workaround above must be made after the first `make check TESTS=`
 attempt in a fresh build directory, else `make` compiles it again.
 
-lvdsim against the Windows build (`build/mingw-debug-020`): `ctest` 336 of 336 (`scripts_libs_compile` needs the Unix tools of Git on `PATH`). Not
-run: lvdsim on Linux, the vendor model scans.
+lvdsim: Windows (`build/mingw-debug-020`) `ctest` 336 of 336 (`scripts_libs_compile` needs the Unix tools of Git on `PATH`); Linux with the GUI
+(`~/build/lvdsim-1225`, offscreen) 337 of 337, 0 warnings.
+
+Vendor libraries (Windows, Vivado 2022.2 and Quartus Pro 24.2), compared model by model with the results of 0.2.0, no difference: `unisim_v` 428 of 428
+files compile and 318 models run 1 us (all MMCM and PLL models among them); `220model` 33 of 33, `altera_mf` 113 of 113, `altera_primitives` 39 of
+39, `sgate` 11 of 19, `twentynm_atoms` and `cyclone10gx_atoms` 19 of 66 each; `tennm_atoms.sv` and `altera_lnsim.sv` do not compile, as before.
+`compile_libs.sh` and the six smoke tests pass.
 
 ### Commit `3aa848bbf` (2026-12-04, merge of upstream `d12ca57dd`)
 
