@@ -34,7 +34,8 @@ struct GuiOptions {
     bool dialogRun = false;
 
     // ---- only with --screenshot
-    QString screenshot, transcriptFile, processName, openMenu, saveFormat, waveContextMenu, completeText;
+    QString screenshot, transcriptFile, processName, openMenu, saveFormat, waveContextMenu, completeText,
+        exportWave;
     QStringList viewDeclarations, waveOps;
     int frame = -1;
     QString cropDock, heightDock, widthDock;

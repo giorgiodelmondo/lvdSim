@@ -268,7 +268,7 @@ objects browser, the transcript and run controls. Typed commands go to the simul
 unless a library was analysed again since the start, then in a new process),
 `quit` or `exit` close the window, `quit -sim` ends the simulation, and `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` run the tools and print their output,
 so edit, `vcom`, `restart` works. `--load-format`, `--dataset`, `--cursor`, `--send` and `--breakpoint` also work in a normal window. Headless options for scripts and tests: `--send "cmd"`, `--screenshot f.png`,
-`--transcript f.txt`. **Break** (toolbar, Simulation > Break, Ctrl+Break) ends the run that is going (Ctrl-C of the kernel, see the table
+`--transcript f.txt`, `--export-wave f.pdf` (or `.png`: the wave window as a picture). **Break** (toolbar, Simulation > Break, Ctrl+Break) ends the run that is going (Ctrl-C of the kernel, see the table
 above); **Stop** breaks a run first, then exits the simulator, and asks Wait or Kill when it has not exited after 3 s (also on closing
 the window; never in headless runs).
 

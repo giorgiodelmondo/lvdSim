@@ -6,6 +6,7 @@
 #include "wave/row_source.hpp"
 #include "wave/tile_cache.hpp"
 #include "wave/view_state.hpp"
+#include "wave/wave_export.hpp"
 
 #include <lvdwave/compare.hpp>
 #include <lvdwave/display_edit.hpp>
@@ -134,6 +135,16 @@ public:
     /// The range a ctrl+drag marks at the moment, in store units.
     std::optional<std::pair<double, double>> zoomBand() const;
 
+    // ---- Export (wave_export.cpp) -------------------------------------------------------------------
+    /// Writes the picture the options describe to a .png or .pdf file (PDF: shapes and text, not pixels). An
+    /// error message, or empty.
+    QString exportPicture(const QString& path, const WaveExportOptions& options) const;
+    /// The same as an image; a null image and the reason in *error when it would be too large.
+    QImage exportImage(const WaveExportOptions& options, QString* error = nullptr) const;
+    /// The "Export Waveform Image" dialog, then exportPicture(). True when a file was written.
+    bool showExportDialog();
+    void setExportDialogRunner(std::function<bool(QDialog&)> runner) { exportRunner_ = std::move(runner); }
+
     // ---- Commands and saved view ------------------------------------------------------------------
     /// Carries out `wave zoom ...`, `wave cursor ...` or `configure wave ...`: an error message, or empty.
     QString runViewCommand(const lvd::wave::ViewCommand& command);
@@ -154,7 +165,7 @@ public:
     QString rowToolTip(int row) const;
     /// Zoom, cursors, names, copy and paste, export: the actions that are about the whole window. Object
     /// names: zoomMenu, zoomCursors, zoomPrevious, zoomNext, cursorMenu, nameCursor, lockCursor,
-    /// removeCursor, rowNamesMenu, names_<levels>, selectAll, copyRows, pasteRows, findRow.
+    /// removeCursor, rowNamesMenu, names_<levels>, selectAll, copyRows, pasteRows, findRow, exportImage.
     void populateViewMenu(QMenu* menu);
 
     // ---- Scroll bars -------------------------------------------------------------------------------
@@ -753,6 +764,10 @@ private:
     bool rowsKeyPress(QKeyEvent* e);
     bool rowSearchKey(QKeyEvent* e);
     void markRowSearch(bool found);
+    void paintAll(QPainter& p);
+    static void paintShapes(QPainter& p, const TileGeometry& g);
+    /// A widget of its own, never shown, that paints the picture of the options.
+    std::unique_ptr<WaveWidget> exportCopy(const WaveExportOptions& options, QString* error) const;
     void clickWaveArea(const QPoint& pos, bool shift, bool ctrl);
     /// Index of the cursor a jump may move: the active one, or another when that is locked (cursorCount():
     /// a new one).
@@ -831,6 +846,9 @@ private:
     QElapsedTimer lastZoomStep_;
     bool holdRange_ = false; ///< the view was set to a range and stays there while data arrives
     int nameLevels_ = 0;
+    bool exporting_ = false;          ///< see exportCopy()
+    WaveExportOptions exportOptions_; ///< as last chosen in the dialog
+    std::function<bool(QDialog&)> exportRunner_;
     QLineEdit* rowSearch_ = nullptr;
     int nameWidth_ = 220;
     int valueWidth_ = 110;

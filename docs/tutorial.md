@@ -268,6 +268,9 @@ brought back with the **View** menu.
   path. The choice is kept for the next start; rows with a label of their own show the label.
 - **Many rows**: Ctrl+A selects all, Ctrl+C and Ctrl+V copy and paste rows (also as `add wave` commands from and to an editor). `/` opens a
   field above the names that finds a row by a part of its name or a pattern with `*`; Enter goes to the next one, Escape closes it.
+- **Pictures for documents**: File > Export waveform image (also in the Wave menu) writes the wave window as a PDF with shapes and text, or as
+  a PNG. Choose the time (as in the window, the whole run, between the cursors, from - to), the rows in view or all rows, the width, and
+  light colours for paper or the colours of the window. In light colours, row colours that are too bright for white are darkened.
 - The same from the console or a script: `wave zoom range 100ns 250ns`, `wave zoom full|in|out|previous|next|cursors`,
   `wave cursor add -time 100ns -name start -lock 1`, `wave cursor delete -all`, `configure wave -namecolwidth 200 -signalnamewidth 1`.
 

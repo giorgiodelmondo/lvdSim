@@ -80,6 +80,8 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.transcriptFile = v[0]; }},
         {"--save-format", 1, "FILE", Use::Screenshot, "save the wave rows as a wave format",
          [](O& o, const V& v) { o.saveFormat = v[0]; }},
+        {"--export-wave", 1, "FILE", Use::Screenshot, "write the wave window as a .pdf or .png file, in light colours",
+         [](O& o, const V& v) { o.exportWave = v[0]; }},
         {"--process", 1, "NAME", Use::Screenshot, "select a process and show its source",
          [](O& o, const V& v) { o.processName = v[0]; }},
         {"--view-declaration", 1, "PATH", Use::Screenshot, "show the declaration of a signal, for example t.uut.clk (repeatable)",

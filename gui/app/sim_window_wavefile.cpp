@@ -131,6 +131,7 @@ void SimWindow::addWaveFileActions(QMenu* file) {
         s->setValue(kAutoReloadKey, on);
         s->sync();
     });
+    file->addAction(tr("Export waveform &image..."), this, [this] { wave_->showExportDialog(); });
     connect(file, &QMenu::aboutToShow, this, [this, reload, close, automatic] {
         reload->setEnabled(waveFile_->isOpen());
         close->setEnabled(waveFile_->isOpen());

@@ -170,6 +170,9 @@ adds `follow on|off`, `zoom FACTOR`, `scroll-time FRACTION` and `analog-range NA
 
 - **Start of the run.** Only the last value of the delta cycles at the start time is drawn: a signal that is `U` and then `1` at time 0 starts
   high, without an edge.
+- **Tiles.** The first tile of a frame is rounded to a pixel and the others follow in steps of the tile width, so that no column is left out.
+- **Export.** `WaveWidget::exportPicture` paints with the same code and geometry as the window, straight on the PDF or image; the colours are
+  `Palette::light()` or the ones of the window.
 - **End of data.** Rows draw nothing for times after the end of the recorded data: the simulation time the store has reached
   (`WaveStore::endTime()`; with a live run the time of the latest `#t` record of the stream, with an FST file its end time). It is
   the same for every signal: a signal whose last change was early keeps its value until that end, and not beyond. The area after it

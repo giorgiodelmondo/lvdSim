@@ -20,6 +20,7 @@ add_library(lvdgui_wave STATIC
     wave/wave_widget_search.cpp
     wave/wave_widget_view.cpp
     wave/wave_widget_rows.cpp
+    wave/wave_export.cpp
     wave/find_value_dialog.cpp
     wave/wave_widget_derived.cpp
     wave/expression_dialog.cpp

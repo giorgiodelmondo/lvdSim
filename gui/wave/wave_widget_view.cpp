@@ -548,6 +548,7 @@ void WaveWidget::populateViewMenu(QMenu* menu) {
     add(menu, "copyRows", tr("Copy rows\tCtrl+C"), !selectedItemIds().empty(), [this] { copyRows(); });
     add(menu, "pasteRows", tr("Paste rows\tCtrl+V"), clipboardHasRows(), [this] { pasteRows(); });
     add(menu, "findRow", tr("Find a row by name...\t/"), rowCount() > 0, [this] { showRowSearch(); });
+    add(menu, "exportImage", tr("Export image..."), data && rowCount() > 0, [this] { showExportDialog(); });
 }
 
 } // namespace lvd::gui

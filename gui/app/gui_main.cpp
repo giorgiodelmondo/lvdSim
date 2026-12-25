@@ -223,6 +223,11 @@ int main(int argc, char** argv) {
         for (double t : o.cursors)
             w.wave()->addCursor(t);
         QCoreApplication::processEvents();
+        if (!o.exportWave.isEmpty())
+            if (const QString why = w.wave()->exportPicture(o.exportWave, {}); !why.isEmpty()) {
+                w.transcript()->appendNote("** " + why);
+                return 13;
+            }
         if (!o.processName.isEmpty()) {
             for (int i = 0; i < w.processes()->processCount(); ++i) {
                 const auto p = w.processes()->processes().at(i);

@@ -26,6 +26,19 @@ struct Palette {
     QColor cursor2{0xff, 0x80, 0xff};
     QColor selection{0x30, 0x50, 0x90};
     QColor divider{0x3a, 0x3a, 0x1c}; ///< band behind a divider row; its text and top line use `dense`
+    // Around the traces: drawn by the widget, not by the renderers.
+    QColor names{0x1a, 0x1a, 0x1a};      ///< behind the name and value columns
+    QColor ruler{0x20, 0x20, 0x20};      ///< also behind the labels of cursors
+    QColor band{0x17, 0x17, 0x1b};       ///< the band for reports and cursor distances
+    QColor faintText{0x95, 0x95, 0x95};  ///< its caption
+    QColor rowLine{0x28, 0x28, 0x28};    ///< below every row
+    QColor activeTag{0x50, 0x50, 0x50};  ///< behind the label of the active cursor
+    QColor noData{0xff, 0xff, 0xff, 10}; ///< over the time after the end of the run
+
+    /// For paper: dark traces on white.
+    static Palette light();
+    /// A colour chosen for the dark scheme, dark enough to be read on this background.
+    QColor readable(QColor c) const;
 };
 
 /// Per row drawing options that influence tile contents.
