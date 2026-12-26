@@ -498,6 +498,9 @@ private:
     void waveFileCommand(const QString& line, bool typed);
     void showFileStore(const std::shared_ptr<lvd::wave::WaveStore>& store, bool sameFile);
     void noteFileWarnings(const QStringList& warnings);
+    /// The messages not told yet since the file was opened or reloaded by hand; line numbers and counts do
+    /// not make a new one. A growing file is read again and again.
+    QStringList untold(const QStringList& messages);
     /// Closes the file as closeWaveFile() does, without a word (a simulation starts).
     void leaveWaveFile();
     /// Datasets count time in the unit of the current waveform: converts those that do not, always from what
@@ -579,6 +582,7 @@ private:
     std::unique_ptr<lvd::wave::LiveReader> reader_;
     bool storeAttached_ = false;
     WaveFile* waveFile_ = nullptr;
+    QSet<QString> toldOfFile_;             ///< see untold()
     QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
     QString waveRowsKey_; ///< the one the present rows were made or restored for (empty: before any)
     bool waveSetupPending_ = false;        ///< its stored setup is still to be shown

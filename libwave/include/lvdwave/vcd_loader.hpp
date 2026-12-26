@@ -4,6 +4,7 @@
 #include <lvdwave/result.hpp>
 #include <lvdwave/store.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,7 +34,11 @@ struct LoadReport {
 /// range (nothing after such a time is read). An error is returned, with the line, for what cannot be
 /// trusted: no or unfinished declarations, a declaration that cannot be read, times that go back, a port dump
 /// (extended VCD), text that is no VCD.
-Result<WaveStore> loadVcd(const std::string& path, LoadReport* report = nullptr);
+///
+/// `cancel`, if given, may be set by another thread: the load then ends early, with an error. A file that
+/// needs more memory than there is gives an error too.
+Result<WaveStore> loadVcd(const std::string& path, LoadReport* report = nullptr,
+                          const std::atomic<bool>* cancel = nullptr);
 
 enum class WaveFileFormat { Unknown, Fst, Vcd };
 
@@ -41,6 +46,7 @@ enum class WaveFileFormat { Unknown, Fst, Vcd };
 WaveFileFormat detectWaveFile(const std::string& path);
 
 /// Loads a finished waveform file of either format.
-Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report = nullptr);
+Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report = nullptr,
+                               const std::atomic<bool>* cancel = nullptr);
 
 } // namespace lvd::wave

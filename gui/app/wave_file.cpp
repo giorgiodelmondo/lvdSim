@@ -17,14 +17,14 @@ namespace lvd::gui {
 
 using lvd::wave::WaveStore;
 
-WaveFileContents readWaveFile(const QString& path) {
+WaveFileContents readWaveFile(const QString& path, const std::atomic<bool>* cancel) {
     WaveFileContents c;
     if (!QFileInfo(path).isFile()) {
         c.error = QCoreApplication::translate("WaveFile", "%1 is not a file").arg(path);
         return c;
     }
     lvd::wave::LoadReport report;
-    auto r = lvd::wave::loadWaveFile(path.toStdString(), &report);
+    auto r = lvd::wave::loadWaveFile(path.toStdString(), &report, cancel);
     if (!r.ok()) {
         c.error = QString::fromStdString(r.error());
         return c;
@@ -51,8 +51,14 @@ WaveFile::WaveFile(QObject* parent)
 }
 
 WaveFile::~WaveFile() {
+    cancelLoad();
     if (thread_ != nullptr)
         thread_->wait(); // it only reads; the result is dropped
+}
+
+void WaveFile::cancelLoad() {
+    if (cancel_)
+        *cancel_ = true;
 }
 
 WaveFile::Stamp WaveFile::stampOf(const QString& path) {
@@ -66,6 +72,7 @@ WaveFileContents WaveFile::open(const QString& path) {
     if (!c.store)
         return c;
     ++serial_;
+    cancelLoad();
     path_ = QFileInfo(path).absoluteFilePath();
     read_ = seen_ = before;
     timer_.start();
@@ -74,6 +81,7 @@ WaveFileContents WaveFile::open(const QString& path) {
 
 void WaveFile::close() {
     ++serial_;
+    cancelLoad();
     path_.clear();
     timer_.stop();
 }
@@ -99,7 +107,9 @@ void WaveFile::reload() {
         return;
     read_ = seen_ = stampOf(path_);
     auto contents = std::make_shared<WaveFileContents>();
-    thread_ = QThread::create([contents, path = path_] { *contents = readWaveFile(path); });
+    cancel_ = std::make_shared<std::atomic<bool>>(false);
+    thread_ = QThread::create(
+        [contents, path = path_, cancel = cancel_] { *contents = readWaveFile(path, cancel.get()); });
     thread_->setParent(this);
     connect(thread_, &QThread::finished, this, [this, contents, serial = serial_] {
         thread_->deleteLater();

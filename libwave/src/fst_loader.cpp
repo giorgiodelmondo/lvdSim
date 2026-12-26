@@ -2,6 +2,8 @@
 #include <lvdwave/fst_loader.hpp>
 
 #include <cstring>
+#include <new>
+#include <stdexcept>
 #include <vector>
 
 extern "C" {
@@ -15,6 +17,12 @@ namespace {
 struct Context {
     WaveStore* store = nullptr;
     std::vector<SignalId> byHandle;  // fst handle -> primary signal (kNoSignal if unknown)
+    const std::atomic<bool>* cancel = nullptr;
+    bool noMemory = false;
+    /// The reader cannot be stopped between two blocks; what it still brings is passed over.
+    bool stopped() const noexcept {
+        return noMemory || (cancel != nullptr && cancel->load(std::memory_order_relaxed));
+    }
 };
 
 SignalKind kindForVarType(unsigned char vt) {
@@ -48,8 +56,7 @@ PortDirection directionForVarDir(unsigned char vd) {
     }
 }
 
-void onValue(void* user, uint64_t time, fstHandle handle, const unsigned char* value) {
-    auto* c = static_cast<Context*>(user);
+void addValue(Context* c, uint64_t time, fstHandle handle, const unsigned char* value) {
     if (handle >= c->byHandle.size()) return;
     const SignalId id = c->byHandle[handle];
     if (id == kNoSignal) return;
@@ -72,8 +79,7 @@ void onValue(void* user, uint64_t time, fstHandle handle, const unsigned char* v
     }
 }
 
-void onValueVarLen(void* user, uint64_t time, fstHandle handle, const unsigned char* value, uint32_t len) {
-    auto* c = static_cast<Context*>(user);
+void addValueVarLen(Context* c, uint64_t time, fstHandle handle, const unsigned char* value, uint32_t len) {
     if (handle >= c->byHandle.size()) return;
     const SignalId id = c->byHandle[handle];
     if (id == kNoSignal) return;
@@ -85,10 +91,40 @@ void onValueVarLen(void* user, uint64_t time, fstHandle handle, const unsigned c
     else if (s.kind() == SignalKind::Logic) s.appendLogic(time, v);
 }
 
-}  // namespace
+// No exception may pass through the C code of the reader.
+void onValue(void* user, uint64_t time, fstHandle handle, const unsigned char* value) {
+    auto* c = static_cast<Context*>(user);
+    if (c->stopped())
+        return;
+    try {
+        addValue(c, time, handle, value);
+    } catch (const std::exception&) {
+        c->noMemory = true;
+    }
+}
 
-Result<WaveStore> loadFst(const std::string& path) {
-    fstReaderContext* r = fstReaderOpen(path.c_str());
+void onValueVarLen(void* user, uint64_t time, fstHandle handle, const unsigned char* value, uint32_t len) {
+    auto* c = static_cast<Context*>(user);
+    if (c->stopped())
+        return;
+    try {
+        addValueVarLen(c, time, handle, value, len);
+    } catch (const std::exception&) {
+        c->noMemory = true;
+    }
+}
+
+struct Reader {
+    fstReaderContext* r;
+    ~Reader() {
+        if (r != nullptr)
+            fstReaderClose(r);
+    }
+};
+
+Result<WaveStore> load(const std::string& path, const std::atomic<bool>* cancel) {
+    const Reader reader{fstReaderOpen(path.c_str())};
+    fstReaderContext* r = reader.r;
     if (r == nullptr) return Result<WaveStore>::failure("cannot open FST file (missing, unreadable or not finalised): " + path);
 
     WaveStore store;
@@ -96,6 +132,7 @@ Result<WaveStore> loadFst(const std::string& path) {
 
     Context ctx;
     ctx.store = &store;
+    ctx.cancel = cancel;
     ctx.byHandle.assign(static_cast<std::size_t>(fstReaderGetMaxHandle(r)) + 1, kNoSignal);
 
     ScopeId current = kRootScope;
@@ -131,10 +168,24 @@ Result<WaveStore> loadFst(const std::string& path) {
     fstReaderSetFacProcessMaskAll(r);
     fstReaderIterBlocks2(r, onValue, onValueVarLen, &ctx, nullptr);
 
+    if (ctx.noMemory)
+        throw std::bad_alloc();
+    if (ctx.stopped())
+        return Result<WaveStore>::failure("reading " + path + " was cancelled");
     store.extendTimeRange(fstReaderGetStartTime(r));
     store.extendTimeRange(fstReaderGetEndTime(r));
-    fstReaderClose(r);
     return store;
+}
+
+} // namespace
+
+Result<WaveStore> loadFst(const std::string& path, const std::atomic<bool>* cancel) {
+    try {
+        return load(path, cancel);
+    } catch (const std::bad_alloc&) {
+    } catch (const std::length_error&) {
+    }
+    return Result<WaveStore>::failure("not enough memory to load " + path);
 }
 
 }  // namespace lvd::wave

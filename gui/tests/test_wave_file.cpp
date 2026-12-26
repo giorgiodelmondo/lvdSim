@@ -207,12 +207,57 @@ private slots:
         write(t.file("a.vcd"), vcd(30));
         QVERIFY(again.wait(10000));
         QCoreApplication::processEvents();
-        QCOMPARE(t.w.wave()->findChild<QLineEdit*>("renameEditor"), editor);
+        QVERIFY(t.w.wave()->findChild<QLineEdit*>("renameEditor") == editor);
         QVERIFY(editor->isVisible());
         QCOMPARE(editor->text(), QString("half a na"));
         editor->setText("name");
         QTest::keyClick(editor, Qt::Key_Return);
         QCOMPARE(QString::fromStdString(t.w.wave()->rowName(1)), QString("name"));
+    }
+
+    void aFileThatKeepsGrowingIsToldOfOnce() {
+        Window t;
+        const auto count = [&](const char* text) { return t.w.transcript()->text().count(text); };
+        const char* const cut = "ends inside a value change";
+        write(t.file("a.vcd"), vcd(20) + "#300\n1");
+        QVERIFY(t.w.openWaveFile(t.file("a.vcd")));
+        QCOMPARE(count(cut), 1);
+        QSignalSpy again(&t.w, &SimWindow::waveFileReloaded);
+        QSignalSpy failed(t.w.waveFile(), &WaveFile::reloadFailed);
+        for (int steps : {40, 50}) {
+            again.clear();
+            write(t.file("a.vcd"), vcd(steps) + "#900\n1");
+            QVERIFY(again.wait(10000));
+        }
+        QCOMPARE(count(cut), 1);
+        for (int lines : {1, 3}) {
+            failed.clear();
+            write(t.file("a.vcd"), QByteArray(lines, '\n') + "$var wire x ! c $end\n");
+            QVERIFY(failed.wait(10000));
+        }
+        QCOMPARE(count("the old data stays"), 1);
+        // Asked for by hand it is told again.
+        failed.clear();
+        t.w.reloadWaveFile();
+        QVERIFY(failed.wait(10000));
+        QCOMPARE(count("the old data stays"), 2);
+    }
+
+    void closingDoesNotWaitForAReload() {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("big.vcd");
+        write(file, vcd(400000));
+        auto w = std::make_unique<WaveFile>();
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(w->open(file).store != nullptr);
+        const qint64 whole = t.restart();
+        w->reload();
+        QVERIFY(w->loading());
+        w.reset();
+        QVERIFY2(t.elapsed() < whole / 3, qPrintable(QString("%1 ms of %2 ms").arg(t.elapsed()).arg(whole)));
+        qInfo("load %lld ms, closed after %lld ms", static_cast<long long>(whole),
+              static_cast<long long>(t.elapsed()));
     }
 
     void onlyTheMenuStoresTheRowNameSetting() {

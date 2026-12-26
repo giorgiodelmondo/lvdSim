@@ -12,7 +12,9 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -56,8 +58,9 @@ bool isSpace(char c) noexcept {
 /// The words of a file, read in blocks. A word is valid until the next call.
 class WordReader {
 public:
-    explicit WordReader(std::FILE* f)
+    WordReader(std::FILE* f, const std::atomic<bool>* cancel)
         : file_(f)
+        , cancel_(cancel)
         , buf_(kBlock) {}
 
     /// The next word, empty at the end of the file.
@@ -114,6 +117,7 @@ public:
     /// The last word ended with the file: it may have been cut.
     bool lastWordOpen() const noexcept { return atEnd_; }
     bool failed() const noexcept { return failed_; }
+    bool cancelled() const noexcept { return cancel_ != nullptr && cancel_->load(std::memory_order_relaxed); }
 
 private:
     static constexpr std::size_t kBlock = std::size_t{1} << 20;
@@ -128,7 +132,7 @@ private:
         }
         if (len_ == buf_.size())
             buf_.resize(buf_.size() * 2); // one word longer than the block (a very wide vector)
-        const std::size_t n = std::fread(buf_.data() + len_, 1, buf_.size() - len_, file_);
+        const std::size_t n = cancelled() ? 0 : std::fread(buf_.data() + len_, 1, buf_.size() - len_, file_);
         failed_ = failed_ || (n == 0 && std::ferror(file_) != 0);
         len_ += n;
         bytes_ += n;
@@ -136,6 +140,7 @@ private:
     }
 
     std::FILE* file_;
+    const std::atomic<bool>* cancel_;
     std::vector<char> buf_;
     std::size_t pos_ = 0, len_ = 0;
     std::uint64_t line_ = 1, bytes_ = 0;
@@ -227,8 +232,8 @@ double realOutOfRange(std::string_view s) {
 
 class VcdParser {
 public:
-    VcdParser(std::FILE* f, const std::string& path)
-        : in_(f)
+    VcdParser(std::FILE* f, const std::string& path, const std::atomic<bool>* cancel)
+        : in_(f, cancel)
         , path_(path) {}
 
     Result<WaveStore> run(LoadReport* report) {
@@ -241,6 +246,8 @@ public:
                     "line " + std::to_string(note.line) + ": " + text +
                     (note.count > 1 ? ", " + std::to_string(note.count) + " times" : ""));
         }
+        if (in_.cancelled())
+            return Result<WaveStore>::failure("reading " + path_ + " was cancelled");
         if (!good)
             return Result<WaveStore>::failure(error_);
         return std::move(store_);
@@ -616,11 +623,16 @@ private:
 
 } // namespace
 
-Result<WaveStore> loadVcd(const std::string& path, LoadReport* report) {
+Result<WaveStore> loadVcd(const std::string& path, LoadReport* report, const std::atomic<bool>* cancel) {
     const FilePtr f(openFile(path));
     if (!f)
         return Result<WaveStore>::failure("cannot open " + path);
-    return VcdParser(f.get(), path).run(report);
+    try {
+        return VcdParser(f.get(), path, cancel).run(report);
+    } catch (const std::bad_alloc&) {
+    } catch (const std::length_error&) {
+    }
+    return Result<WaveStore>::failure("not enough memory to load " + path);
 }
 
 WaveFileFormat detectWaveFile(const std::string& path) {
@@ -642,7 +654,7 @@ WaveFileFormat detectWaveFile(const std::string& path) {
     return i < n && head[i] == '$' ? WaveFileFormat::Vcd : WaveFileFormat::Unknown;
 }
 
-Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report) {
+Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report, const std::atomic<bool>* cancel) {
     switch (detectWaveFile(path)) {
     case WaveFileFormat::Fst: {
         if (report != nullptr) {
@@ -654,10 +666,10 @@ Result<WaveStore> loadWaveFile(const std::string& path, LoadReport* report) {
         const std::string name = eightBitName(path);
         return name.empty() ? Result<WaveStore>::failure("cannot open " + path +
                                                          ": the path has characters an FST reader cannot use")
-                            : loadFst(name);
+                            : loadFst(name, cancel);
     }
     case WaveFileFormat::Vcd:
-        return loadVcd(path, report);
+        return loadVcd(path, report, cancel);
     case WaveFileFormat::Unknown:
         break;
     }

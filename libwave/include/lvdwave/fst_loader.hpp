@@ -4,6 +4,7 @@
 #include <lvdwave/result.hpp>
 #include <lvdwave/store.hpp>
 
+#include <atomic>
 #include <string>
 
 namespace lvd::wave {
@@ -13,6 +14,8 @@ namespace lvd::wave {
 /// FST files can only be read once the writer has closed them, so this is not suitable for files
 /// that are still being written. Live updates use LiveReader (live_reader.hpp) instead.
 /// Complexity is linear in the number of value changes.
-Result<WaveStore> loadFst(const std::string& path);
+///
+/// `cancel`, if given, may be set by another thread: the load then ends early, with an error.
+Result<WaveStore> loadFst(const std::string& path, const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace lvd::wave

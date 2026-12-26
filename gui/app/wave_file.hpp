@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -26,7 +27,7 @@ struct WaveFileContents {
     QStringList warnings;
 };
 /// Reads an FST or VCD file (told apart by their contents).
-WaveFileContents readWaveFile(const QString& path);
+WaveFileContents readWaveFile(const QString& path, const std::atomic<bool>* cancel = nullptr);
 /// True for a name that ends in .fst or .vcd.
 bool looksLikeWaveFile(const QString& path);
 /// The filter of the file dialogs that open waveforms.
@@ -73,12 +74,14 @@ private:
     };
     static Stamp stampOf(const QString& path);
     void look();
+    void cancelLoad(); ///< nobody waits for the reload any more
 
     QString path_;
     Stamp read_; ///< the file as it was when it was last read (or tried)
     Stamp seen_; ///< at the last look
     QTimer timer_;
     QThread* thread_ = nullptr;
+    std::shared_ptr<std::atomic<bool>> cancel_; ///< of the reload in progress
     int serial_ = 0; ///< a result that belongs to a file closed since is dropped
     bool autoReload_ = true;
 };

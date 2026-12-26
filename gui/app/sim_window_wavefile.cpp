@@ -22,6 +22,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStatusBar>
 
@@ -79,14 +80,17 @@ void SimWindow::setupWaveFile() {
     connect(waveFile_, &WaveFile::reloaded, this,
             [this](const std::shared_ptr<WaveStore>& store, const QStringList& warnings) {
                 showFileStore(store, true);
-                noteFileWarnings(warnings);
+                noteFileWarnings(untold(warnings));
                 statusBar()->showMessage(tr("%1 was read again").arg(waveFile_->path()), 8000);
                 emit waveFileReloaded();
             });
     connect(waveFile_, &WaveFile::reloadFailed, this, [this](const QString& why) {
         lastError_ =
             tr("%1 changed but could not be read, the old data stays: %2").arg(waveFile_->path(), why);
-        transcript_->appendNote("** " + lastError_);
+        if (!untold({why}).isEmpty())
+            transcript_->appendNote("** " + lastError_);
+        else
+            statusBar()->showMessage(lastError_, 8000);
     });
     connect(waveFile_, &WaveFile::changedOnDisk, this, [this] {
         statusBar()->showMessage(
@@ -160,6 +164,22 @@ bool SimWindow::openChosenWaveFile(const QString& path) {
     return false;
 }
 
+QStringList SimWindow::untold(const QStringList& messages) {
+    static const QRegularExpression numbers(QStringLiteral("[0-9]+"));
+    QStringList out;
+    for (const QString& m : messages) {
+        QString key = m;
+        // ", 3 times" comes and goes with the count
+        key.remove(QRegularExpression(QStringLiteral(", [0-9]+ times$")))
+            .replace(numbers, QStringLiteral("0"));
+        if (!toldOfFile_.contains(key)) {
+            toldOfFile_.insert(key);
+            out << m;
+        }
+    }
+    return out;
+}
+
 void SimWindow::noteFileWarnings(const QStringList& warnings) {
     constexpr int kShown = 10;
     for (const QString& w : warnings.mid(0, kShown))
@@ -195,7 +215,8 @@ bool SimWindow::openWaveFile(const QString& path) {
         tr("---- %1 (%2 signals), no simulation; add signals from Objects or with add wave ----")
             .arg(QFileInfo(path).fileName())
             .arg(c.store->signalCount()));
-    noteFileWarnings(c.warnings);
+    toldOfFile_.clear();
+    noteFileWarnings(untold(c.warnings));
     setWindowTitle(tr("lvdsim - %1").arg(QFileInfo(path).fileName()));
     if (auto* sd = findChild<QDockWidget*>("structureDock"); sd && !sd->isHidden())
         sd->raise();
@@ -303,8 +324,10 @@ void SimWindow::closeWaveFile() {
 }
 
 void SimWindow::reloadWaveFile() {
-    if (waveFileOpen())
-        waveFile_->reload();
+    if (!waveFileOpen())
+        return;
+    toldOfFile_.clear();
+    waveFile_->reload();
 }
 
 bool SimWindow::waitForWaveFile(int timeoutMs) {
