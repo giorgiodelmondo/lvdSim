@@ -23,12 +23,16 @@ file = tb.vhd
 top = tb
 generic = N=3
 generic = /tb/u1/W=8
+generic = TITLE="say ""hi"" x"
+generic = MASK=16#FF#
 plusarg = +fast
 stop_time = 1 ms
 wave = on
 [test scripted]
 top = work.tb
 commands = run -all
+plusarg = +n=1
+plusarg = "+t=a b"
 seeds = 7 9
 seed_generic = SEED
 coverage = on
@@ -78,6 +82,8 @@ TEST_CASE("regression plan: one job per seed with nvc arguments", "[regress]") {
     CHECK(contains(a, "--no-save"));
     CHECK(contains(a, "-gN=3"));
     CHECK(contains(a, "-gu1.W=8"));
+    CHECK(contains(a, "-gTITLE=say \"hi\" x")); // values as vsim -g reads them
+    CHECK(contains(a, "-gMASK=255"));
     CHECK(contains(a, "--stop-time=1ms"));
     CHECK(contains(a, "--wave=/p/lvdsim_regression/plain/wave.fst"));
     CHECK(indexOf(a, "-e") < indexOf(a, "tb"));
@@ -96,7 +102,9 @@ TEST_CASE("regression plan: one job per seed with nvc arguments", "[regress]") {
     CHECK(contains(s7.nvcArgs, "-gSEED=7"));
     CHECK(contains(s7.nvcArgs, "--cover-file=/p/lvdsim_regression/scripted_s7/coverage.ncdb"));
     CHECK(indexOf(s7.nvcArgs, "--do") < indexOf(s7.nvcArgs, "/x/lvdcompat.tcl"));
-    CHECK(s7.nvcArgs.back() == s7.scriptFile);
+    CHECK(indexOf(s7.nvcArgs, s7.scriptFile) < indexOf(s7.nvcArgs, "+n=1")); // plus arguments come last
+    CHECK(indexOf(s7.nvcArgs, "+n=1") + 1 == indexOf(s7.nvcArgs, "+t=a b"));
+    CHECK(s7.nvcArgs.back() == "+t=a b");
     CHECK(r.jobs[2].id == "scripted@9");
 }
 

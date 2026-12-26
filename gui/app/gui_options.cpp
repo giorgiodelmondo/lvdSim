@@ -2,7 +2,13 @@
 #include "app/gui_options.hpp"
 
 #include "app/about_info.hpp"
+#include "app/wave_file.hpp"
 
+#include <lvdwave/wave_space.hpp>
+
+#include <QFileInfo>
+
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -39,7 +45,7 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.showDocks << v[0]; }},
         {"--hide-dock", 1, "NAME", Use::Always, "hide a dock",
          [](O& o, const V& v) { o.hideDocks << v[0]; }},
-        {"--dataset", 1, "[NAME=]FILE", Use::Always, "open a finished FST waveform next to the simulation (repeatable)",
+        {"--dataset", 1, "[NAME=]FILE", Use::Always, "open a finished FST or VCD waveform next to the simulation (repeatable)",
          [](O& o, const V& v) { o.datasets << v[0]; }},
         {"--breakpoint", 1, "FILE:LINE", Use::Always, "set a breakpoint on a source line, before --send (repeatable)",
          [](O& o, const V& v) { o.lineBreakpoints << v[0]; }},
@@ -61,8 +67,15 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.projectSelect = v[0]; }},
         {"--regress", 0, "", Use::Always, "run every test of the project",
          [](O& o, const V&) { o.regress = true; }},
-        {"--show-dialog", 1, "NAME", Use::Always, "open a dialog: compile-libs or about",
+        {"--show-dialog", 1, "NAME", Use::Always, "open a dialog: about, compile-libs, compile, simulate[:UNIT], new-library, map-library, project-settings, project-options, project-test",
          [](O& o, const V& v) { o.showDialog = v[0]; }},
+        {"--dialog-page", 1, "N", Use::Always, "show this page (0 is the first) of the dialog",
+         [](O& o, const V& v) { o.dialogPage = v[0].toInt(); }},
+        {"--dialog-size", 1, "WxH", Use::Always, "size of the dialog",
+         [](O& o, const V& v) {
+             const QStringList wh = v[0].split('x');
+             o.dialogSize = QSize(wh.value(0).toInt(), wh.value(1).toInt());
+         }},
         {"--dialog-vendor", 1, "NAME", Use::Always, "compile-libs: xilinx or altera",
          [](O& o, const V& v) { o.dialogVendor = v[0]; }},
         {"--dialog-install", 1, "DIR", Use::Always, "compile-libs: the installation of the vendor tools",
@@ -78,6 +91,8 @@ const std::vector<Option>& optionTable() {
          [](O& o, const V& v) { o.transcriptFile = v[0]; }},
         {"--save-format", 1, "FILE", Use::Screenshot, "save the wave rows as a wave format",
          [](O& o, const V& v) { o.saveFormat = v[0]; }},
+        {"--export-wave", 1, "FILE", Use::Screenshot, "write the wave window as a .pdf or .png file, in light colours",
+         [](O& o, const V& v) { o.exportWave = v[0]; }},
         {"--process", 1, "NAME", Use::Screenshot, "select a process and show its source",
          [](O& o, const V& v) { o.processName = v[0]; }},
         {"--view-declaration", 1, "PATH", Use::Screenshot, "show the declaration of a signal, for example t.uut.clk (repeatable)",
@@ -118,6 +133,44 @@ const std::vector<Option>& optionTable() {
 }
 // clang-format on
 
+/// Takes the waveform files out of the words for vsim (see GuiOptions::waveFile).
+void takeWaveFiles(GuiOptions& o) {
+    QStringList files, scripts, rest;
+    for (qsizetype i = 0; i < o.vsimArgs.size(); ++i) {
+        const QString& a = o.vsimArgs[i];
+        const bool value = i + 1 < o.vsimArgs.size();
+        if (a == QLatin1String("-view") && value)
+            files << o.vsimArgs[++i];
+        else if (a == QLatin1String("-do") && value)
+            scripts << o.vsimArgs[++i];
+        else if (a != QLatin1String("-gui"))
+            rest << a;
+    }
+    // "work.vcd" may also be the design unit vcd in the library work: a name counts as a file when there is
+    // one, or when it holds a folder, which a design unit cannot.
+    const auto isFile = [](const QString& a) {
+        const QString file = splitDatasetSpec(a).file;
+        return file.contains(QLatin1Char('/')) || file.contains(QLatin1Char('\\')) || QFileInfo::exists(file);
+    };
+    if (std::all_of(rest.begin(), rest.end(), looksLikeWaveFile) &&
+        (rest.isEmpty() || !files.isEmpty() || std::any_of(rest.begin(), rest.end(), isFile))) {
+        files << rest;
+        if (files.isEmpty())
+            return;
+        o.vsimArgs.clear();
+        o.waveFile = splitDatasetSpec(files.takeFirst()).file; // the shown file needs no name
+        for (qsizetype i = scripts.size(); i-- > 0;)
+            o.sends.prepend(scripts[i].endsWith(QLatin1String(".do"), Qt::CaseInsensitive)
+                                ? QStringLiteral("do {%1}").arg(scripts[i])
+                                : scripts[i]);
+    } else if (!files.isEmpty()) {
+        for (qsizetype i = o.vsimArgs.size() - 1; i-- > 0;)
+            if (o.vsimArgs[i] == QLatin1String("-view"))
+                o.vsimArgs.remove(i, 2);
+    }
+    o.datasets = files + o.datasets;
+}
+
 } // namespace
 
 GuiOptions parseGuiOptions(const QStringList& args) {
@@ -146,6 +199,7 @@ GuiOptions parseGuiOptions(const QStringList& args) {
             needScreenshot << a;
         i += found->values;
     }
+    takeWaveFiles(o);
     if (!o.headless())
         o.withoutEffect = needScreenshot;
     return o;
@@ -156,13 +210,17 @@ QString guiVersionText() {
 }
 
 QString guiHelpText() {
-    QString t = guiVersionText() + QStringLiteral("\n\n"
-                                                  "Usage: lvdsim-gui [options] [vsim options] "
-                                                  "[<library>.]<design unit>\n"
-                                                  "       lvdsim-gui [options] --project FILE.lvdproj\n\n"
-                                                  "Words that are not listed here are read as vsim options "
-                                                  "and the design unit to simulate.\n"
-                                                  "Without a design unit the window opens empty.\n\n");
+    QString t =
+        guiVersionText() + QStringLiteral("\n\n"
+                                          "Usage: lvdsim-gui [options] [vsim options] "
+                                          "[<library>.]<design unit>\n"
+                                          "       lvdsim-gui [options] --project FILE.lvdproj\n"
+                                          "       lvdsim-gui [options] FILE.fst|FILE.vcd ...\n\n"
+                                          "Words that are not listed here are read as vsim options "
+                                          "and the design unit to simulate.\n"
+                                          "Without a design unit the window opens empty.\n"
+                                          "-view [NAME=]FILE shows a waveform file of any name; after the "
+                                          "first one they are datasets.\n\n");
     auto section = [&t](const QString& title, Use use) {
         t += title + QLatin1Char('\n');
         for (const Option& opt : optionTable()) {
@@ -182,8 +240,11 @@ QString guiHelpText() {
 }
 
 DatasetSpec splitDatasetSpec(const QString& text) {
+    // Only what can be a name is one: "C:/a=b/run.fst" is a path.
     const qsizetype eq = text.indexOf(QLatin1Char('='));
-    return eq > 0 ? DatasetSpec{text.left(eq), text.mid(eq + 1)} : DatasetSpec{{}, text};
+    return eq > 0 && lvd::wave::WaveSpace::validDatasetName(text.left(eq).toStdString())
+               ? DatasetSpec{text.left(eq), text.mid(eq + 1)}
+               : DatasetSpec{{}, text};
 }
 
 std::optional<LineSpec> splitLineSpec(const QString& text) {

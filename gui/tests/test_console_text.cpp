@@ -119,9 +119,9 @@ private slots:
         QCOMPARE(refs[0].start, 21);
         QCOMPARE(refs[0].length, 8);
 
-        refs = findSourceRefs("    > D:/work/src/top level.vhd:3"); // a blank in the path: the part after it
+        refs = findSourceRefs("    > D:/work/src/top level.vhd:3");
         QCOMPARE(refs.size(), 1);
-        QCOMPARE(refs[0].file, QString("level.vhd"));
+        QCOMPARE(refs[0].file, QString("D:/work/src/top level.vhd"));
 
         refs = findSourceRefs("    > D:/work/src/counter.vhdl:12:7 and C:\\x\\b.sv:4.");
         QCOMPARE(refs.size(), 2);
@@ -252,6 +252,13 @@ private slots:
                  (QStringList{"-cancel", "-deposit", "-drive", "-freeze", "-repeat"}));
         QCOMPARE(c.complete("force /clk 0 0, 1 5ns -r", 24).candidates, QStringList{"-repeat"});
         QCOMPARE(c.complete("vdel -", 6).candidates, (QStringList{"-all", "-lib"}));
+        QCOMPARE(c.complete("nowh", 4).candidates, QStringList{"nowhen"});
+        QCOMPARE(c.complete("when -", 6).candidates, (QStringList{"-json", "-label"}));
+        QCOMPARE(c.complete("bp t.vhd 5 -", 12).candidates, (QStringList{"-cond", "-condition", "-hits"}));
+        QCOMPARE(c.complete("find i", 6).candidates, QStringList{"instances"});
+        QCOMPARE(c.complete("find signals -in", 16).candidates, (QStringList{"-in", "-inout", "-internal"}));
+        QCOMPARE(c.complete("radix de", 8).candidates, (QStringList{"decimal", "define", "delete"}));
+        QCOMPARE(c.complete("transcript o", 12).candidates, (QStringList{"off", "on"}));
     }
 
     void completesFileNames() {

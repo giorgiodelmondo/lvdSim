@@ -188,6 +188,59 @@ void SimWindow::showDeclaration(const QString& shellPath, const DescribedObject&
     jumpToSource(loc);
 }
 
+void SimWindow::addLineBreakpoint(const QString& file, int line) {
+    if (file.isEmpty() || line <= 0)
+        return;
+    const auto add = [this, line](const QString& path) {
+        if (lineBps_.indexOf(path, line) < 0)
+            toggleLineBreakpoint(path, line);
+    };
+    if (QFileInfo::exists(file))
+        return add(file);
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    const QString tail = QLatin1Char('/') + QDir::fromNativeSeparators(file);
+    for (const LineBreakpoint& b : lineBps_.items())
+        if (b.line == line && b.file.endsWith(tail, cs))
+            return; // kept from an earlier session
+    if (session_.running()) {
+        request(
+            lineBreakpointCommand(file, line),
+            [this, file, line](const QString& json) {
+                const auto r = parseLineBreakpointAdded(json);
+                if (!r.ok())
+                    return lineBreakpointAdded(file, line, 0, json); // says what is wrong with the reply
+                QString path = declarationSourceFile(r.value().file);
+                if (path.isEmpty())
+                    path = resolveSourceFile(r.value().file);
+                const int serial = lineBps_[lineBps_.add(path, line)].sent;
+                lineBreakpointAdded(path, line, serial, json);
+            },
+            [this, file, line](const QString& error) {
+                transcript_->appendNote(tr("** Warning: (lvdsim) no breakpoint at %1:%2%3")
+                                            .arg(file)
+                                            .arg(line)
+                                            .arg(error.isEmpty() ? QString() : ": " + error));
+            });
+        return;
+    }
+    if (project_ != nullptr && project_->isOpen())
+        for (const auto& lib : project_->project().libraries)
+            for (const auto& f : lib.files) {
+                const QString path = QDir(project_->dir()).absoluteFilePath(QString::fromStdString(f.path));
+                if (path.endsWith(tail, cs))
+                    return add(QDir::cleanPath(path));
+            }
+    transcript_->appendNote(tr("** Warning: (lvdsim) no breakpoint at %1:%2: the file is not in %3, and no "
+                               "simulation runs that could know it")
+                                .arg(file)
+                                .arg(line)
+                                .arg(QDir::toNativeSeparators(QDir::currentPath())));
+}
+
 QString SimWindow::declarationSourceFile(const QString& name, QStringList* searched) const {
     if (name.isEmpty())
         return {};

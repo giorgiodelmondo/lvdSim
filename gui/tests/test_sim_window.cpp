@@ -1283,7 +1283,7 @@ private slots:
         QMenu* onLib = w.library()->createContextMenu(lib);
         QAction* simLib = onLib->findChild<QAction*>("simulate");
         QVERIFY(simLib != nullptr);
-        QCOMPARE(simLib->text(), QString("Simulate"));
+        QCOMPARE(simLib->text(), QString("Simulate now"));
         QVERIFY(!simLib->isEnabled());
         delete onLib;
 

@@ -210,6 +210,34 @@ TEST_CASE("project regress: pass, fail, timeout, seeds, coverage and JUnit", "[p
     CHECK(r.output.find("scripted") == std::string::npos);
 }
 
+TEST_CASE("project regress: plus arguments of plain and scripted tests", "[project-it]") {
+    Sandbox s("plusargs");
+    if (!s.found)
+        SKIP("nvc not found at " + s.nvc);
+    s.write("p.sv", "module p;\n  reg [8*20:1] s;\n  initial begin\n"
+                    "    if ($test$plusargs(\"FAST\")) $display(\"it is fast\");\n"
+                    "    if ($value$plusargs(\"TEXT=%s\", s)) $display(\"text [%0s]\", s);\n"
+                    "    #1 $finish;\n  end\nendmodule\n");
+    s.write("p.lvdproj",
+            "[project]\nname = p\n[library work]\nfile = p.sv\n"
+            "[test plain]\ntop = p\nplusarg = FAST\nplusarg = +TEXT=a b\nexpect = text .a b.\n"
+            "[test scripted]\ntop = p\ncommands = run -all\nplusarg = +FAST\nexpect = it is fast\n"
+            "[test without]\ntop = p\nexpect = it is fast\n");
+    ProcessResult r = s.cli({"compile", "p.lvdproj"});
+    if (r.output.find("plusargs") != std::string::npos)
+        SKIP("this nvc does not know $test$plusargs");
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    r = s.cli({"regress", "p.lvdproj", "--no-compile"});
+    INFO(r.output);
+    CHECK(r.exitCode == 1); // the test without the argument fails
+    CHECK(s.read("lvdsim_regression/plain/run.log").find("it is fast") != std::string::npos);
+    CHECK(s.read("lvdsim_regression/plain/run.log").find("text [a b]") != std::string::npos);
+    CHECK(s.read("lvdsim_regression/scripted/run.log").find("it is fast") != std::string::npos);
+    CHECK(s.read("lvdsim_regression/without/run.log").find("it is fast") == std::string::npos);
+    CHECK(countLines(r.output, "FAIL") >= 1);
+}
+
 TEST_CASE("project import: a compile script gives a project that compiles", "[project-it]") {
     Sandbox s("import");
     if (!s.found)

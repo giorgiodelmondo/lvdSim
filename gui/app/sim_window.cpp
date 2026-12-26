@@ -6,6 +6,7 @@
 #include "app/compile_libs_dialog.hpp"
 #include "app/console_text.hpp"
 #include "app/coverage_pane.hpp"
+#include "app/design_flow.hpp"
 #include "app/library_pane.hpp"
 #include "app/locals_pane.hpp"
 #include "app/objects_pane.hpp"
@@ -16,8 +17,10 @@
 #include "app/source_pane.hpp"
 #include "app/structure_pane.hpp"
 #include "app/transcript_widget.hpp"
+#include "app/wave_file.hpp"
 #include "rhi/rhi_wave_canvas.hpp"
 #include "sim/shell_queries.hpp"
+#include "sim/tool_text.hpp"
 #include "wave/find_value_dialog.hpp"
 #include "wave/icons.hpp"
 #include "wave/list_window.hpp"
@@ -46,7 +49,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -86,6 +88,14 @@ QStringList toQt(const std::vector<std::string>& v) {
     return l;
 }
 
+/// The design among vsim arguments: the last word that is not a plus argument.
+QString designOf(const QStringList& vsimArgs) {
+    for (auto it = vsimArgs.crbegin(); it != vsimArgs.crend(); ++it)
+        if (!it->startsWith(QLatin1Char('+')))
+            return *it;
+    return {};
+}
+
 } // namespace
 
 SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, QWidget* parent)
@@ -93,9 +103,8 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     , env_(std::move(environment))
     , settingsFile_(std::move(settingsFile)) {
     buildUi();
+    setupWaveFile();
     connect(structure_, &StructurePane::scopeSelected, objects_, &ObjectsPane::setScope);
-    connect(library_, &LibraryPane::simulateRequested, this,
-            [this](const QString& unit) { startChosenDesign({unit}); });
     connect(library_, &LibraryPane::refreshRequested, this, [this] { refreshLibraries(); });
     restoreSession();
     loadLineBreakpoints(previousArgs_);
@@ -283,6 +292,7 @@ void SimWindow::buildUi() {
     createCoverageDock();
     createProjectDocks();
     inspector_ = new SimInspector(*this);
+    flow_ = new DesignFlow(this);
 
     applyDefaultLayout();
 
@@ -374,6 +384,7 @@ void SimWindow::buildUi() {
 
     // Menus
     QMenu* file = menuBar()->addMenu(tr("&File"));
+    addWaveFileActions(file);
     file->addAction(tr("&Save wave layout..."), this, [this] { saveLayout(); });
     file->addAction(tr("&Load wave layout..."), this, [this] { loadLayout(); });
     file->addAction(tr("Save wave &format (.do)..."), this, [this] { saveWaveFormatDialog(); });
@@ -385,11 +396,12 @@ void SimWindow::buildUi() {
     askSaveWaveAction_->setToolTip(tr("Ask before the window closes or another design starts while the wave "
                                       "rows have changes that are not saved"));
     connect(askSaveWaveAction_, &QAction::toggled, this, [this](bool on) { setAskToSaveWaveSetup(on); });
+    setupWaveRestore(file);
     file->addSeparator();
     QAction* openDs = file->addAction(tr("Open &dataset..."), this, [this] { openDatasetDialog(); });
     openDs->setObjectName("openDataset");
     openDs->setToolTip(
-        tr("Open a finished FST waveform next to the simulation, to show and compare its signals"));
+        tr("Open a finished waveform (FST or VCD) next to the simulation, to show and compare its signals"));
     QMenu* closeDs = file->addMenu(tr("&Close dataset"));
     closeDs->setObjectName("closeDatasetMenu");
     connect(closeDs, &QMenu::aboutToShow, this, [this, closeDs] {
@@ -411,6 +423,8 @@ void SimWindow::buildUi() {
     connect(waveMenu, &QMenu::aboutToShow, this, [this, waveMenu] {
         qDeleteAll(waveMenu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
         waveMenu->clear();
+        wave_->populateViewMenu(waveMenu);
+        waveMenu->addSeparator();
         wave_->populateArrangeMenu(waveMenu);
         waveMenu->addSeparator();
         wave_->populateDerivedMenu(waveMenu);
@@ -427,7 +441,7 @@ void SimWindow::buildUi() {
             [this](const QString& m) { statusBar()->showMessage(m, 8000); });
 
     QMenu* simMenu = menuBar()->addMenu(tr("&Simulation"));
-    simMenu->addAction(tr("&Start simulation..."), this, [this] { startDialog(); });
+    simMenu->addAction(tr("&Start simulation..."), this, [this] { flow_->showStart(); });
     simMenu->addAction(runAction_);
     simMenu->addAction(runAllAction_);
     simMenu->addAction(inspector_->runToCursorAction());
@@ -475,6 +489,7 @@ void SimWindow::buildUi() {
     });
 
     QMenu* tools = menuBar()->addMenu(tr("&Tools"));
+    flow_->addMenuActions(tools);
     tools->addAction(tr("&Compile libraries..."), this, [this] { showCompileLibraries(); });
 
     buildTranscriptMenu();
@@ -650,6 +665,8 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         tempFiles_ << QString::fromStdString(f.path);
     }
 
+    enterWaveSetup(lineBreakpointKey(vsimArgs), vsimArgs.isEmpty() ? QString() : vsimArgs.last());
+    leaveWaveFile();
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
     store_ = std::make_shared<WaveStore>();
     reader_ = std::make_unique<LiveReader>(liveFile_.toStdString());
@@ -725,7 +742,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     lineBreakpointsChanged();
     inspector_->started(indices.mid(sent.size()));
 
-    setWindowTitle(tr("lvdsim - %1").arg(vsimArgs.isEmpty() ? QString() : vsimArgs.last()));
+    setWindowTitle(tr("lvdsim - %1").arg(designOf(vsimArgs)));
     pollTimer_.start();
     previousArgs_ = vsimArgs;
     saveSession();
@@ -852,6 +869,8 @@ void SimWindow::relaunchSimulation() {
             ++i;
             continue;
         }
+        if (lastArgs_[i].startsWith(QLatin1String("-do=")))
+            continue;
         args << lastArgs_[i];
     }
     const QStringList keep =
@@ -935,7 +954,10 @@ NvcSession::WaitDecision SimWindow::askWaitOrKill(NvcSession::Unresponsive what,
 
 void SimWindow::sendCommand(const QString& command) {
     if (!session_.running()) {
-        transcript_->appendNote(tr("** No simulation is running (Simulation > Start)."));
+        if (waveFileOpen())
+            waveFileCommand(command, false);
+        else
+            transcript_->appendNote(tr("** No simulation is running (Simulation > Start)."));
         return;
     }
     inspector_->commandSent(command);
@@ -1044,6 +1066,10 @@ void SimWindow::onBusyChanged(bool busy) {
                 probeStop();
             refreshProcesses();
             refreshBreakpoints();
+        }
+        if (waveSetupPending_) {
+            pollNow(); // the signals of the design
+            restorePendingWaveSetup();
         }
         inspector_->idle();
     }
@@ -1249,9 +1275,8 @@ void SimWindow::stepStatement(StepKind kind) {
 // ---- line breakpoints ------------------------------------------------------------------------------
 
 QString SimWindow::lineBreakpointKey(const QStringList& vsimArgs) {
-    // A design is the working directory and the unit it simulates (the last argument).
-    const QString id =
-        QDir::currentPath() + QLatin1Char('|') + (vsimArgs.isEmpty() ? QString() : vsimArgs.last());
+    // A design is the working directory and the unit it simulates (the last argument but for plus arguments).
+    const QString id = QDir::currentPath() + QLatin1Char('|') + designOf(vsimArgs);
     return QStringLiteral("debug/lineBreakpoints/") +
            QString::fromLatin1(
                QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
@@ -1714,6 +1739,10 @@ void SimWindow::noteWaitingCommand() {
 }
 
 void SimWindow::sendTypedCommand(const QString& command) {
+    if (!session_.running() && waveFileOpen()) {
+        waveFileCommand(command, true);
+        return;
+    }
     const int index = session_.commandsSent();
     sendCommand(command);
     static const QRegularExpression script(QStringLiteral("^\\s*(do|source)\\b"));
@@ -1758,7 +1787,7 @@ void SimWindow::onCommandEntered(const QString& command) {
     } else if (first == "quit" || first == "exit") {
         close();
     } else if (first == "vlib" || first == "vmap" || first == "vdir" || first == "vdel" || first == "vcom" ||
-               first == "vlog") {
+               first == "vlog" || first == "vopt") {
         transcript_->appendNote("> " + trimmed);
         runExternalTool(first, words.mid(1));
     } else {
@@ -1779,10 +1808,9 @@ void SimWindow::runExternalTool(const QString& tool, const QStringList& args) {
     if (!env_.nvcDllDir.empty())
         e.insert("PATH", QString::fromStdString(env_.nvcDllDir) + QDir::listSeparator() + e.value("PATH"));
     p->setProcessEnvironment(e);
-    connect(p, &QProcess::readyRead, this,
-            [this, p] { transcript_->append(QString::fromUtf8(p->readAll()).replace("\r\n", "\n")); });
+    connect(p, &QProcess::readyRead, this, [this, p] { transcript_->append(decodeToolText(p->readAll())); });
     connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus) {
-        transcript_->append(QString::fromUtf8(p->readAll()).replace("\r\n", "\n"));
+        transcript_->append(decodeToolText(p->readAll()));
         transcript_->appendNote(code == 0 ? tr("(done)") : tr("(failed with exit code %1)").arg(code));
         refreshLibraries();
         p->deleteLater();
@@ -1803,7 +1831,10 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
     }
     // "add wave ..." etc. need the signal definitions, which are in the stream before the shell is ready
     pollNow();
-    const bool byScript = !typedCommands_.contains(commandIndex);
+    windowCommand(words, !typedCommands_.contains(commandIndex));
+}
+
+bool SimWindow::windowCommand(const QStringList& words, bool byScript) {
     if (words.size() >= 2 && words[0] == "add" && words[1] == "wave") {
         applyingScript_ = byScript;
         addWaveNotice(words.mid(2));
@@ -1813,11 +1844,11 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         const auto req = parseAddWave(toStd(words.mid(2)));
         if (!req.ok()) {
             transcript_->appendNote("** " + QString::fromStdString(req.error()));
-            return;
+            return true;
         }
         if (list_->model()->store() == nullptr) {
             transcript_->appendNote(tr("** add list: the design has no signal definitions yet"));
-            return;
+            return true;
         }
         QString why;
         if (list_->addList(req.value(), &why) == 0)
@@ -1827,7 +1858,7 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         const auto req = parseAddMem(toStd(words.mid(2)));
         if (!req.ok()) {
             transcript_->appendNote("** " + QString::fromStdString(req.error()));
-            return;
+            return true;
         }
         showMemoryDock();
         QString err;
@@ -1851,7 +1882,12 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
         applyingScript_ = byScript;
         deleteNotice(words);
         applyingScript_ = false;
+    } else if (words[0] == "wave" || words[0] == "configure" || words[0].startsWith("WaveRestore")) {
+        viewNotice(words);
+    } else {
+        return false;
     }
+    return true;
 }
 
 void SimWindow::addWaveNotice(const QStringList& words) {
@@ -1871,6 +1907,9 @@ void SimWindow::addWaveNotice(const QStringList& words) {
             return;
         }
     }
+    makeRoomForScript([&](lvd::wave::DisplayModel& m) {
+        return lvd::wave::applyAddWave(m, wave_->space(), req.value(), nullptr);
+    });
     if (wave_->addWaveSignals(req.value()) == 0 && !req.value().divider)
         transcript_->appendNote(wave_->lastEditError().isEmpty()
                                     ? tr("** add wave: no signal matches")
@@ -1903,6 +1942,7 @@ void SimWindow::pollNow() {
 
     if (r.definitionsCompleted) {
         wave_->setStore(store_);
+        retimeDatasets();
         objects_->setStore(store_.get());
         transcript_->completer().setStore(store_.get());
         list_->setStore(store_);
@@ -1926,6 +1966,8 @@ void SimWindow::pollNow() {
 }
 
 bool SimWindow::waitUntilIdle(int timeoutMs) {
+    if (!session_.running() && waveFileOpen())
+        return waitForWaveFile(timeoutMs);
     if (!session_.running() && finished_) {
         pollNow();
         return true;
@@ -2035,6 +2077,8 @@ void SimWindow::updateStatus() {
         state = session_.busy()    ? tr("Running...")
                 : stoppedAtSource_ ? tr("Stopped at a source line")
                                    : tr("Ready");
+    else if (waveFileOpen())
+        state = tr("Waveform file, no simulation: %1").arg(waveFilePath());
     else if (finished_)
         state = tr("Simulation ended");
     else
@@ -2046,8 +2090,9 @@ void SimWindow::updateStatus() {
         // the one to show.
         timeLabel_->setText(tr("Now: %1").arg(formatFemtoseconds(lastStop_.nowFs)));
     } else if (store_ && storeAttached_) {
-        timeLabel_->setText(tr("Now: %1").arg(QString::fromStdString(
-            formatTime(static_cast<double>(store_->endTime()), store_->timescaleExponent()))));
+        timeLabel_->setText((waveFileOpen() ? tr("End: %1") : tr("Now: %1"))
+                                .arg(QString::fromStdString(formatTime(static_cast<double>(store_->endTime()),
+                                                                       store_->timescaleExponent()))));
     } else {
         timeLabel_->setText({});
     }
@@ -2058,6 +2103,7 @@ void SimWindow::updateStatus() {
     const bool idle = live && !session_.busy();
     runAction_->setEnabled(live && !stopped);
     runAllAction_->setEnabled(live);
+    runLength_->setEnabled(!waveFileOpen());
     stopAction_->setEnabled(live);
     // Also while a break is pending: pressed again it offers to kill the simulator.
     breakAction_->setEnabled(session_.canInterrupt() || (live && session_.interruptPending()));
@@ -2072,17 +2118,6 @@ void SimWindow::updateStatus() {
     inspector_->updateActions();
 }
 
-void SimWindow::startDialog() {
-    bool ok = false;
-    const QString text = QInputDialog::getText(
-        this, tr("Start simulation"),
-        tr("vsim options and design unit, e.g.  -do \"add wave -r /*; run 100 ns\" work.top"),
-        QLineEdit::Normal, (lastArgs_.isEmpty() ? previousArgs_ : lastArgs_).join(' '), &ok);
-    if (!ok || text.trimmed().isEmpty())
-        return;
-    startChosenDesign(toQt(parseTclList(text.toStdString())));
-}
-
 void SimWindow::closeEvent(QCloseEvent* e) {
     if (!maybeSaveProject()) {
         e->ignore();
@@ -2092,6 +2127,7 @@ void SimWindow::closeEvent(QCloseEvent* e) {
         e->ignore();
         return;
     }
+    storeWaveSetup();
     saveSession();
     pollTimer_.stop();
     session_.stop();
@@ -2102,8 +2138,10 @@ void SimWindow::closeEvent(QCloseEvent* e) {
 // Libraries, session, wave format
 
 void SimWindow::refreshLibraries() {
+    flow_->reloadMappings();
     libraryInfos_ = lvd::tools::scanLibraries(planContext(), ".");
     library_->setLibraries(libraryInfos_);
+    flow_->librariesChanged();
 }
 
 lvd::tools::Context SimWindow::planContext(QStringList* extraArgs, const QStringList& userArgs) const {
@@ -2322,8 +2360,7 @@ void SimWindow::restoreSession() {
 }
 
 void SimWindow::openDatasetDialog() {
-    const QString p = QFileDialog::getOpenFileName(this, tr("Open dataset"), {},
-                                                   tr("FST waveforms (*.fst);;All files (*)"));
+    const QString p = QFileDialog::getOpenFileName(this, tr("Open dataset"), {}, waveFileFilter());
     if (!p.isEmpty() && !openDataset(p))
         QMessageBox::warning(this, tr("Open dataset"), lastError_);
 }
@@ -2351,32 +2388,37 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
         if (dsName.isEmpty() || !dsName[0].isLetter())
             dsName.prepend(QLatin1String("ds_"));
     }
-    if (wave_->datasetNames().contains(dsName))
-        return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    auto loaded = lvd::wave::loadFst(path.toStdString());
-    QApplication::restoreOverrideCursor();
-    if (!loaded.ok())
-        return fail(tr("open dataset: %1").arg(QString::fromStdString(loaded.error())));
-    auto st = std::make_shared<WaveStore>(std::move(loaded).value());
-    if (store_ && st->timescaleExponent() != store_->timescaleExponent()) {
-        auto re = lvd::wave::retimeStore(*st, store_->timescaleExponent());
-        if (!re.ok())
-            return fail(tr("open dataset: %1").arg(QString::fromStdString(re.error())));
-        st = std::make_shared<WaveStore>(std::move(re).value());
+    if (const auto open = datasets_.find(dsName); open != datasets_.end()) {
+        if (!open->restored)
+            return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
+        if (open->file == fi.absoluteFilePath()) { // named again by a script or the command line
+            open->restored = false;
+            return true;
+        }
     }
-    const QString err = wave_->addDataset(dsName, st);
-    if (!err.isEmpty())
-        return fail(tr("open dataset: %1").arg(err));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const WaveFileContents loaded = readWaveFile(path);
+    QApplication::restoreOverrideCursor();
+    if (!loaded.store)
+        return fail(tr("open dataset: %1").arg(loaded.error));
+    if (datasets_.contains(dsName)) // a restored one, of another file
+        closeDataset(dsName);
+    datasets_.insert(dsName, {fi.absoluteFilePath(), loaded.store, waveSetupKey_});
+    if (QString why; !showDataset(dsName, &why)) {
+        datasets_.remove(dsName);
+        return fail(tr("open dataset: %1").arg(why));
+    }
     transcript_->appendNote(tr("Dataset %1: %2 (%3 signals); add its signals with add wave %1:/path")
                                 .arg(dsName, path)
-                                .arg(st->signalCount()));
+                                .arg(loaded.store->signalCount()));
+    noteFileWarnings(loaded.warnings);
     return true;
 }
 
 bool SimWindow::closeDataset(const QString& name) {
     lastError_.clear();
-    if (!wave_->removeDataset(name)) {
+    wave_->removeDataset(name);
+    if (datasets_.remove(name) == 0) {
         lastError_ = tr("no dataset named %1").arg(name);
         return false;
     }

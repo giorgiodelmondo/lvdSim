@@ -42,6 +42,16 @@ std::wstring widen(const std::string& s) {
     return w;
 }
 
+std::string narrow(const std::wstring& w) {
+    if (w.empty())
+        return {};
+    const int len =
+        WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), len, nullptr, nullptr);
+    return out;
+}
+
 // Quoting rules of CommandLineToArgvW / the MSVC runtime.
 std::wstring quoteArg(const std::wstring& a) {
     if (!a.empty() && a.find_first_of(L" \t\n\v\"") == std::wstring::npos)
@@ -296,13 +306,38 @@ std::string executablePath() {
     const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(sizeof buf / sizeof buf[0]));
     if (n == 0)
         return {};
-    const int len = WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(len), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(n), out.data(), len, nullptr, nullptr);
+    return narrow(std::wstring(buf, n));
+}
+
+std::vector<std::string> programArguments(int argc, char** argv) {
+    // From main's own arguments and not from GetCommandLineW: the C runtime has expanded *.vhd in them.
+    std::vector<std::string> out;
+    for (int i = 1; i < argc; ++i) {
+        const int n = MultiByteToWideChar(CP_ACP, 0, argv[i], -1, nullptr, 0);
+        std::wstring w(static_cast<std::size_t>(n), L'\0');
+        MultiByteToWideChar(CP_ACP, 0, argv[i], -1, w.data(), n);
+        w.resize(w.empty() ? 0 : w.size() - 1); // the terminating zero
+        out.push_back(narrow(w));
+    }
     return out;
 }
 
+std::string environmentValue(const char* name) {
+    bool present = false;
+    std::wstring v = getEnv(widen(name).c_str(), &present);
+    return present ? narrow(v) : std::string();
+}
+
 #else // POSIX
+
+std::vector<std::string> programArguments(int argc, char** argv) {
+    return {argv + 1, argv + argc};
+}
+
+std::string environmentValue(const char* name) {
+    const char* v = getenv(name);
+    return v != nullptr ? v : "";
+}
 
 namespace {
 

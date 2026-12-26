@@ -4,6 +4,12 @@
 #include <fstream>
 #include <libraries.hpp>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 using namespace lvd::tools;
 namespace fs = std::filesystem;
 
@@ -183,6 +189,24 @@ TEST_CASE("only a directory that is an nvc library is deleted") {
         REQUIRE_FALSE(deleteLibrary(path("lib")).empty());
         REQUIRE(fs::exists(t.root / "lib/WORK.T"));
     }
+    SECTION("nvc works with it: nothing is deleted") {
+#ifdef _WIN32
+        // as nvc opens it: others may read and write it
+        std::ifstream held(t.root / "lib/_NVC_LIB", std::ios::binary);
+#else
+        const int fd = open((t.root / "lib/_NVC_LIB").c_str(), O_RDONLY);
+        REQUIRE(flock(fd, LOCK_SH) == 0);
+#endif
+        REQUIRE(deleteLibrary(path("lib")).find("another program") != std::string::npos);
+        REQUIRE(fs::exists(t.root / "lib/WORK.T"));
+        REQUIRE(fs::exists(t.root / "lib/_index"));
+#ifdef _WIN32
+        held.close();
+#else
+        close(fd);
+#endif
+        REQUIRE(deleteLibrary(path("lib")).empty());
+    }
     SECTION("no marker, not there, not a directory") {
         put("plain/WORK.T", "FBUFZ-");
         REQUIRE(deleteLibrary(path("plain")).find("not an nvc library") != std::string::npos);
@@ -190,4 +214,24 @@ TEST_CASE("only a directory that is an nvc library is deleted") {
         REQUIRE_FALSE(deleteLibrary(path("missing")).empty());
         REQUIRE_FALSE(deleteLibrary(path("lib/WORK.T")).empty());
     }
+}
+
+TEST_CASE("the kinds of the units of a library are read from nvc --list") {
+    const auto units = parseUnitList("WORK.TB                  : Entity\n"
+                                     "WORK.TB-SIM              : Architecture\r\n"
+                                     "WORK.CFG : Configuration\n"
+                                     "WORK.P : Package\n"
+                                     "WORK.M : Verilog\n"
+                                     "** Note: something else\n\n");
+    const auto kind = [&](const std::string& name) {
+        for (const auto& u : units)
+            if (u.name == name)
+                return u.kind + (u.canBeTop() ? "+" : "-");
+        return std::string("none");
+    };
+    REQUIRE(kind("tb") == "Entity+");
+    REQUIRE(kind("cfg") == "Configuration+");
+    REQUIRE(kind("p") == "Package-");
+    REQUIRE(kind("m") == "Verilog+");
+    REQUIRE(parseUnitList("** Fatal: no such library\n").empty());
 }

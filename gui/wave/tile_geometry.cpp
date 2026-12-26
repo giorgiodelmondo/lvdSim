@@ -58,6 +58,16 @@ int visibleColumns(const TileRequest& r) {
     return n;
 }
 
+/// First change to draw when `lo` is the first one in a tile or column. A signal often gets several values in
+/// its very first time step (U, then the value of the first delta cycles): only the last one is ever held,
+/// and no level comes before it that an edge could start from. O(log n).
+std::size_t skipInitialDeltas(const RowSource& src, std::size_t lo) {
+    if (lo != 0 || src.count() == 0)
+        return lo;
+    const Time first = src.time(0);
+    return src.changesIn(first, first + 1).second - 1;
+}
+
 Rgba withAlpha(const QColor& c, int alpha) {
     QColor x = c;
     x.setAlpha(alpha);
@@ -139,7 +149,8 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
 
         // At least one edge in this column.
         flush(x - 1);
-        const std::size_t n = hi - lo;
+        const std::size_t from = skipInitialDeltas(src, lo);
+        const std::size_t n = hi - from;
         if (n >= 3) { // too dense to resolve: solid block
             g.vspan(x, hiY, loY, Rgba::from(pal.dense));
             run = {};
@@ -154,7 +165,7 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
         };
         if (lo > 0)
             include(levelOf(src.scalar(lo - 1)));
-        for (std::size_t i = lo; i < hi; ++i)
+        for (std::size_t i = from; i < hi; ++i)
             include(levelOf(src.scalar(i)));
         const Level last = levelOf(src.scalar(hi - 1));
         g.vspan(x, std::min(yMin, yMax), std::max(yMin, yMax), colourFor(last));
@@ -211,7 +222,7 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const std::size_t total = src.count();
     if (lo > 0)
         segs.push_back({-inf, lo < total ? static_cast<double>(src.time(lo)) : tail, lo - 1});
-    for (std::size_t i = lo; i < hi; ++i) {
+    for (std::size_t i = hi > lo ? skipInitialDeltas(src, lo) : lo; i < hi; ++i) {
         const double t1 = i + 1 < total ? static_cast<double>(src.time(i + 1)) : tail;
         segs.push_back({static_cast<double>(src.time(i)), t1, i});
     }

@@ -19,8 +19,57 @@ All notable changes to this project are documented here. The format follows
 - GUI: **Run to cursor** (Ctrl+F10, toolbar, Simulation and Wave menus, wave context menu).
 - GUI: the value of a name as a tool tip in the Source dock.
 
+- GUI: waveform files without a simulation, FST and VCD: File > Open waveform file, `lvdsim-gui run.vcd`, `vsim -view run.fst`, or a file
+  dropped on the window. The file is read again when it changes; rows, cursors and zoom stay. Datasets can be VCD files too.
+- GUI: Ctrl+drag zooms to a range, `C` between two cursors, Backspace and Shift+Backspace go back and forth through the zooms.
+- GUI: cursors have names and can be locked; the distance between two cursors is also shown as a frequency.
+- GUI: row names with the full path, the name alone or the last levels (Wave > Row names).
+- GUI: select all, copy, paste and find rows.
+- GUI: the wave window of each design and waveform file (rows, cursors, zoom, column widths, datasets) comes back at the next start;
+  File > Restore the wave window of each design switches it off.
+- GUI: fixed point radix, signed and unsigned (`-radix sfixed8`).
+- GUI: File > Export waveform image writes the wave window as a PDF (shapes and text) or PNG, with light colours for paper.
+- `wave zoom`, `wave cursor`, `configure wave`, `WaveRestoreZoom` and `WaveRestoreCursors` control the wave window.
+- GUI: **Start simulation** dialog: top units with their kinds (configurations and several tops too), generics with types and defaults, SDF files,
+  coverage, libraries, startup script and other options. It shows the `vsim` command and remembers the choices of each design. Library >
+  Simulate... opens it, Simulate now starts at once.
+- GUI: **Compile files** dialog (Tools menu) for VHDL, Verilog and SystemVerilog: order, library, standard, defines, include folders, options.
+  It shows the `vcom` and `vlog` commands, errors go to the Problems dock, and the last compilations can be repeated.
+- GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
+- GUI: projects are edited in the window: libraries, order, options of files, tests with generics, seeds and time limit, and settings.
+- Plus arguments for the design: `vsim +FAST "+NAME=two words" work.tb` hands them to `$test$plusargs` and `$value$plusargs`, in batch mode, in
+  the GUI (kept by Restart, a field in Start simulation) and in the tests of a project. Options of vsim such as `+acc` are taken out first.
+- `when {condition} {commands}`, `nowhen` and `stop`; `bp file line -cond {condition} -hits n`. Names and values are written as in `force`.
+- `onbreak`, `onerror`, `resume` and `abort` decide what a script does after a break or an error. `run -continue` goes on to the end of the
+  run that a break ended, and a script can use `step` and look at values while a process is stopped.
+- `vsim -c -do script.do` without a design: the script can call `vlib`, `vmap`, `vcom`, `vlog` and `vopt`, load a design with `vsim`, and
+  load another one after it.
+- `vopt top -o name`: there is no optimisation step, but `vsim name` finds the design with its options.
+- `find signals` takes `-in`, `-out`, `-inout`, `-internal`, `-ports` and several patterns; `find instances`, `find blocks` and `find nets` are new.
+- `examine` prints slices (`/q(3 downto 0)`) and whole records. `radix define` gives values names.
+- `transcript on` and `off` show or hide the commands of a script; `transcript file` writes a log in batch mode.
+- GUI: the console completes the new commands and their options.
+
 ### Changed
 - GUI: a saved window layout of an earlier version is replaced by the default layout once, because of the new docks.
+- A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
+- `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
+- `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.
+- GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
+- GUI: opening a project in another folder reads the library mappings of `lvdsim.ini` in that folder, as the tools do there; the mappings
+  of the folder the program was started in no longer apply.
+
+### Fixed
+- The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
+- At some zoom positions the traces had a gap of one pixel column every 256 pixels.
+- `vsim` runs every `-do` it is given, in that order, also in the GUI; before, it ran the first and ignored the others.
+- GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
+- A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
+- File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
+- `do` and `-do` accept scripts with accented letters in their names and contents (UTF-8 or the encoding of the system).
+- GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.
+- GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
+- Rows of signals with escaped names (`\a.b`, `\x/y`) were lost when a saved wave format was loaded.
 
 ## [0.2.1] - 2026-12-25
 

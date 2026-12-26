@@ -9,12 +9,14 @@
 #include "sim/parsers/json_replies.hpp"
 #include "wave/render_policy.hpp"
 
+#include <lvdwave/display_model.hpp>
 #include <lvdwave/live_reader.hpp>
 #include <lvdwave/store.hpp>
 
 #include <QDateTime>
 #include <QHash>
 #include <QMainWindow>
+#include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <QStringList>
@@ -39,6 +41,7 @@ class BreakpointPane;
 class CallStackPane;
 class CompileLibsDialog;
 class CoveragePane;
+class DesignFlow;
 class DocumentViewer;
 class LibraryPane;
 class ListWindow;
@@ -54,6 +57,7 @@ class SimInspector;
 class SourcePane;
 class StructurePane;
 class TranscriptWidget;
+class WaveFile;
 class WaveToolBar;
 class WaveWidget;
 
@@ -146,6 +150,10 @@ public:
     /// Gutter click: sets a line breakpoint, or removes the one on that line. Kept in the settings for the
     /// design and sent to the simulator when it runs (else at the next start). Returns true when it was set.
     bool toggleLineBreakpoint(const QString& file, int line);
+    /// Sets a line breakpoint in a file named as `breakpoint add` takes it: a path, or the last components of
+    /// one ("dut.vhd"). A file that is not found from the current directory is looked up by the simulator, or
+    /// among the files of the open project; a name nobody knows is reported in the transcript.
+    void addLineBreakpoint(const QString& file, int line);
     void setLineBreakpointEnabled(const QString& file, int line, bool enabled);
     void deleteLineBreakpoint(const QString& file, int line);
     /// Condition, first hit that stops (0: every one) and commands of a line breakpoint, which is set if
@@ -273,6 +281,9 @@ public:
     static constexpr const char* kRecentProjectsKey = "project/recent";
     static constexpr int kRecentProjectsLimit = 8;
 
+    /// The Compile and Start Simulation dialogs and the work on libraries (Tools menu, Library pane).
+    DesignFlow* flow() const noexcept { return flow_; }
+
     LibraryPane* library() const noexcept { return library_; }
     StructurePane* structure() const noexcept { return structure_; }
 
@@ -333,7 +344,9 @@ public:
     /// did not save them since. Closing the window, or starting another design, then asks whether to save.
     bool waveSetupUnsaved() const;
     struct WaveSetupAnswer {
-        enum Choice { Save, Discard, Cancel } choice = Cancel;
+        /// Keep: no file; the rows come back with the design (restoreWaveSetups()). With Discard the design
+        /// comes back as it was before.
+        enum Choice { Save, Discard, Cancel, Keep } choice = Cancel;
         bool dontAskAgain = false;
         QString file; ///< where to save; empty: ask
     };
@@ -345,6 +358,14 @@ public:
     void setAskToSaveWaveSetup(bool on);
     bool askToSaveWaveSetup() const;
     static constexpr const char* kAskSaveWaveKey = "wave/askToSaveRows";
+    /// File > Restore the wave window of each design (kept in the settings, on at first): rows, cursors,
+    /// zoom, column widths and datasets are stored when the window closes or another design or waveform file
+    /// is opened, and shown again at the first prompt of the next start. Rows that are there already (the
+    /// startup script added them) stay, and a script that adds rows later replaces the restored ones, so that
+    /// a `do wave.do` out of habit does not double them.
+    bool restoreWaveSetups() const;
+    void setRestoreWaveSetups(bool on);
+    static constexpr const char* kRestoreWaveKey = "wave/restoreSetups";
     /// Starts a simulation chosen by the user: asks about unsaved wave rows first when the design is another
     /// one. False when the user cancelled or it did not start.
     bool startChosenDesign(const QStringList& vsimArgs);
@@ -380,7 +401,28 @@ public:
     /// Returns false (and sets lastError()) if a name is unknown or the edit was refused.
     bool applyWaveOp(const QString& op);
 
+    // ---- a waveform file without a simulation (sim_window_wavefile.cpp) ------------------------------
+    /// Shows a finished waveform (FST or VCD): its hierarchy in Sim and Objects, its signals in the wave,
+    /// List and Memory windows. There are no run commands then; a simulation that is started closes the file.
+    /// The rows stay when the file has at least one of their signals. While a simulation runs, the file is
+    /// opened as a dataset next to it instead. False (reported, lastError()) if it cannot be read: nothing
+    /// changes.
+    bool openWaveFile(const QString& path);
+    /// The same for a file the user chose: asks about unsaved wave rows first.
+    bool openChosenWaveFile(const QString& path);
+    void closeWaveFile();
+    /// Reads the file again in the background; rows, cursors and zoom stay. Done by itself when the file
+    /// changes, unless switched off (File menu, kAutoReloadKey). waveFileReloaded() follows.
+    void reloadWaveFile();
+    bool waveFileOpen() const;
+    QString waveFilePath() const;
+    WaveFile* waveFile() const noexcept { return waveFile_; }
+    bool waitForWaveFile(int timeoutMs = 30000); ///< until a reload in progress ended
+    static constexpr const char* kAutoReloadKey = "wave/autoReload";
+    static constexpr const char* kNameLevelsKey = "wave/nameLevels";
+
 signals:
+    void waveFileReloaded();
     void simulationStarted();
     /// A run or step reply was read (a breakpoint hit is `reply.breakpoint`).
     void stopped(const lvd::gui::RunReply& reply);
@@ -399,12 +441,15 @@ protected:
 
 private:
     friend class SimInspector; // the part of this window that has the values, forces and conditions
+    friend class DesignFlow;
     /// The wait policy of the session: a Wait / Kill dialog, or the automatic answer when dialogs are off.
     NvcSession::WaitDecision askWaitOrKill(NvcSession::Unresponsive what, int waitedMs);
     void applyRenderDecision(const RenderDecision& d);
     void syncRenderer();
     void buildUi();
     void onNotice(const QStringList& words, int commandIndex);
+    /// add, delete, view, wave ... on this window; false for another command.
+    bool windowCommand(const QStringList& words, bool byScript);
     void addWaveNotice(const QStringList& words);
     void deleteNotice(const QStringList& words);
     /// A command typed in the console: the rows it adds or deletes are changes of the user.
@@ -453,9 +498,46 @@ private:
     bool saveWaveFormatDialog();
     void loadWaveFormatDialog();
     void loadLayout();
-    void startDialog();
     void cleanupTemp();
     void openDatasetDialog();
+    // waveform file without a simulation (sim_window_wavefile.cpp)
+    void setupWaveFile();
+    void addWaveFileActions(QMenu* file);
+    void viewNotice(const QStringList& words);
+    void waveFileCommand(const QString& line, bool typed);
+    enum class FileCommand { Done, Unknown, Quit };
+    /// One command while a waveform file is open and nothing simulates.
+    FileCommand waveFileCommandWords(const QStringList& words, bool typed);
+    /// `do FILE` on a waveform file: the rows and the view as loadWaveFormat(), the other commands in their
+    /// order. What needs a simulation is passed over, and told. Quit when the script said so.
+    FileCommand runWaveFileScript(const QString& path);
+    void writeFormatCommand(const QStringList& words);
+    bool applyWaveFormat(const std::string& script, const QString& path); ///< the text of a format file
+    void showFileStore(const std::shared_ptr<lvd::wave::WaveStore>& store, bool sameFile);
+    void noteFileWarnings(const QStringList& warnings);
+    /// The messages not told yet since the file was opened or reloaded by hand; line numbers and counts do
+    /// not make a new one. A growing file is read again and again.
+    QStringList untold(const QStringList& messages);
+    /// Closes the file as closeWaveFile() does, without a word (a simulation starts).
+    void leaveWaveFile();
+    /// Datasets count time in the unit of the current waveform: converts those that do not, always from what
+    /// was read, so that nothing is lost when the unit changes back.
+    void retimeDatasets();
+    bool showDataset(const QString& name, QString* why); ///< the original in the unit of the waveform
+    // the wave window of each design (sim_window_wave_restore.cpp)
+    void setupWaveRestore(QMenu* file);
+    static QString waveSetupKeyOf(const QString& what);
+    void enterWaveSetup(const QString& what, const QString& name); ///< a design or file is opened
+    void storeWaveSetup();
+    void restorePendingWaveSetup();
+    /// A script adds rows: they take the place of restored rows, and of those of the design shown before.
+    /// `add` does it to an empty model and tells how many rows came: with none, nothing goes.
+    void makeRoomForScript(const std::function<std::size_t(lvd::wave::DisplayModel&)>& add);
+    bool rowsOfAnotherDesign() const { return !waveRowsKey_.isEmpty() && waveRowsKey_ != waveSetupKey_; }
+    void clearRowsOfAnotherDesign();
+    QByteArray packedRows() const; ///< for the settings; empty when there are none or too many
+    /// What was opened after the question about unsaved rows failed: the rows are as unsaved as before.
+    void nothingOpened(bool edited);
     // wave setup (sim_window_wave_setup.cpp)
     bool maybeSaveWaveSetup(const QString& question);
     bool confirmDesign(const QStringList& vsimArgs);
@@ -490,6 +572,7 @@ private:
     void addProjectMenu();
     void addRecentProject(const QString& path);
     bool maybeSaveProject();
+    bool saveProject();
     void newProjectDialog();
     void openProjectDialog();
     void importProjectDialog();
@@ -515,6 +598,21 @@ private:
     std::shared_ptr<lvd::wave::WaveStore> store_;
     std::unique_ptr<lvd::wave::LiveReader> reader_;
     bool storeAttached_ = false;
+    WaveFile* waveFile_ = nullptr;
+    QSet<QString> toldOfFile_;             ///< see untold()
+    int scriptDepth_ = 0;                  ///< scripts that call scripts, see runWaveFileScript()
+    QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
+    QString waveRowsKey_; ///< the one the present rows were made or restored for (empty: before any)
+    bool waveSetupPending_ = false;        ///< its stored setup is still to be shown
+    bool waveSetupDiscarded_ = false;      ///< the user does not want the present one stored
+    bool waveRowsRestored_ = false;        ///< the rows are the stored ones, not touched since
+    struct OpenDataset {
+        QString file;                                         ///< absolute
+        std::shared_ptr<const lvd::wave::WaveStore> original; ///< as read, in the time unit of its file
+        QString key;           ///< the design or file it was opened for (as waveSetupKey_)
+        bool restored = false; ///< opened with a stored setup: one the user names wins
+    };
+    QMap<QString, OpenDataset> datasets_; ///< by name; also those the present time unit cannot show
     QStringList lastArgs_;
     QString tempDir_;
     QString liveFile_;
@@ -522,6 +620,7 @@ private:
     QStringList writtenFiles_; ///< waveform files the running simulation writes (never opened as datasets)
     bool dialogs_ = true;
     LibraryPane* library_ = nullptr;
+    DesignFlow* flow_ = nullptr;
     StructurePane* structure_ = nullptr;
     QString settingsFile_;
     WaveToolBar* waveToolBar_ = nullptr;

@@ -148,6 +148,32 @@ private slots:
         QVERIFY(w.transcript()->text().contains("no effect without --screenshot: --frame"));
     }
 
+    void breakpointWithABareFileName() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY(d.dir.isValid() && QDir(d.dir.path()).mkpath("rtl"));
+        QVERIFY(d.prepare(kCounter, "rtl/bare.vhd"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.setDialogsEnabled(false);
+        const bool started = w.startSimulation({"work.t"});
+        const GuiOptions o = parseGuiOptions(
+            {"--breakpoint", "bare.vhd:9", "--breakpoint", "nowhere.vhd:9", "--send", "run 50 ns"});
+        for (int again = 0; again < 2; ++again) { // the second time the breakpoint is there already
+            StartupActions actions(&w, o, !started);
+            QSignalSpy finished(&actions, &StartupActions::finished);
+            actions.start();
+            QVERIFY(finished.wait(20000));
+            QCOMPARE(w.lineBreakpoints().size(), 1);
+        }
+        const LineBreakpoint b = w.lineBreakpoints().items().front();
+        QVERIFY2(sameSourceFile(b.file, d.file("rtl/bare.vhd")), qPrintable(b.file));
+        QVERIFY(b.state == LineBreakpoint::State::Verified);
+        QCOMPARE(b.ids.size(), 1);
+        QVERIFY2(w.stoppedAtSource(), qPrintable(w.transcript()->text()));
+        QVERIFY(w.transcript()->text().contains("no breakpoint at nowhere.vhd:9"));
+    }
+
     void nothingIsSentToASimulationThatDidNotStart() {
         QTemporaryDir dir;
         SimWindow w(lvd::tools::discoverEnvironment(), dir.path() + "/s.ini");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // lvdsim-gui: the simulation window. Started by `vsim` without -c, or directly:
 //   lvdsim-gui [vsim options] [<library>.]<top>
+//   lvdsim-gui FILE.fst|FILE.vcd (a finished waveform, without a simulation)
 // `lvdsim-gui --help` lists the options (the table is in app/gui_options.cpp). With --screenshot the program
 // runs without user: it does what the options ask, saves the window as an image and exits (0, or the number
 // of the step that failed). Without it the window stays open and app/startup_actions.cpp does the options
@@ -9,6 +10,7 @@
 #include "app/compile_libs_dialog.hpp"
 #include "app/console_input.hpp"
 #include "app/coverage_pane.hpp"
+#include "app/design_flow.hpp"
 #include "app/gui_options.hpp"
 #include "app/objects_pane.hpp"
 #include "app/palette_repair.hpp"
@@ -33,6 +35,7 @@
 #include <QMenuBar>
 #include <QPainter>
 #include <QStringList>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTreeWidget>
 
@@ -95,6 +98,8 @@ int main(int argc, char** argv) {
     }
 
     bool simulationFailed = false;
+    if (!o.waveFile.isEmpty() && !w.openWaveFile(o.waveFile) && headless)
+        return 2;
     if (!o.vsimArgs.isEmpty()) {
         simulationFailed = !w.startSimulation(o.vsimArgs);
         if (simulationFailed && headless)
@@ -108,6 +113,30 @@ int main(int argc, char** argv) {
             wait.start();
             while (!d->nvcVersionKnown() && wait.elapsed() < 15000)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            const bool saved = d->grab().save(o.screenshot);
+            d->close();
+            w.close();
+            return saved ? 0 : 1;
+        }
+    }
+
+    if (!o.showDialog.isEmpty() && o.showDialog != "about" && o.showDialog != "compile-libs") {
+        QDialog* d = w.flow()->openNamed(o.showDialog);
+        if (d == nullptr) {
+            w.transcript()->appendNote(
+                QCoreApplication::translate("main", "** Warning: (lvdsim) no dialog named %1")
+                    .arg(o.showDialog));
+            if (headless)
+                return 13;
+        } else {
+            if (auto* pages = d->findChild<QTabWidget*>())
+                pages->setCurrentIndex(o.dialogPage);
+            if (o.dialogSize.isValid())
+                d->resize(o.dialogSize);
+        }
+        if (headless) {
+            w.flow()->finder().waitForIdle();
+            QCoreApplication::processEvents();
             const bool saved = d->grab().save(o.screenshot);
             d->close();
             w.close();
@@ -148,8 +177,7 @@ int main(int argc, char** argv) {
             const auto at = gui::splitLineSpec(b);
             if (!at)
                 return 8;
-            if (w.lineBreakpoints().indexOf(at->file, at->line) < 0)
-                w.toggleLineBreakpoint(at->file, at->line);
+            w.addLineBreakpoint(at->file, at->line);
             if (!w.waitUntilIdle())
                 return 3;
         }
@@ -220,6 +248,11 @@ int main(int argc, char** argv) {
         for (double t : o.cursors)
             w.wave()->addCursor(t);
         QCoreApplication::processEvents();
+        if (!o.exportWave.isEmpty())
+            if (const QString why = w.wave()->exportPicture(o.exportWave, {}); !why.isEmpty()) {
+                w.transcript()->appendNote("** " + why);
+                return 13;
+            }
         if (!o.processName.isEmpty()) {
             for (int i = 0; i < w.processes()->processCount(); ++i) {
                 const auto p = w.processes()->processes().at(i);

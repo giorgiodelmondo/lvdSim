@@ -222,7 +222,7 @@ The default set takes 3 to 4 seconds in all (sh and bat give the same table); ev
 - **Use these libraries in simulations** (checked by default): when the script ended with libraries compiled, the output folder is added to the **library folders**.
 
 Library folders are kept in the GUI settings (`libraries/folders`). Every simulation started from the window gets `-L <name>` for each library (a directory holding `_NVC_LIB`) found directly in one of them, and the
-library is mapped to its path without a `lvdsim.ini` entry (an entry of your own `lvdsim.ini` wins; a `-L` or `-work` of your own for the same name is not repeated). The Library dock lists these libraries (right-click a unit and choose Simulate to start it; double-click only expands), and the
+library is mapped to its path without a `lvdsim.ini` entry (an entry of your own `lvdsim.ini` wins; a `-L` or `-work` of your own for the same name is not repeated). The Library dock lists these libraries (right-click a unit and choose Simulate... or Simulate now to start it; double-click only expands), and the
 dialog shows the folders with a Remove button. So after compiling, `vsim work.top` started from the GUI sees `altera_mf`, `lpm`, `unisim` and the others at once; designs still have to be analysed with `vcom -L ...` as usual.
 
 If the script is not found (the GUI looks in `<program dir>/scripts/libs`, `<program dir>/../scripts/libs` and then upwards through the source tree) the dialog says so and Start stays disabled.

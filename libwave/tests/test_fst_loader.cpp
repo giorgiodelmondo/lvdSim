@@ -3,6 +3,8 @@
 #include <cstring>
 #include <filesystem>
 #include <lvdwave/fst_loader.hpp>
+#include <random>
+#include <string>
 
 extern "C" {
 #include <fstapi.h>
@@ -14,7 +16,8 @@ namespace {
 
 struct TempFile {
     std::filesystem::path path;
-    explicit TempFile(const char* name) : path(std::filesystem::temp_directory_path() / name) {
+    explicit TempFile(const char* name)
+        : path(std::filesystem::temp_directory_path() / (std::to_string(std::random_device{}()) + "-" + name)) {
         std::filesystem::remove(path);
     }
     ~TempFile() { std::filesystem::remove(path); }

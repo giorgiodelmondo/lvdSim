@@ -49,7 +49,7 @@ runtime DLLs that clash with the Qt runtime of the other programs.
 `lvdsim-0.2.1-win64-setup.exe` installs the same folder, per user by default (`%LOCALAPPDATA%\Programs\lvdsim`, no administrator
 rights) or for all users if you choose that in the first dialog. The **Select Additional Tasks** page has two check boxes:
 
-- **Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
+- **Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
   `nvc\bin`) to the user `PATH`, or to the system `PATH` for an all-users install, once; reinstalling does not add it twice and
   uninstalling removes only that entry. Untick it if you prefer to set `PATH` per terminal as above. Terminals that were already open
   keep the old `PATH`: open a new one after the installer finishes.
@@ -82,7 +82,7 @@ sh lvdsim-0.2.1-linux-x86_64.run
 ```
 
 It prints the licence summary (GPL-3.0-or-later), checks its checksum and installs into `~/.local/opt/lvdsim`. It creates symlinks
-for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
+for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
 `~/.local/share`. Your `PATH` and shell startup files are **not** changed; if `~/.local/bin` is not on your `PATH` the installer says so
 and prints the line to add:
 
@@ -108,7 +108,7 @@ cmake --build --preset mingw-debug
 ctest --preset mingw-debug
 ```
 
-Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vdir vdel vcom vlog vsim`). A build-tree run has
+Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vdir vdel vcom vlog vopt vsim`). A build-tree run has
 to be told where nvc is. Set this up once per shell; the rest of this tutorial assumes it whenever it says "build tree":
 
 ```sh
@@ -133,8 +133,9 @@ real-valued (analog-style) signals next to digital logic; there is no analog sol
 
 ### 2.1 Prepare the design (once)
 
-The window simulates compiled libraries, and it does not compile your sources when it starts. Compile from a terminal first;
-Verilog and SystemVerilog before VHDL, so that VHDL can instantiate them:
+The window simulates compiled libraries, and it does not compile your sources when it starts. Compile them from a terminal as below,
+or start `lvdsim-gui` in this folder and use the [Compile files dialog](#from-source-files-to-a-simulation-without-typing). Verilog and
+SystemVerilog come before VHDL, so that VHDL can instantiate them:
 
 ```sh
 cd examples/mixed_language
@@ -146,8 +147,8 @@ vcom -2008 -work work src/adc_model.vhd src/tb_mixed.vhd
 
 `vlib` prints `Creating library 'work'.` (`Library 'work' already exists.` if you run it again); the compilers print nothing when
 everything is fine. This is all the preparation there is: you do **not** run a simulation at this point. (Once a simulation is
-running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` can also be typed in the transcript line of the window; they run the same tools and the
-Library dock refreshes. The window itself cannot start without a compiled design.)
+running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vopt` can also be typed in the transcript line of the window; they run the same tools and the
+Library dock refreshes.)
 
 The example folder has `run.sh` and `run.bat` that do this compile step and then start the window of section 2.2 with `sim.do` in one go
 (`examples/mixed_language/run.sh`, or `run.bat`); closing the window ends the run. `run.sh --batch` is the batch flow of
@@ -247,6 +248,9 @@ brought back with the **View** menu.
   drawn red.
 - **Radix**: `add wave -radix hexadecimal|binary|signed|unsigned|ascii ...` (shown above as `sample_hex`, `events_bin`,
   `avg_signed`). `-label` renames a row, `-divider` adds a yellow separator line.
+- **Fixed point**: Radix > Signed fixed point... (or `-radix sfixed8`, `ufixed12`) reads the low bits of a vector as a fraction: with 8
+  fraction bits `0180` is `1.500`. The value is rounded to as many decimals as tell neighbouring values apart; Find value takes the same
+  numbers.
 - **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` with a time in femtoseconds on the command line): the value column shows each signal at cursor 1.
   With two cursors, the band between the ruler and the first row carries the labels `C1 400 ns`, `C2 1.1 us` and the delta
   `700 ns`. The same band holds the report arrows of [section 4](#4-reports-in-the-transcript-and-the-event-band), so labels never cover a wave.
@@ -258,6 +262,21 @@ brought back with the **View** menu.
 - Zoom with the magnifier buttons (or `+`, `-`, Ctrl+wheel, `F`), **Go to:** accepts `1500 ps` or `12.5 ns`. While the active
   cursor (the yellow one when there is only one) is in view, zooming keeps it where it is on the screen, so a cursor at 0 fs keeps
   the start of the run at the left edge; without a visible cursor the buttons zoom around the middle and the wheel around the pointer.
+
+- **Zoom to a range**: hold Ctrl and drag over the waves; Escape while dragging cancels. `C` shows what lies between the active cursor and
+  the next one. **Backspace** goes back to the zoom before, Shift+Backspace forth again (panning is not a step).
+- **Named and locked cursors**: Wave > Cursors (also in the context menu) names the active cursor and locks it. A locked cursor has a dashed
+  line and stays where it is: a click moves another cursor, or adds one. Between two cursors the label shows the time and, when there is
+  room, the frequency: `20 ns, 50 MHz`.
+- **Row names**: Wave > Row names shows the full path, the name alone or the last 2 to 4 levels. The tool tip of a name is always the full
+  path. The choice is kept for the next start; rows with a label of their own show the label.
+- **Many rows**: Ctrl+A selects all, Ctrl+C and Ctrl+V copy and paste rows (also as `add wave` commands from and to an editor). `/` opens a
+  field above the names that finds a row by a part of its name or a pattern with `*`; Enter goes to the next one, Escape closes it.
+- **Pictures for documents**: File > Export waveform image (also in the Wave menu) writes the wave window as a PDF with shapes and text, or as
+  a PNG. Choose the time (as in the window, the whole run, between the cursors, from - to), the rows in view or all rows, the width, and
+  light colours for paper or the colours of the window. In light colours, row colours that are too bright for white are darkened.
+- The same from the console or a script: `wave zoom range 100ns 250ns`, `wave zoom full|in|out|previous|next|cursors`,
+  `wave cursor add -time 100ns -name start -lock 1`, `wave cursor delete -all`, `configure wave -namecolwidth 200 -signalnamewidth 1`.
 
 #### Arranging signals: groups, dividers, rename, move
 
@@ -415,6 +434,27 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
 - Verilog memories (`reg [7:0] mem [0:1023]`) are not in the waveform yet, and loading or changing memory contents from the GUI needs
   simulator support that does not exist yet.
 
+### A waveform file without a simulation
+
+**File > Open waveform file...** (Ctrl+O), a file dropped on the window, `lvdsim-gui run.fst` or `vsim -view run.vcd` show a finished
+waveform, FST or VCD. Sim and Objects show the hierarchy of the file, and adding rows, cursors, Find value, expressions, compare, the List
+window, layouts and formats work as with a simulation. The status bar says `Waveform file, no simulation`; Run and the step buttons are
+off, and the console takes `add`, `delete`, `wave`, `configure wave`, `view`, `do`, `write format wave FILE` and `quit`. A script may hold
+other commands too: they are passed over, and the Transcript names them.
+
+- When the file changes (the simulation that writes it ran again), it is read again by itself once it has stopped growing: rows, cursors
+  and zoom stay. **File > Reload when the file changes** switches that off, **Reload waveform file** does it by hand. A file that cannot be
+  read, for example because it is not finished, leaves the old data in the window, with a line in the Transcript.
+- Each file has rows of its own, which come back when it is opened again. A file opened for the first time keeps the present rows if it has
+  at least one of their signals (another run of the same design), else the window starts empty.
+- A VCD file that was cut, for example because the simulation was killed, is shown up to the last whole line, with a warning. Warnings
+  are also given for a missing time unit, for times and numbers out of range, and for other oddities that leave the data usable.
+- A dataset with a finer time unit than the shown file has its times rounded for the display, with a warning; next to a file with a fine
+  unit they are exact again.
+- More files on the command line, or dropped together, are datasets next to the first one. While a simulation runs, a file is opened as a
+  dataset too.
+- Starting a simulation closes the file. The rows stay, so a recorded run and a new one can be looked at with the same rows.
+
 ### Expression signals, datasets and compare
 
 ![Expression rows computed from the counter, the handshake and the data bus](images/wave_expressions.png)
@@ -424,7 +464,7 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
   text while you type and names the column of an error. From the console: `add wave -expr {valid and ready} -label handshake`.
   Double-click the row's name to edit it. It follows the run, takes a radix, a colour and the analog display, and the edge and
   value searches work on it. `add list -expr {...}` puts one in the List window.
-- **File > Open dataset...** opens a finished FST file (for example a recording of a known good run) next to the simulation.
+- **File > Open dataset...** opens a finished FST or VCD file (for example a recording of a known good run) next to the simulation.
   Its signals are `ref:/tb/dut/q` in commands and expressions: `add wave ref:/cmp_tb/cnt`, `add wave -expr {cnt /= ref:/cmp_tb/cnt}`.
 - **Compare with dataset > ref** (context menu, on selected signals) adds the dataset's copy and a red compare row that is high
   where the two differ; **Compare waveforms...** compares whole waveforms (optionally one scope, with a time tolerance) and adds a
@@ -466,8 +506,8 @@ the simulation time it has reached: the kernel finishes the current time step, t
 the Memory windows show everything up to that time. Nothing is lost: **Run** (or `run 100 ns`) goes on from there, Run -all to the end,
 and time breakpoints you had set still apply, as after a breakpoint. Commands typed in the transcript while the run was going wait in the
 simulator's input and run right after the break. Break is only enabled while a run (or step) is going; at the prompt, and while a process is
-stopped at a source line (use Continue or the steps there), the simulator ignores it. In `vsim` scripts `run -continue` after a break is the
-default run, as after a time breakpoint.
+stopped at a source line (use Continue or the steps there), the simulator ignores it. `run -continue` after a break goes on to
+the end of the run that was broken; so it does after a time breakpoint and in `vsim` scripts.
 
 A process that loops without ever reaching a `wait` never gives control back to the kernel, so the run cannot end there. Pressing Break a
 second time then asks: **Wait** (press Break again later) or **Kill** the simulator (the waveform up to then stays on screen).
@@ -552,13 +592,46 @@ appears in the Breakpoints and Source docks.
 
 ![The transcript with coloured report lines, links to the source, and a three-line command being completed: Tab after /u_sub/ lists a and y](images/console_completion.png)
 
+### From source files to a simulation without typing
+
+![The Compile files dialog with the four sources of the mixed_language example](images/compile_files.png)
+
+**Tools > Compile files...** compiles VHDL, Verilog and SystemVerilog files. Add the files (or drop them on the dialog) and put them in the
+order they are compiled in; **Sort** puts each file after the files it uses. Choose the library: a new name is created in the current
+folder. The Options page has the VHDL standard, defines, include folders and the other common options, the Libraries page the other
+libraries the files use. The box at the bottom shows the `vcom` and `vlog` commands. **Compile** runs them; the output goes to the
+Transcript, errors and warnings also to the Problems dock, where a double-click opens the source. The dialog stays open for the next try,
+**Earlier** brings back one of the last ten compilations of this folder, and **Tools > Compile the last files again** repeats the last one
+without the dialog.
+
+![The Start simulation dialog: design units with their kinds, and the generics of the top unit](images/start_simulation.png)
+
+**Simulate...** in that dialog, **Simulation > Start simulation...** and **Simulate...** in the context menu of the Library dock open the
+Start simulation dialog:
+
+- **Design**: tick the unit to simulate, an entity, a module or a configuration. Several top units are possible; the first is the root. The
+  generics appear with their types and defaults. Write a value the way you would in the source; strings need no quotes, and an empty value
+  keeps the default. A value of the wrong type is explained at once. **Add by name** is for a generic of an instance (`/tb/dut/WIDTH`).
+  nvc cannot change the parameters of a Verilog top module: they are shown, but not editable.
+- **Libraries and coverage**: the libraries the design uses (`-L`), code coverage, memories in the waveform.
+- **Timing (SDF)**: SDF files with the instance they belong to and the delays to use; timing checks off.
+- **Script and options**: a script or commands to run when the design is loaded, and any other `vsim` option.
+
+The dialog shows the `vsim` command it stands for. The choices are remembered for each design in each folder: the dialog offers them again,
+**Simulate now** in the Library dock starts with them at once, and **Defaults** forgets them. There is no option for the time resolution, because
+nvc always works in femtoseconds.
+
+The context menu of the Library dock also creates, maps, unmaps and deletes libraries (it asks first, and refuses a library the running
+simulation uses or a folder that holds other files), and **Compile again** compiles the file of a unit with the options it was compiled with
+in the project or in the Compile dialog. A single unit cannot be deleted from a library: delete the library and compile again.
+
 ### Library, Sim and Objects docks
 
 ![Library, Objects and Sim docks side by side](images/docks_left.png)
 
 - **Library** lists the compiled units of `work` (and of every library folder, see [section 5](#5-vendor-libraries)): entity,
-  elaborated design. Double-click a unit or an architecture to see its source (it never starts a simulation; **Simulate** in the
-  context menu does).
+  elaborated design. Double-click a unit or an architecture to see its source (it never starts a simulation; **Simulate...** and
+  **Simulate now** in the context menu do, see the next section).
 - **Sim** is the instance tree of the elaborated design (`design` > `tb_mixed`, expandable). Selecting a scope chooses what Objects
   lists; double-click an instance to see its architecture (or module, or the block / generate statement).
 - **Objects** lists what the selected instance declares, with its value, type and width; the filter box accepts `*` and `?` (more in
@@ -710,6 +783,19 @@ already acts when it becomes true the next time. Conditions typed as `when {...}
 The check box switches a condition off and on, a double-click edits it. Conditions are kept with the design like line
 breakpoints and are set before the startup script runs. One the simulator refuses (a misspelt name) says why in the Status column.
 
+Conditions are commands too, typed in the transcript or in a startup script. The commands in the second pair of braces run
+each time the condition becomes true; without them the run ends there:
+
+```
+% when {/state = ERROR and /count > 5} {puts "error at $now, count [examine /count]"}
+% when -label full {/level = 16#40}
+% run 1 ms
+% nowhen full
+```
+
+`when` alone lists the conditions, `nowhen all` removes them, and `run -continue` goes on to the end of the 1 ms. Names, values and more
+examples: [command-compat.md](command-compat.md), "Conditions". Source line breakpoints can have a condition too, see the next section.
+
 ### The source debugger: line breakpoints, stepping, call stack and variables
 
 ![Stopped at a line breakpoint inside a procedure: yellow arrow in the Source gutter, Call Stack with the procedure and the process that called it, Locals with the values that changed since the last stop in red](images/source_debugger.png)
@@ -725,7 +811,8 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   Debug > Toggle breakpoint). A red dot appears; a second click removes it. Breakpoints belong to the design (working directory and top
   unit) and are kept in the settings: they come back the next time the design is started, and they are set again at every start and
   Restart, before the startup script runs (so `vsim -do "run -all"` stops at them). Without a simulation the dot is planned and sent
-  when one starts. `breakpoint add tb.vhd:28` typed in the transcript works too and shows up in the gutter and the list.
+  when one starts. `breakpoint add tb.vhd:28` typed in the transcript works too and shows up in the gutter and the list, and so does
+  `bp tb.vhd 28 -cond {count > 100} -hits 3`, which stops only when the condition is true there, from the third time on.
 - **Properties**: right-click the gutter (or **Properties...** in the Breakpoints dock) to stop only when a condition is true
   (`total > 100 and en = '1'`; names without `/` are looked up in the process that reaches the line), only from the n-th hit on, or to run
   commands at the stop.
@@ -867,10 +954,19 @@ of an existing script, and the mappings of `lvdsim.ini`, into a project). Openin
   amber out of date (with the reason: changed, options changed, depends on another file, not analysed yet), red failed, a dashed ring
   for a missing file. **Compile** (F7, Project > Compile out-of-date) analyses only the files that changed and the files that depend
   on them, in dependency order; **All** analyses everything, **Selected** the selected file and its dependents. **Add...**, **Remove**,
-  **Up** and **Down** edit the file list (also in the context menu). Double-click a file to open it in Source.
+  **Up** and **Down** edit the file list, for several selected files too; they also work on libraries and tests. Double-click a file to
+  open it in Source.
+- **Options...** opens the options of the selected files (library, language, standard, defines, include folders), of a library (name and
+  folder) or of a test (top unit, generics with their types and defaults, script or commands, seeds, time limit, expected output).
+  The context menu and the **Project** menu have **Add library...**, **Add test...** and **Project settings...**.
+- Saving keeps the comments and the keys lvdsim does not know. When the project file changes on disk, a bar in the dock offers
+  **Reload** and **Keep mine**; saving asks before it replaces the changed file.
 - Errors and warnings of an analysis go to the **Problems** dock; double-click a row to open the file at that line.
 - Double-click a test (or **Simulate**) to analyse what is out of date and start that test in the simulator, with its generics and
   script.
+
+![Dialog of a test: top unit, generics table, script, seeds, time limit](images/project_test.png)
+
 - **Regress** (Project > Run regression) runs the tests as batch simulations, several at a time, in the **Regression** dock: status,
   time, number of errors and the first message per run; **Rerun failed**, **Log** (opens the run's log in Source), **Wave** (opens the
   run's waveform as a dataset, when the project records waveforms), **Coverage** (the coverage merged over all runs, when the project
@@ -933,6 +1029,16 @@ add wave -radix unsigned {/tb_mixed/sample[7:0]}
 ...
 add wave -radix hex -label sample_hex {/tb_mixed/sample[7:0]}
 ```
+
+The end of the file keeps the column widths, the cursors with their names and the zoom, as `configure wave`, `wave cursor` and
+`wave zoom` commands. Versions before 0.3 load the rows and pass over these lines.
+
+You do not need a file only to find the window as you left it: rows, cursors, zoom, column widths and open datasets are kept for each
+design and each waveform file, and come back at its next start (**File > Restore the wave window of each design** switches it off). Rows
+that a startup script adds take the place of the restored ones, and so do the rows of a `do wave.do` as long as you have not changed the
+restored ones. When the window closes with changed rows, the question offers **Keep for the next start** beside saving to a file; with
+Discard the design comes back as it was before. The last 20 designs are kept, each with up to 32 KB of (packed) rows, which is some
+thousand; for more, save a wave format.
 
 Loading it into a fresh session of the same design (the transcript says `Loaded 10 row(s) from ...mixed_wave.do`) restores all rows:
 
@@ -1111,7 +1217,9 @@ in this order as soon as the simulator is idle, and the window stays. `lvdsim-gu
 
 Other options: `--send "cmd"` (repeatable, runs once the kernel is idle), `--process NAME`, `--transcript out.txt`, `--size W H`,
 `--hide-dock NAME` and `--show-dock NAME` (library, structure, objects, transcript, processes, breakpoints, source),
-`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog compile-libs [--dialog-vendor altera]
+`--open-menu View`, `--save-format f.do`, `--load-format f.do`, `--show-dialog NAME` (`about`, `compile`, `simulate:work.tb`, `new-library`, `map-library`,
+`project-settings`, `project-options`, `project-test`;
+with `--dialog-page N` and `--dialog-size WxH`), `--show-dialog compile-libs [--dialog-vendor altera]
 [--dialog-install DIR] [--dialog-out DIR] [--dialog-run]`. For the GPU renderer use the real platform: `QT_QPA_PLATFORM=windows`, the default policy (no
 `LVDSIM_RENDERER`) and no `QT_QPA_FONTDIR`; a window opens for a moment and `--screenshot` waits for the first GPU frame.
 

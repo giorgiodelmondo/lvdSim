@@ -18,6 +18,9 @@ add_library(lvdgui_wave STATIC
     wave/wave_widget.cpp
     wave/wave_widget_arrange.cpp
     wave/wave_widget_search.cpp
+    wave/wave_widget_view.cpp
+    wave/wave_widget_rows.cpp
+    wave/wave_export.cpp
     wave/find_value_dialog.cpp
     wave/wave_widget_derived.cpp
     wave/expression_dialog.cpp
@@ -43,6 +46,7 @@ add_library(lvdgui_app STATIC
     sim/output_filter.cpp
     sim/nvc_session.cpp
     sim/nvc_tool.cpp
+    sim/tool_text.cpp
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
     sim/parsers/object_replies.cpp
@@ -76,6 +80,14 @@ add_library(lvdgui_app STATIC
     app/unit_source.cpp
     app/coverage_pane.cpp
     app/compile_libs_dialog.cpp
+    app/dialog_parts.cpp
+    app/generics_table.cpp
+    app/unit_finder.cpp
+    app/start_sim_dialog.cpp
+    app/compile_job.cpp
+    app/compile_dialog.cpp
+    app/library_dialog.cpp
+    app/design_flow.cpp
     app/palette_repair.cpp
     app/portable_mode.cpp
     app/vhdl_highlighter.cpp
@@ -90,8 +102,13 @@ add_library(lvdgui_app STATIC
     app/sim_window_coverage.cpp
     app/sim_window_source.cpp
     app/sim_window_wave_setup.cpp
+    app/sim_window_wavefile.cpp
+    app/sim_window_wave_restore.cpp
+    app/wave_file.cpp
     app/sim_window_help.cpp
+    app/file_writer.cpp
     app/project_session.cpp
+    app/project_dialogs.cpp
     app/project_pane.cpp
     app/problems_pane.cpp
     app/regression_pane.cpp

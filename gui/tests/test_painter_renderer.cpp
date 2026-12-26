@@ -69,6 +69,31 @@ private slots:
         QVERIFY(drawn(img, 150, kHi));
     }
 
+    void theFirstTimeStepDrawsOnlyItsLastValue() {
+        // As VHDL signals start: U, then the values of the first delta cycles, all at one time.
+        for (const char* deltas : {"U1", "U01", "UX01"}) {
+            WaveStore st;
+            const SignalId id = st.addSignal(kRootScope, "a", SignalKind::Logic, 1);
+            const SignalId bus = st.addSignal(kRootScope, "b", SignalKind::Logic, 4);
+            for (const char* d = deltas; *d != 0; ++d) {
+                st.mutableSignal(id).appendLogic(40, std::string_view(d, 1));
+                st.mutableSignal(bus).appendLogic(40, std::string(4, *d));
+            }
+            st.mutableSignal(id).appendLogic(100, "0");
+            st.mutableSignal(bus).appendLogic(100, "0000");
+            PainterRenderer r;
+            const SignalSource src(st.signal(id), nullptr, false);
+            const QImage img = r.renderTile(request(src, 1.0));
+            QVERIFY(drawn(img, 40, kHi));
+            for (int y = kHi + 1; y < kH; ++y)
+                QVERIFY2(!drawn(img, 40, y), deltas); // no stub down to the middle, no solid block
+            QVERIFY(drawn(img, 100, 10));             // a real edge keeps its line
+            const SignalSource busSrc(st.signal(bus), nullptr, false);
+            const QImage b = r.renderTile(request(busSrc, 1.0));
+            QVERIFY2(!drawn(b, 40, kHi) && !drawn(b, 40, kLo), deltas); // the outline starts in the middle
+        }
+    }
+
     void valueHeldPastTheLastChange() {
         WaveStore st;
         const SignalId id = st.addSignal(kRootScope, "a", SignalKind::Logic, 1);

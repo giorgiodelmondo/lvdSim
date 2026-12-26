@@ -54,8 +54,9 @@ Rules:
 - Only whole lines starting with `#` (or `;`) are comments, so a value can hold `#` (`generic = MASK=16#FF#`, a regular expression).
 - A value in double quotes keeps leading and trailing spaces; `file` paths with spaces are quoted (`file = "src/my file.vhd"`).
 - Paths are relative to the directory of the project file unless absolute. Write forward slashes; they work on every platform.
-- Unknown keys are kept, written back and reported as warnings, so a newer file still opens. Saving from the GUI writes the file in
-  the canonical order shown above; comments of a hand-written file are not kept by a GUI save.
+- Unknown keys are kept, written back and reported as warnings, so a newer file still opens. Saving from the GUI changes only the
+  lines whose content changed: comments, blank lines, unknown keys and the order of the sections stay. **Save as** into another
+  folder rewrites the relative paths for that folder.
 
 ### `[project]`
 
@@ -88,8 +89,8 @@ List the files in the order you want them analysed; the compile step only change
 | Key | Meaning |
 |-----|---------|
 | `top` | `[library.]unit`; several top levels separated by spaces (all from one library). Without a library: `work` if the project has it, else the last library |
-| `generic` | `NAME=VALUE` for nvc `-g` (repeatable); a path `/tb/u1/NAME=V` becomes `u1.NAME` |
-| `plusarg` | `+name[=value]` (repeatable); nvc hands them to VHPI/VPI plug-ins |
+| `generic` | `NAME=VALUE` as for `vsim -g` (repeatable); a path `/tb/u1/NAME=V` sets the generic of an instance, a string can be written in double quotes (`TITLE="two words"`, a quote inside doubled) |
+| `plusarg` | `+name[=value]` (repeatable, the `+` may be left out): plus arguments, read in the design with `$test$plusargs` and `$value$plusargs`; a value may contain spaces. In the regression and when the test is started in the GUI |
 | `do` | Tcl script run in the simulator (the command compatibility package is loaded first, so `run -all`, `quit` and friends work) |
 | `commands` | inline Tcl commands instead of a script file (`commands = run 1 ms; quit`) |
 | `seeds` | one run per seed: `seeds = 1 2 3` (nvc `--seed=N`) |
@@ -175,7 +176,7 @@ the other lines of `results.txt` are kept), `--timeout S`, `--wave`, `--coverage
 one did not, 2 the project, the compile or the plan failed (nothing was run).
 
 **How a run is started.** `nvc [-L ...] --std=STD --work=LIB:DIR --map=... [--seed=N] -e --jit --no-save [--cover=... --cover-file=...]
--gNAME=V ... TOP`, then `-r [--stop-time=T] [--wave=...] [+plusargs]` or `--do [--wave=...] lvdcompat.tcl SCRIPT`. The working
+-gNAME=V ... TOP`, then `-r [--stop-time=T] [--wave=...] [+plusargs]` or `--do [--wave=...] lvdcompat.tcl SCRIPT [+plusargs]`. The working
 directory is the project directory (relative file names in test benches work as in the GUI). Each run gets `NVC_MAX_THREADS=1` and its
 own directory as `TMP`/`TEMP`/`TMPDIR`.
 
@@ -189,7 +190,8 @@ variables used as `$NAME` / `${NAME}`, `do other.do` (followed), `-f` argument f
   files becomes a `map` entry),
 - `vcom [-work L] [-93|-2002|-2008|-2019] [-explicit] files` and `vlog [-work L] [-sv] [+define+..] [+incdir+..] files`; the most
   common VHDL standard becomes the project's, other files get `vhdl=`,
-- `vsim [-c] [-do script|"commands"] [-g/-G...] [-sv_seed N] [+plusargs] [lib.]top` as tests named after the top level.
+- `vsim [-c] [-do script|"commands"] [-g/-G...] [-sv_seed N] [+plusargs] [lib.]top` as tests named after the top level (options of vsim such as
+  `+acc` and `+notimingchecks` are not plus arguments of the test; several `-do` become `commands` that run them in order).
 
 `[Library]` mappings of `lvdsim.ini` next to the script (or `--ini`) give library directories and the external libraries. Commands it
 does not understand (`if`, `foreach`, procedures, `cd`) are listed as warnings and left out. Paths are written relative to the project
@@ -202,8 +204,13 @@ Run regression, Rerun failed tests. Opening a project makes its directory the wo
 names and `lvdsim.ini` are relative to it, and every project library is visible to simulations started from the window (`-L`). The
 docks are described in the tutorial ([Projects, compiling and regressions](tutorial.md#projects-compiling-and-regressions)).
 
+Everything in the file can be edited in the window: files and libraries with their order and options, tests and the `[project]`
+settings. When another program changes the file, the Project dock shows a bar with **Reload** (take the file, changes in the window are
+lost) and **Keep mine**. Saving never replaces such a file silently: it asks whether to overwrite it, to reload it or to cancel.
+
 Headless (tests and screenshots): `lvdsim-gui --project F.lvdproj [--project-compile] [--regress] [--project-select NAME]
-[--project-touch FILE] [--import-do SCRIPT OUT.lvdproj] [--dock-width NAME W] --screenshot out.png`.
+[--project-touch FILE] [--import-do SCRIPT OUT.lvdproj] [--dock-width NAME W] --screenshot out.png`; `--show-dialog project-settings`, `project-options` or
+`project-test` shows one of the project dialogs.
 
 ## Design decisions
 

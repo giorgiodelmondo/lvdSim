@@ -8,7 +8,7 @@ until the kernel is changed).
 
 ## Tools
 
-One binary, `lvdsim-cli`, behaves as `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` or `vsim` depending on the name it is
+One binary, `lvdsim-cli`, behaves as `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` or `vsim` depending on the name it is
 started with. The build copies it under those names next to itself; `lvdsim-cli vcom ...` also works.
 Unknown options produce a warning and are skipped. `-strict` (or `LVDSIM_STRICT=1`) makes them errors.
 
@@ -92,17 +92,32 @@ The default standard is VHDL-2008 (other simulators default to 2002; use `-2002`
 
 How much Verilog and SystemVerilog is accepted is up to the NVC build (experimental upstream).
 
+### vopt
+
+There is no optimisation step. `vopt` exists so that scripts and Makefiles with one run unchanged.
+
+| Option | Status |
+|--------|--------|
+| `vopt [lib.]top [[lib.]unit ...] -o name` | wrapped: `name` is recorded in the section `[Optimized]` of `lvdsim.ini`, with the design units and the options `-L`, `-g`, `-G`. `vsim name` then means `vsim <options> <design units>`. A name is looked up before a design unit of the same name, in any case |
+| `vopt top` without `-o` | nothing to do, status 0 |
+| `-work lib`, `-L lib`, `-g...`, `-G...`, `-l file` | wrapped, as for vsim |
+| `+acc*`, `-quiet`, `-nologo`, `-debug` | already so |
+| no design unit, a library that does not exist | error. That the unit itself exists is checked by `vsim` |
+
 ### vsim
 
 With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`lvdsim-gui`, which must be next to the tools or named by `LVDSIM_GUI`) and keeps the simulator as a child process; the same options apply.
 
 | Option | Status |
 |--------|--------|
-| `[lib.]top` | wrapped: elaborate `top` from that library. `(arch)` is ignored with a warning |
+| `[lib.]top` | wrapped: elaborate `top` from that library. `(arch)` is ignored with a warning. A name made with `vopt -o` stands for its design |
+| no design unit | with `-c -do script` the script runs without a design and loads one with `vsim` (see "vsim in a script" below); otherwise an error |
 | `[lib.]top [lib.]unit ...` | wrapped: several design units are elaborated together as top levels (`nvc -e top unit`), e.g. `vsim work.top work.glbl` for designs that use Xilinx Verilog models. All units must be in one library; the first one is the root of the signal paths (`/clk`); the shell cannot see the signals of the later units (`/glbl/GSR`), but the models that read them work. Needs the fork (patch 0006); see `docs/verilog-coverage.md` |
 | `-c`, `-batch` | wrapped: batch mode |
 | `-do "cmds"` or `-do file` | wrapped: a string is written to a temporary script; scripts run after `lvdcompat.tcl` |
+| several `-do` | wrapped: all of them run, in the order given, in batch mode and in the GUI, as if one script ran them with `do`: they share variables, and `quit`, `abort` or an error in one ends the rest. An `onbreak` or `onerror` set in one does not hold for the next |
 | no `-do` | wrapped: interactive `nvc -i` shell |
+| `-view [name=]file` | wrapped: shows a finished waveform in the GUI, without a simulation. FST and VCD (told apart by their contents); repeatable, the files after the first are datasets, with `name` or one made of the file name; `-do` runs a script of `add wave` and similar commands on it. No library is needed. An error together with `-c` or a design unit |
 | `-lib lib`, `-L lib` | wrapped |
 | `-g<name>=<value>`, `-G<name>=<value>` (also `-g name=value`) | wrapped, also in the GUI (see "Generic overrides" below): a plain `-gNAME` becomes `nvc -e --generic-default=*.NAME=...` (every instance without a generic-map value, and the top level), a plain `-GNAME` becomes `-g*.NAME=...` (every instance), a name with a path becomes `-g<path>.NAME=...` (that instance); needs the fork (change set 10). For the same name `-G` wins over `-g`, otherwise the last one wins. Hierarchical names `/top/inst/NAME` or `inst/NAME` become `inst.NAME`, generate iterations included (`/tb/gen(1)/u/NAME` becomes `gen(1).u.NAME`). Values: integers, reals, enumeration literals, `x"A5"` as nvc reads them; `"text"` loses its outer quotes (`""` inside is one quote); based integers `16#FF#` are converted to decimal. A malformed override is an error, a value of the wrong type fails the elaboration |
 | `-wlf file` | wrapped: waveform written as `file.fst` (`.wlf` is replaced); needs the fork |
@@ -117,8 +132,18 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-pli -foreign` (and their argument) | unsupported, warning |
 | `+notimingchecks` | wrapped (`nvc -e --no-timing-checks`): Verilog `specify` timing checks are off and the VITAL generic `TimingChecksOn` is false |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
-| `-quiet -novopt -voptargs=* -nolog -nowlf`, `+acc*` | already so |
-| `-t x -sv_seed n -sv_lib x -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*`, `+nospecify` | no effect |
+| `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |
+| `-t x -sv_seed n -sv_lib x -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |
+| `+cover`, `+cover=*`, `+nospecify`, `+delay_mode_path`, `+delay_mode_distributed`, `+delay_mode_unit`, `+delay_mode_zero`, `+mindelays`, `+typdelays`, `+maxdelays`, `+transport_int_delays`, `+transport_path_delays`, `+pulse_e/*`, `+pulse_r/*`, `+pulse_int_e/*`, `+pulse_int_r/*`, `+sdf_verbose`, `+sdf_nocheck_celltype`, `+nosdferror`, `+nosdfwarn`, `+no_notifier`, `+no_neg_tchk`, `+no_tchk_msg`, `+define+*`, `+incdir+*`, `+libext+*` | no effect; they are taken out and do not reach the design |
+| every other `+NAME`, `+NAME=value` | wrapped (kernel fork): plus arguments for the design, read there with `$test$plusargs` and `$value$plusargs`; see "Plus arguments" below |
+
+#### Plus arguments
+
+Plus arguments that are not in the tables above go to the design unchanged and in the order given, each as one argument, wherever they stand on
+the command line: `vsim -c -do run.do +FAST "+NAME=two words" work.tb`. The first one that matches counts for `$value$plusargs`. It is the
+same in batch mode, with `-gui` and for `lvdsim-gui`, and Restart in the GUI keeps them. `+acc` and `+notimingchecks` are options of vsim, but
+`+accuracy=3` belongs to the design. The Start simulation dialog has a field for them, and so has a test of a project (`plusarg` in
+[projects.md](projects.md)).
 
 #### Generic overrides
 
@@ -178,7 +203,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `run @ <time>`, `run @<time>` | wrapped | runs to an absolute time; a time in the past is an error, the present time does nothing |
 | `run -all` | wrapped | until no events are left or the design finishes; resumes a stopped run. A clock made with `force -repeat` counts as work only while the design reacts to it: the run ends when nothing else is left and no process reacted for a whole period. A design with a process that is sensitive to the clock runs until it is stopped |
 | `$now` | wrapped | the time the simulation has reached, in **femtoseconds**: 12000000 after `run 12 ns`, also when the last event was at 10 ns (the kernel's own variable stays at the last event until a `force`, `noforce` or `deposit` moves it to the time reached, and so does `"now"` in `-json` replies). After a time breakpoint its time, after Ctrl-C and while stopped at a source line the time of the last event. A design that ended itself during `run <time>` (`std.env.finish`, a failure) cannot be told from a quiet one: `$now` is then the requested time; after `run -all` it is right |
-| `run -continue` | wrapped | resumes a run stopped at a source line; otherwise accepted without effect on the length (the default run), also after a run ended by Break / Ctrl-C (it does not go on to the end of the broken run) |
+| `run -continue` | wrapped | goes on to the end of the run that a break ended: after `run 100 ns` stopped at 30 ns it runs the other 70 ns, after `run -all` it runs on without a limit. The break can be a condition (`when`, `stop`), a time breakpoint, Ctrl-C or a process stopped at a source line. When no run is unfinished it runs the default length |
 | Ctrl-C, Ctrl-Break during `run` | native (kernel 41) | ends the run before its next time step (`vsim -c` in a terminal, Break in the GUI); the reply says `interrupted at <time> fs` and `run`, `run -all`, `run <time>` go on from there, as after a time breakpoint; ignored at the prompt of an interactive session |
 | `run -step -next -over -out` | unsupported | clear error; use the native `step -into`, `step -over`, `step -out` |
 | `force [-freeze\|-drive] sig value` | wrapped | see "Values of force and deposit" below. VHDL names in any case. Acts at the time the run reached (`run 12 ns; force ...` acts at 12 ns, also when the last event was at 10 ns). VHDL signals of all types above, Verilog variables, nets and reals. A Verilog variable keeps the forced value after `noforce` until the design assigns it again |
@@ -187,14 +212,20 @@ These have no counterpart in the classic command set; they work on a project fil
 | `force` without a signal | native | lists the forced signals and the values still to come (`force /clk '0', '1' at 8 ns, '0' at 13 ns, repeat 10 ns`); `force -json` gives the same as JSON. The kernel prints the list through its own buffer: when the output goes to a file or pipe it can appear after later output of the script |
 | `noforce sig...`, `noforce *` | wrapped | VHDL names in any case. Also cancels the values still to come |
 | `examine [-radix r \| -hex ...] sig...`, `exa` | wrapped | radix `binary`, `octal`, `hexadecimal`, `unsigned`, `decimal` (also `-hex`, `-hexadecimal`, `-unsigned` ...) applies to vectors (`AD`, `173`, `-83`; a hexadecimal or octal digit with metavalues shows the metavalue, or `X` when they are mixed), Verilog ones included; `unsigned`, `signed` and other one-dimensional arrays of `std_logic` or `bit` are written as a bit string (`"00111100"`); a `real` signal is read through VHPI (`2.5`); integers in hexadecimal keep the native `0x..`; a VHDL name not found as written is looked up in lower case (`/dut/REG_DATA`); `-json` is the native command unchanged |
+| `examine /q(3 downto 0)`, `examine {/q[3:0]}`, `examine /rec` | wrapped | slices of vectors, also without braces around `/q(3 downto 0)`; the direction must be that of the signal, and the range inside it. A whole record prints as `(a => "0110", b => (x => '1', y => 7))`. Both take `-radix` |
 | `radix <name>`, `radix` | wrapped | the radix of `examine` without `-radix` (`binary` or `symbolic` goes back to the default); without argument it tells the present one. It does not change the wave window. Other forms: a note, no effect |
-| `find signals [-r] pattern`, `describe`, `echo` | native | `describe -location` (fork, kernel PR 10) adds the source location of declarations, units and instantiations (protocol.md, "Source locations") |
+| `radix define NAME {value label, ... -default r}`, `radix names`, `radix list NAME`, `radix delete NAME` | wrapped | a radix of `examine` that shows labels for values: `radix define st {0 IDLE, 8'h22 BUSY, 8'b0010???? "IN USE", -default hexadecimal}`. `?` matches any digit; the first match counts; a value without a label is shown in the default radix. Use it with `examine -radix st` or `radix st`. The wave window does not know these radixes |
+| `find signals [-r\|-recursive] [-in] [-out] [-inout] [-internal] [-ports] pattern...`, `find nets ...` | wrapped | without `-r` only the level of the pattern (`/tb/*` does not show the signals inside `/tb/dut`); with `-r` everything below. The mode options add up; `-out` includes buffer ports, `-ports` every port. Several patterns; a VHDL pattern that finds nothing as written is tried in lower case. The modes need the kernel fork (`find objects`). `-nofilter` is ignored |
+| `find instances [-r] pattern...`, `find blocks ...` | wrapped | instances, blocks and generate iterations, without a `/` at the end (`foreach i [find instances -r /*] {add wave $i/*}`). `find regions` is the native form with the `/`; both leave out record signals, which the kernel counts as regions |
+| `find objects ...`, `-json` forms of `find`, `examine -all` | native (kernel fork) | see [nvc-tcl-commands.md](nvc-tcl-commands.md) |
+| `describe`, `echo` | native | `describe -location` (fork, kernel PR 10) adds the source location of declarations, units and instantiations (protocol.md, "Source locations") |
 | `quit [-f] [-force] [-code n]` | wrapped | `exit -code n` |
-| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on. Commands that need the design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors from then on, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint it also ends that run and closes standard input. The process keeps the design until it ends: waveform and coverage files are complete only when `vsim` has ended. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
-| `vsim` in a script | unsupported (batch) | clear error: one simulator process belongs to one design; use a separate `vsim` command |
-| `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way |
+| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on; `vsim <design unit>` can load another one. Until then the commands that need a design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `when`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors, `no design is loaded; vsim <design unit> loads one`, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint it also ends that run. Waveform and coverage files of the design from the command line are complete when `vsim` has ended, those of a design the script loaded at once. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
+| `vsim [options] design` in a script | wrapped (batch) | loads a design, or another one in place of the present; see "vsim in a script" below. In the GUI: error, use Simulation > Start |
+| `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` in a script | wrapped | run the tools with the same options as on the command line and print their output. A failure is a Tcl error (`vcom failed (exit code 1)`), so it ends the script unless `catch` or `onerror` deals with it. Also in scripts of the GUI. They need `lvdsim-cli` next to `vsim`, as installed |
+| `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way; a script is read as UTF-8 when it is valid UTF-8, otherwise in the encoding of the system |
 | `quietly cmd` | wrapped | runs the command without printing its result |
-| `add wave [-r] [-radix r] [-color c] [-label l] [-group g] [-divider t] [-format analog] [-min x] [-max y] pattern...` | wrapped | in the GUI it fills the wave window (patterns like `/dut/*`, `/tb/dut/clk`; a vector named `count[7:0]` matches `count`); no effect in batch mode; lvdsim extensions: `-group a/b` nests (one level per `/`), `-group g` alone declares an empty group, `-collapse`, `-bits`, `-vbus`, see display-format.md; `-min`/`-max` need both limits with min < max (else the range stays automatic), the same range is edited by the wave window's "Analog Settings..." dialog; `-height P` is the row height in pixels of any row kind (12 to 800; analog rows: a multiple of 22 is kept as lines), also set with the wave window's "Height..." entry, by dragging a row's bottom border or Alt+Up/Down; `-vbus NAME -format analog*` draws the virtual bus as an analog trace; `-expr {EXPR}` adds an expression row (`-label` names it; see expressions.md), patterns may name a dataset (`ref:/tb/*`), `-compare [-tolerance T] REF TEST` adds compare rows for the signal pairs |
+| `add wave [-r] [-radix r] [-color c] [-label l] [-group g] [-divider t] [-format analog] [-min x] [-max y] pattern...` | wrapped | in the GUI it fills the wave window (patterns like `/dut/*`, `/tb/dut/clk`; a vector named `count[7:0]` matches `count`); no effect in batch mode; lvdsim extensions: `-group a/b` nests (one level per `/`), `-group g` alone declares an empty group, `-collapse`, `-bits`, `-vbus`, see display-format.md; `-min`/`-max` need both limits with min < max (else the range stays automatic), the same range is edited by the wave window's "Analog Settings..." dialog; `-height P` is the row height in pixels of any row kind (12 to 800; analog rows: a multiple of 22 is kept as lines), also set with the wave window's "Height..." entry, by dragging a row's bottom border or Alt+Up/Down; `-vbus NAME -format analog*` draws the virtual bus as an analog trace; `-radix sfixedN` and `ufixedN` (or `-radix signed -fraction=N`) show fixed point numbers with N fraction bits; `-expr {EXPR}` adds an expression row (`-label` names it; see expressions.md), patterns may name a dataset (`ref:/tb/*`), `-compare [-tolerance T] REF TEST` adds compare rows for the signal pairs |
 | `delete wave [pattern...]` | wrapped | GUI: removes the matching signal rows, also inside groups, as one undo step (patterns as for `add wave`); `*` or no pattern removes every row, dividers and buses too; no match gives a message; batch: no effect |
 | `add wave`, `add list` with `-ports`, `-in`, `-out`, `-inout`, `-internal` | wrapped | GUI: only the matching signals of that kind; the options add up; `-out` includes buffer ports, `-ports` linkage ports |
 | `add list [-r] [-radix r] [-label l] pattern...` | wrapped | in the GUI it adds columns to the List dock (same patterns as `add wave`; rows on any change, on a trigger signal or at a strobe interval are chosen in the dock); no effect in batch mode; lvdsim extensions: `-expr {EXPR}` adds an expression column, dataset patterns `ref:/tb/*` |
@@ -203,16 +234,86 @@ These have no counterpart in the classic command set; they work on a project fil
 | `delete list [pattern...]` | wrapped | GUI: removes the matching List columns, all with `*` or no pattern; batch: no effect |
 | `add mem [-wordsperline n] [-addressradix r] [-dataradix r] path...` | wrapped | GUI: shows the memory in the Memory dock with these settings (radix names as for `add wave`); the memory must be in the waveform (`-lvdarrays`); no effect in batch mode |
 | `view memory`, `view list`, `view objects` ... | wrapped | GUI: shows the named docks (memory, list, objects or signals, transcript, source, processes, breakpoints, structure, library); `view wave` is accepted; no effect in batch mode |
-| `log`, `wave`, `configure`, `transcript`, `onerror`, `onbreak`, `onElabError` | accepted | no effect; each says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
+| `wave zoom full\|in [f]\|out [f]\|range T1 T2\|previous\|next\|cursors` | wrapped | GUI: the zoom of the wave window. `previous` and `next` (also `last`) go through the zooms before, `cursors` shows the span between the active cursor and its neighbour. Times like `100ns`, `{1.5 us}`; a number without a unit is in ns |
+| `wave cursor add\|configure\|active\|see\|delete` | wrapped | GUI: cursors by number (from 1) or name: `add [-time T] [-name N] [-lock 0\|1]`, `configure [C]` with the same options, `active C`, `see [C]`, `delete [C]`, `delete -all`; at most 8 cursors |
+| `configure wave -namecolwidth P -valuecolwidth P -signalnamewidth N` | wrapped | GUI: column widths in pixels; `N` path levels in the name column, 0 for the full path, for this session (the Wave menu stores the choice). Other options are passed over |
+| `WaveRestoreZoom {T1} {T2}`, `WaveRestoreCursors {{name} {T} lock}...` | wrapped | GUI: as saved wave formats write them |
+| `wave`, `WaveRestoreZoom`, `WaveRestoreCursors`, `configure` in batch mode; `configure` of anything but `wave` | accepted | no effect, with a note |
+| `log`, `onElabError` | accepted | no effect; each says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
+| `onbreak [{commands}]`, `onerror [{commands}]` | wrapped | what a script does after a break or an error, see "Breaks and errors in scripts" below. `{}` removes the commands; without an argument the present ones are returned |
+| `resume`, `abort` | wrapped | in the commands of `onbreak` and `onerror`: the script goes on with the next command; all running scripts end |
+| `transcript on`, `transcript off` | wrapped | the commands of a script are printed as `# command` before they run, or not (the default) |
+| `transcript file name`, `transcript file {}` | wrapped (batch) | what is printed from here on also goes to the file, until another name or `{}`. vsim must see the command beforehand: it looks for the words `transcript file` in the `-do` script and in the scripts that one runs with `do name` or `source name`; when it did not (a name put together from variables, say), the command is an error that names `vsim -l file`. In the GUI a note, no effect |
 | `add log` | accepted | no effect |
 | `restart [-nobreakpoint] [-noforce]` | fork (12) | back to time zero in the same process, Tcl state, breakpoints and forces kept (options drop them; a list of values and times starts again from time zero); a design analysed again after the start is not reloaded. `-f`, `-force`, `-nowave`, `-nolist`, `-nolog` are ignored. The GUI sends it for Restart and starts a new process when libraries changed |
 | `coverage save [file]` | fork (13) | lvdsim's own: writes the coverage counts so far of a design elaborated with coverage; the GUI's Simulation > Refresh coverage |
 | `step [-delta\|-time]`, `breakpoint add\|list\|delete`, `processes` | fork | native commands of the kernel branch (old patches 0004 and 0005, `kernel/PATCHES.md`); `-json` for the GUI |
-| `bp file line [{commands}]` | wrapped | `breakpoint add [-command {commands}] file:line` (change set 06): stops when a process reaches the line; a line without a statement moves to the next one. Returns the id. Commands should end with `run` when the run is to go on; without them `vsim -c` reads commands from standard input while it is stopped. Conditions and other options: error. The GUI sets breakpoints by a click in the Source gutter |
+| `bp file line [{commands}] [-cond {condition}] [-hits n]` | wrapped | `breakpoint add [-condition c] [-hits n] [-command {commands}] file:line`: stops when a process reaches the line, if the condition is true there, from the n-th time on; a line without a statement moves to the next one. Returns the id. The condition is written as for `when`; names without `/` are looked up in the process first (its variables included). Commands should end with `run` when the run is to go on; without them the script goes on if `onbreak` has a `resume`, otherwise `vsim -c` reads commands from standard input while it is stopped. `-condition` is the same as `-cond`; other options are errors. The GUI sets breakpoints by a click in the Source gutter |
 | `bp`, `bd id`, `bd all`, `bd file line` | wrapped | list and delete breakpoints (`breakpoint list`, `breakpoint delete`), time breakpoints included; `bd` takes the line given to `bp` or the one it was moved to |
-| `step -into\|-over\|-out`, `stack`, `locals [-frame n]` | fork | native statement stepping, call stack and variables (change set 06); the GUI's Debug menu and the Call Stack and Locals docks use them |
-| `when` | fork-needed | error that names the alternatives (`bp file line`, `std.env.stop` or an assertion in the design) |
+| `step -into\|-over\|-out`, `stack`, `locals [-frame n]` | fork | native statement stepping, call stack and variables; the GUI's Debug menu and the Call Stack and Locals docks use them. In a batch script the command after the `step` runs while the process is stopped, so `step; examine x; step` works |
+| `when [-label name] {condition} [{commands}]` | wrapped (kernel fork) | runs the commands each time the condition becomes true; without commands the run ends there. Returns the id. See "Conditions" below. `when` alone lists the conditions |
+| `nowhen id\|label\|all\|*` | wrapped (kernel fork) | removes conditions; an unknown one is an error |
+| `stop` | native (kernel fork) | in the commands of `when`: ends the run at this time; the script goes on after its `run`, or as `onbreak` says |
 | `vcd ...` | unsupported | use `-wlf` or `-lvdwave` |
+
+### Conditions
+
+    when {/tb/state = RUNNING and /tb/count > 10} {puts "at $now: [examine /tb/count]"}
+    when -label full {/tb/fifo/level = 16#40} {stop}
+    when {/tb/clk'event and /tb/clk = 1 and /tb/ack = 0} {incr missed}
+    bp fifo.vhd 42 -cond {wr_ptr = 7 and full = 1} -hits 3
+
+- A comparison is `name operator value` or `name operator name` with `=`, `==`, `/=`, `!=`, `<`, `<=`, `>`, `>=`; join them with `and`, `or`,
+  `not` (`&&`, `||`, `!`) and parentheses. `name'event` is true in a delta cycle where the signal changed. VHDL names in any case.
+- Values as `force` takes them: `1`, `'1'`, `"1"`, `z`; `true` or `1` for a boolean; `16#0A`, `0x0a`, `8'h0a`, `x"0a"`, `"00001010"` for vectors;
+  enumeration literals; integers and reals.
+- A plain number for a vector is decimal, except when it has as many digits as the vector has bits: then these are the bits. A number of only
+  zeros and ones that starts with a zero and has another length (`0010` for 8 bits) could mean both and is an error: write `2#0010` or `10#10`.
+- The condition is looked at after every delta cycle in which one of its signals changed. The commands run when it becomes true, not again
+  while it stays true (with `'event` every time). `$now` is the time at which it became true.
+- In the commands `examine`, `force`, `noforce`, `deposit`, `when`, `nowhen`, `bp` and `stop` work, `run` and `step` do not. An error in them is
+  printed and ends the run as `stop` does.
+- `restart` keeps conditions; `restart -nobreakpoint` and `breakpoint delete all` remove them.
+- Mistakes (an unknown name, a value that does not fit, a wrong operator) are errors of `when` or `bp`, and nothing is added.
+
+### Breaks and errors in scripts
+
+A break is a run that ends before its time: `stop` or a `when` without commands, a time breakpoint, Ctrl-C, or a process that stops at a source
+line. A design that ends itself (`$finish`, `std.env.stop`, a failure) is not a break: the run is over and the script goes on.
+
+| | the script |
+|---|---|
+| `onbreak {resume}`, `onbreak {examine /x; resume}` | runs the commands, then goes on with the command after the `run` |
+| `onbreak {commands}` without `resume` | runs the commands, then ends, the scripts around it too |
+| no `onbreak` | goes on after the `run`. At a source line without commands it reads commands from standard input first |
+| `onerror {commands}` with `resume` | prints the error, runs the commands, goes on with the next command |
+| `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error (`quit -code n` in them gives the exit code) |
+| no `onerror` | ends with the error, exit status 1 |
+
+- A script started with `do` takes over the `onbreak` and `onerror` of the script that runs it and can set its own.
+- When a process stops at a source line inside a loop or a procedure of the script, the script goes on with the command after the whole loop
+  while the process is stopped; the rest of the loop runs when the run has ended. A warning says so. Conditions (`when`) do not have this limit.
+
+### vsim in a script
+
+    vlib work
+    vcom -2008 tb.vhd
+    foreach n {1 2 3} {
+        vsim work.tb -gSEED=$n +VERBOSE
+        run -all
+    }
+    quit -f
+
+- Run such a script with `vsim -c -do script.do`; a design on the command line is possible, not necessary.
+- Each `vsim` starts a simulator process of its own, in place of the one before, and the commands of the script go there. `$now`, forces and
+  breakpoints start fresh; `onbreak`, `onerror` and the default radix stay. The Tcl variables and procedures of the script stay in the script;
+  commands of `when` and `bp` run there too and can use them.
+- The options are those of the command line (`-g`, `-L`, `-wlf`, `-coverage`, plus arguments ...), without `-c`, `-gui` and `-do`. A design that cannot
+  be loaded is an error.
+- A Verilog `$stop` is a break for `onbreak` in such a design. In the design of the command line it reads commands from standard input
+  instead (the kernel has no hook for it), and `onbreak` is not asked.
+- Not possible: a second `vsim` while a process is stopped at a source line (`run` or `quit -sim` first).
+- Commands are sent over a local connection (127.0.0.1, with a one-time key), so a command costs a little more than in the design of the command line.
 
 ### Values of force and deposit
 
@@ -252,7 +353,7 @@ The value is fitted to the signal; the kernel itself wants VHDL literals of the 
 
 ## Compatibility notes
 - Vendor `.wlf` files are not produced. Waveforms are FST files for the lvdsim viewer or GTKWave.
-- `when` conditions are not implemented, nor are conditions on line breakpoints; they need further kernel work.
+- The seed options (`-sv_seed`) have no effect; the kernel has its own `--seed`, which projects use.
 
 ## GUI (lvdsim-gui)
 
@@ -260,11 +361,15 @@ Start it with `vsim [options] design` (no `-c`) or `lvdsim-gui [options] design`
 objects browser, the transcript and run controls. Typed commands go to the simulator, except:
 `restart` starts over from time zero and keeps the wave rows (the startup `-do` script is not run again; in the running simulator
 unless a library was analysed again since the start, then in a new process),
-`quit` or `exit` close the window, `quit -sim` ends the simulation, and `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` run the tools and print their output,
+`quit` or `exit` close the window, `quit -sim` ends the simulation, and `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vopt` run the tools and print their output,
 so edit, `vcom`, `restart` works. `--load-format`, `--dataset`, `--cursor`, `--send` and `--breakpoint` also work in a normal window. Headless options for scripts and tests: `--send "cmd"`, `--screenshot f.png`,
-`--transcript f.txt`. **Break** (toolbar, Simulation > Break, Ctrl+Break) ends the run that is going (Ctrl-C of the kernel, see the table
+`--transcript f.txt`, `--export-wave f.pdf` (or `.png`: the wave window as a picture). **Break** (toolbar, Simulation > Break, Ctrl+Break) ends the run that is going (Ctrl-C of the kernel, see the table
 above); **Stop** breaks a run first, then exits the simulator, and asks Wait or Kill when it has not exited after 3 s (also on closing
 the window; never in headless runs).
+
+`lvdsim-gui FILE.fst|FILE.vcd` (or `-view FILE`, or File > Open waveform file) shows a finished waveform without a simulation; `add`, `delete`,
+`wave`, `configure wave`, `view`, `do`, `write format wave FILE` and `quit` work on it, other commands say that they need a simulation; a script
+passes them over and names them at its end.
 
 ### Layout and the Library dock (GUI)
 
@@ -273,7 +378,12 @@ the window; never in headless runs).
   (**Forces**, a tab next to Processes, opens from the View menu). Library is in front until a design is
   loaded, then Sim. View > Reset layout restores this arrangement; the layout is otherwise saved in the session file.
 - The **Library** dock lists libraries and design units. Double-click (or the arrow) only expands or collapses a row. To simulate a unit
-  right-click it and choose **Simulate** (same as `vsim work.unit`), or type `vsim` as usual. Refresh rescans the libraries.
+  right-click it and choose **Simulate...** (the Start simulation dialog) or **Simulate now**, or type `vsim` as usual. Refresh rescans the libraries.
+- The dialogs only fill in commands; the translation to nvc is the one of the tools. Start simulation gives `vsim` with `-L`, `-coverage`, `-lvdcover`,
+  `-lvdcoverfile`, `-sdfmin/-sdftyp/-sdfmax`, `+notimingchecks`, `-lvdarrays`, `-g`, `-do` and the options typed; Compile files gives `vcom` and `vlog`
+  with `-work`, `-L`, the standard, `-explicit`, `-check_synthesis`, `-lvdpsl`, `-sv`, `-mfcu`, `+define+` and `+incdir+`, one command for each run of
+  files in the same language; the Library dock gives `vlib`, `vmap`, `vmap -del` and `vdel -all`. The commands are printed in the Transcript.
+- A string value goes to `vsim` in double quotes inside `-g` (`-gTITLE="two words"`), a quote in it is doubled. An empty string cannot be given: nvc refuses it.
 
 ### Navigation, Find value and the List dock (GUI)
 
@@ -288,7 +398,7 @@ the window; never in headless runs).
 
 - Wave context menu / Wave menu: **Add expression signal...**, **Edit expression...** (or double-click an expression row),
   **Add from dataset**, **Compare with dataset**, **Compare waveforms...**, **Next / Previous difference**. File menu: **Open dataset...**
-  (a finished FST file; its signals are `name:/path`), **Close dataset**. Details in expressions.md.
+  (a finished FST or VCD file; its signals are `name:/path`), **Close dataset**. Details in expressions.md.
 - Headless: `--dataset NAME=FILE.fst`, and the `--wave-op` commands `expr NAME TEXT`, `compare-with DATASET ROW[,ROW] [TOLERANCE]`,
   `compare-datasets REF TEST [SCOPE] [TOLERANCE]` (`-` for the simulation) and `difference next|prev`.
 
@@ -342,5 +452,5 @@ the window; never in headless runs).
 - Debug menu and toolbar: Continue (F5, `run -json`), Step Into (F11, `step -into -json`), Step Over (F10, `step -over -json`), Step Out
   (Shift+F11, `step -out -json`). While stopped, Run (with a time), Step delta and Step time are disabled; a refused typed command shows
   the kernel's error in the transcript and in the status bar (`Refused while stopped: ...`).
-- Headless: `--breakpoint FILE:LINE` (as a gutter click, before the `--send` commands), `--frame N` (select a Call Stack frame after
+- Headless: `--breakpoint FILE:LINE` (as a gutter click; the bare name of a source of the design is enough; before the `--send` commands), `--frame N` (select a Call Stack frame after
   them), `--show-dock stack|locals`.

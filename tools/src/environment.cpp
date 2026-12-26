@@ -21,15 +21,14 @@ namespace fs = std::filesystem;
 namespace lvd::tools {
 
 std::string envVar(const char* name) {
-    const char* v = std::getenv(name);
-    return v != nullptr ? v : "";
+    return environmentValue(name);
 }
 
 std::optional<std::string> readTextFile(const std::string& path) {
     std::error_code ec;
     if (!fs::is_regular_file(path, ec))
         return std::nullopt;
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(fs::path(path), std::ios::binary); // the path is UTF-8 on Windows too
     if (!f)
         return std::nullopt;
     std::ostringstream ss;
@@ -134,6 +133,8 @@ Environment discoverEnvironment() {
         return fs::is_directory(p, ec);
     };
     c.readFile = readTextFile;
+    c.optimized = LibraryMap::parse(readTextFile(e.iniPath).value_or(""), "optimized");
+    c.toolExe = fs::path(findNextToProgram({"lvdsim-cli.exe", "lvdsim-cli"}, "")).generic_string();
     const std::string libDir = !envVar("LVDSIM_NVC_LIBDIR").empty() ? envVar("LVDSIM_NVC_LIBDIR")
                                : useBundled                          ? bundled->libDir
                                                                      : std::string();

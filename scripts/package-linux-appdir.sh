@@ -55,7 +55,7 @@ trap 'rm -rf "$work"' EXIT
 
 # ---- programs ----
 cp "$bin/lvdsim-cli" "$bin/lvdsim-gui" "$stage/bin/"
-for t in vlib vmap vdir vdel vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
+for t in vlib vmap vdir vdel vcom vlog vopt vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
 
 # ---- nvc, its VHDL libraries and the Tcl script library ----
 cp "$nvcBuild/bin/nvc" "$stage/nvc/bin/"
@@ -167,7 +167,7 @@ done
 cat >"$stage/AppRun" <<'EOF'
 #!/bin/sh
 # lvdsim launcher. Without arguments it starts the GUI. "AppRun --run <tool> args" runs lvdsim-gui, lvdsim-cli, vlib,
-# vmap, vdir, vdel, vcom, vlog or vsim. A symlink named like a tool (vcom -> .../AppRun) runs that tool. The programs carry an RPATH
+# vmap, vdir, vdel, vcom, vlog, vopt or vsim. A symlink named like a tool (vcom -> .../AppRun) runs that tool. The programs carry an RPATH
 # into lib/, so bin/<tool> also works without this script; the script adds what Qt needs for the GUI.
 self=$(readlink -f "$0")
 here=$(dirname "$self")
@@ -176,13 +176,13 @@ case "$tool" in
     AppRun|AppRun.sh)
         tool=lvdsim-gui
         if [ "$1" = "--run" ]; then
-            [ $# -ge 2 ] || { echo "usage: AppRun --run <lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vsim> [arguments]" >&2; exit 2; }
+            [ $# -ge 2 ] || { echo "usage: AppRun --run <lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vopt|vsim> [arguments]" >&2; exit 2; }
             tool=$2
             shift 2
         fi ;;
 esac
 case "$tool" in
-    lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vsim) ;;
+    lvdsim-gui|lvdsim-cli|vlib|vmap|vdir|vdel|vcom|vlog|vopt|vsim) ;;
     *) echo "AppRun: unknown program '$tool'" >&2; exit 2 ;;
 esac
 if [ "$tool" = lvdsim-gui ]; then
@@ -267,7 +267,7 @@ cat >"$stage/README.txt" <<EOF
 lvdsim $version - open source HDL simulation front end (NVC kernel, familiar simulator commands)
 
 This folder is self contained (Linux x86_64). Start the GUI with ./AppRun (or the installed lvdsim-gui). The command line tools
-are in bin/ (vlib vmap vdir vdel vcom vlog vsim lvdsim-cli): add bin/ to PATH, or run "./AppRun --run vsim ...", or symlink vsim etc. to
+are in bin/ (vlib vmap vdir vdel vcom vlog vopt vsim lvdsim-cli): add bin/ to PATH, or run "./AppRun --run vsim ...", or symlink vsim etc. to
 AppRun. nvc, its VHDL libraries, the Tcl library and the compatibility package are found relative to the program; no
 environment variables are needed.
 

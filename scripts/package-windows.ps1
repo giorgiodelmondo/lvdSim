@@ -48,7 +48,7 @@ if (-not $SkipBuild) {
     & $cmake --build --preset $Preset;   if ($LASTEXITCODE) { throw 'build failed' }
 }
 $bin = Join-Path $root "build/$Preset/bin"
-foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vsim.exe') {
+foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vopt.exe','vsim.exe') {
     if (-not (Test-Path (Join-Path $bin $f))) { throw "missing $f in $bin" }
 }
 $nvcExe = Join-Path $nvcBuild 'bin/nvc.exe'
@@ -56,8 +56,8 @@ if (-not (Test-Path $nvcExe)) { throw "nvc.exe not built: run kernel/build/build
 
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-# 1. Our programs. The seven command names are copies of the multi-call lvdsim-cli.
-foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vsim.exe') {
+# 1. Our programs. The command names are copies of the multi-call lvdsim-cli.
+foreach ($f in 'lvdsim-gui.exe','lvdsim-cli.exe','vlib.exe','vmap.exe','vdir.exe','vdel.exe','vcom.exe','vlog.exe','vopt.exe','vsim.exe') {
     Copy-Item (Join-Path $bin $f) $stage
 }
 

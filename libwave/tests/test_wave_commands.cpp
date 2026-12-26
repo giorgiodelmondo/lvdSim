@@ -325,7 +325,8 @@ TEST_CASE("importing a hand written do file") {
         "add wave -radix base9 /tb/clk\r\n";
     const ImportResult r = importDoScript(script, m, st);
     REQUIRE(r.rowsAdded == 4);  // count, divider, state, q
-    REQUIRE(r.skipped == 2);    // vsim, wave zoom
+    REQUIRE(r.skipped == 1);    // vsim
+    REQUIRE(r.view.size() == 1); // wave zoom
     REQUIRE(r.errors.size() == 2);
     REQUIRE(r.errors[0].find("line 9") != std::string::npos);
     REQUIRE(r.errors[0].find("no signal matches") != std::string::npos);
@@ -716,4 +717,59 @@ TEST_CASE("delete wave removes the rows of the matching signals only") {
     CHECK(remove(m, {"-r", "/old/*"}) == 1);
     CHECK(remove(m, {"*"}) == 5);
     CHECK(m.root().children.empty());
+}
+
+TEST_CASE("a fixed point radix in commands and formats") {
+    const Radix s8 = fixedRadix(true, 8);
+    CHECK(parseAddWave({"-radix", "sfixed8", "/x"}).value().radix == s8);
+    CHECK(parseAddWave({"-fraction=8", "-radix", "signed", "/x"}).value().radix == s8);
+    CHECK(parseAddWave({"-fraction=3", "/x"}).value().radix == fixedRadix(false, 3));
+    CHECK_FALSE(parseAddWave({"-fraction=61", "/x"}).ok());
+    CHECK_FALSE(parseAddWave({"-fraction=", "/x"}).ok());
+
+    WaveStore st;
+    st.addSignal(st.addScope(kRootScope, "t"), "x", SignalKind::Logic, 16);
+    DisplayModel m;
+    m.root().children.push_back(DisplayModel::makeSignal("t.x", s8));
+    const std::string script = exportDoScript(m);
+    CHECK(script.find("-radix signed -fraction=8 ") != std::string::npos); // readable for versions without it
+    DisplayModel again;
+    importDoScript(script, again, st);
+    REQUIRE(again.root().children.size() == 1);
+    CHECK(again.root().children[0].radix == s8);
+    const auto layout = DisplayModel::parse(m.serialize());
+    REQUIRE(layout.ok());
+    CHECK(layout.value().root().children[0].radix == s8);
+}
+
+TEST_CASE("rows with escaped names load again from a wave format") {
+    WaveStore st;
+    const ScopeId t = st.addScope(kRootScope, "t");
+    const ScopeId odd = st.addScope(t, "\\u.1/x");
+    st.addSignal(t, "\\a.b", SignalKind::Logic, 1);
+    st.addSignal(t, "\\bus[3][7:0]", SignalKind::Logic, 8);
+    st.addSignal(t, "\\x/y[3:0]", SignalKind::Logic, 4);
+    st.addSignal(t, "\\end\\", SignalKind::Logic, 1); // the VHDL form ends with a backslash too
+    st.addSignal(t, "\\b{c", SignalKind::Logic, 1);
+    st.addSignal(odd, "clk", SignalKind::Logic, 1);
+    st.addSignal(t, "plain", SignalKind::Logic, 1);
+
+    DisplayModel m;
+    AddWaveRequest all;
+    all.patterns = {"*"};
+    all.recursive = true;
+    REQUIRE(applyAddWave(m, st, all) == 7);
+    const std::string script = exportDoScript(m);
+    INFO(script);
+    DisplayModel back;
+    const ImportResult r = importDoScript(script, back, st);
+    CHECK(r.errors.empty());
+    REQUIRE(back.root().children.size() == 7);
+    for (std::size_t i = 0; i < 7; ++i)
+        CHECK(back.root().children[i].path == m.root().children[i].path);
+    CHECK(script.find("/t/\\\\end\\\\\n") != std::string::npos); // what the Tcl shell reads as the name
+
+    CHECK(expandWavePattern(st, "/t/\\x/y", false).size() == 1); // without the range
+    CHECK(expandWavePattern(st, "/\\a.b", false).size() == 1);   // below the top
+    CHECK(expandWavePattern(st, "/t/a/b", false).empty());
 }

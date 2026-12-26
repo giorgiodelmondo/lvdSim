@@ -25,6 +25,10 @@ public:
     /// Rebuilds the tree; nullptr clears it. The first row, "design", stands for the whole hierarchy.
     void setStore(const lvd::wave::WaveStore* store);
     int scopeCount() const noexcept { return scopes_; }
+    /// The selected scope (dotted, empty for "design"), and selecting one again after setStore(); a scope
+    /// that is not there leaves the selection as it is.
+    QString currentScope() const;
+    void selectScope(const QString& path);
     QTreeWidget* tree() const noexcept { return tree_; }
 
     /// Why View Definition and View Instantiation cannot be used now (empty: they can); see ObjectsPane.

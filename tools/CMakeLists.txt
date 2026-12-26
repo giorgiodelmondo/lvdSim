@@ -8,7 +8,11 @@ add_library(lvdtools STATIC
     src/vendor_libs.cpp
     src/coverage.cpp
     src/project.cpp
+    src/project_edit.cpp
+    src/run_choices.cpp
     src/hdl_scanner.cpp
+    src/hdl_generics.cpp
+    src/plan_files.cpp
     src/compile_plan.cpp
     src/compile_runner.cpp
     src/diagnostics.cpp
@@ -26,7 +30,7 @@ target_link_libraries(lvdsim-cli PRIVATE lvdtools)
 lvd_target_warnings(lvdsim-cli)
 
 # The command names: copies of the multi-call binary next to it.
-set(LVD_TOOL_NAMES vlib vmap vdir vdel vcom vlog vsim)
+set(LVD_TOOL_NAMES vlib vmap vdir vdel vcom vlog vopt vsim)
 foreach(tool ${LVD_TOOL_NAMES})
     add_custom_command(TARGET lvdsim-cli POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_executable(tools_tests test_library_map.cpp test_translate.cpp test_process.cpp test_libraries.cpp test_environment.cpp test_vendor_libs.cpp test_coverage.cpp
-    test_project.cpp test_build.cpp test_regression.cpp)
+    test_project.cpp test_project_edit.cpp test_build.cpp test_regression.cpp test_hdl_generics.cpp test_run_choices.cpp)
 target_link_libraries(tools_tests PRIVATE lvdtools Catch2::Catch2WithMain)
 lvd_target_warnings(tools_tests)
 target_compile_definitions(tools_tests PRIVATE LVD_COVERAGE_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/coverage")
 
 # Integration test: drives the real lvdsim-cli and a real nvc. Skipped when nvc cannot be found.
 # Override the default (the kernel build tree) with LVDSIM_NVC / LVDSIM_NVC_LIBDIR / LVDSIM_NVC_DLLDIR.
-add_executable(tools_integration_tests test_integration.cpp)
+add_executable(tools_integration_tests test_integration.cpp test_script_commands.cpp)
 target_link_libraries(tools_integration_tests PRIVATE lvdtools Catch2::Catch2WithMain)
 target_compile_definitions(tools_integration_tests PRIVATE
     LVD_VERSION="${PROJECT_VERSION}"

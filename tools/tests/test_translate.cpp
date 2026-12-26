@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "text_util.hpp"
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <map>
@@ -95,13 +97,13 @@ TEST_CASE("vdel deletes whole libraries only") {
 }
 
 TEST_CASE("every tool has a planner and a help text") {
-    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vsim"}) {
+    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vopt", "vsim"}) {
         INFO(tool);
         CHECK(plannerFor(tool) != nullptr);
         CHECK(toolHelp(tool).find(std::string("usage: ") + tool) == 0);
     }
-    CHECK(plannerFor("vopt") == nullptr);
-    CHECK(toolHelp("vopt").empty());
+    CHECK(plannerFor("nosuchtool") == nullptr);
+    CHECK(toolHelp("nosuchtool").empty());
     CHECK(toolHelp("vsim").find("+notimingchecks") != std::string::npos);
     CHECK(toolHelp("vsim").find("Accepted without effect: -t ") != std::string::npos);
 }
@@ -176,8 +178,8 @@ TEST_CASE("vcom arguments and unsupported options") {
     REQUIRE_FALSE(planVcom({"-work"}, makeCtx()).ok()); // missing argument
 
     SECTION("known options without effect are named in one warning") {
-        auto p = planVcom({"-quiet", "-novopt", "-O0", "-suppress", "1234", "-suppress", "5", "a.vhd"},
-                          makeCtx());
+        auto p =
+            planVcom({"-quiet", "-novopt", "-O0", "-suppress", "1234", "-suppress", "5", "a.vhd"}, makeCtx());
         REQUIRE(p.ok());
         REQUIRE(p.warnings == Args{"(lvdsim) accepted without effect: -O0 -suppress"});
         REQUIRE(planVcom({"-strict", "-O0", "a.vhd"}, makeCtx()).ok());
@@ -323,6 +325,19 @@ TEST_CASE("vsim without -do starts the interactive shell") {
     auto p = planVsim({"-c", "top"}, makeCtx());
     REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "-i"});
     REQUIRE(planVsim({"-batch", "top"}, makeCtx()).ok());
+}
+
+TEST_CASE("vsim -view shows files and needs no library") {
+    const Context none = makeCtx({});
+    auto p = planVsim({"-view", "a.fst", "-quiet", "-view", "b.vcd", "-do", "wave.do"}, none);
+    REQUIRE(p.ok());
+    REQUIRE(p.gui);
+    REQUIRE(p.calls.empty());
+    REQUIRE(p.guiArgs == Args{"-view", "a.fst", "-view", "b.vcd", "-do", "wave.do"});
+    REQUIRE(planVsim({"-gui", "-view", "a.fst"}, none).ok());
+    REQUIRE(planVsim({"-c", "-view", "a.fst"}, none).error.find("-c") != std::string::npos);
+    REQUIRE(planVsim({"-view", "a.fst", "work.top"}, makeCtx()).error.find("work.top") != std::string::npos);
+    REQUIRE_FALSE(planVsim({"-view"}, none).ok());
 }
 
 TEST_CASE("vsim generics, libraries and waveform files") {
@@ -480,8 +495,8 @@ TEST_CASE("vsim switches timing checks off and writes a log") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.logFile == "run.log");
-    REQUIRE(p.calls[0].args ==
-            Args{"--std=08", "--work=work:work", "-e", "--no-timing-checks", "--generic-default=*.W=1", "top", "-i"});
+    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "--no-timing-checks",
+                                    "--generic-default=*.W=1", "top", "-i"});
 
     auto gui = planVsim({"-l", "run.log", "top"}, makeCtx()); // the GUI has its own transcript
     REQUIRE(gui.ok());
@@ -555,7 +570,7 @@ TEST_CASE("vsim without -c is a GUI session") {
                                         "top", "-i", "--format=live", "--wave=/tmp/s/live.lvw"});
         REQUIRE(p.startupScripts == Args{"/x/lvdcompat.tcl"});
         REQUIRE(p.startupDo == "/tmp/t/lvdsim_vsim_cmds.do"); // run with `do` by the GUI
-        REQUIRE(p.files.size() == 1); // the GUI writes the temporary script
+        REQUIRE(p.files.size() == 1);                         // the GUI writes the temporary script
     }
     SECTION("without -do only the compatibility script is sourced") {
         Context c = makeCtx();
@@ -682,4 +697,147 @@ TEST_CASE("vcom and vlog accept +cover with a note") {
     REQUIRE(planVcom({"-strict", "+cover", "a.vhd"}, makeCtx()).ok()); // known, so strict mode takes it
     auto other = planVcom({"+coverage_typo", "a.vhd"}, makeCtx());     // only +cover and +cover=...
     REQUIRE(other.warnings.size() == 1);
+}
+
+TEST_CASE("tclAsciiWord") {
+    namespace text = lvd::tools::text;
+    CHECK(text::tclAsciiWord("a b") == text::tclWord("a b"));
+    CHECK(text::tclAsciiWord("D:/pr\xC3\xB6va [1]/$x.do") == R"("D:/pr\u00f6va \[1\]/\$x.do")");
+    CHECK(text::tclAsciiWord("\xE2\x82\xAC") == R"("\u20ac")");
+}
+
+// ---------------------------------------------------------------------------------------------
+TEST_CASE("vsim: plus arguments for the design") {
+    const Context c = makeCtx();
+    const auto indexOf = [](const Args& a, const std::string& s) {
+        return std::find(a.begin(), a.end(), s) - a.begin();
+    };
+    auto p = planVsim(
+        {"-c", "+B=x y", "+acc", "top", "+notimingchecks", "+A", "-do", "run", "+accuracy=3", "+B=2"}, c);
+    REQUIRE(p.ok());
+    CHECK(p.warnings.empty());
+    CHECK(p.plusargs == Args{"+B=x y", "+A", "+accuracy=3", "+B=2"}); // in order, twice is twice
+    const Args& a = p.calls.at(0).args;
+    CHECK(Args(a.end() - 4, a.end()) == p.plusargs);
+    CHECK(indexOf(a, "-e") < indexOf(a, "+B=x y"));
+    CHECK(std::find(a.begin(), a.end(), "+acc") == a.end());
+    CHECK(std::find(a.begin(), a.end(), "--no-timing-checks") != a.end());
+    CHECK(p.designUnits == Args{"top"});
+
+    // known options without effect give one warning together, and do not reach the design
+    p = planVsim({"-c", "top", "+delay_mode_path", "+nospecify", "+pulse_e/10", "+X"}, c);
+    CHECK(p.warnings.size() == 1);
+    CHECK(p.plusargs == Args{"+X"});
+
+    // the value of an option is no plus argument
+    p = planVsim({"-c", "-do", "+x.do", "top"}, c);
+    CHECK(p.plusargs.empty());
+
+    for (const char* own : {"+acc", "+acc=npr", "+access+r", "+notimingchecks", "+cover=bcst", "+define+X",
+                            "top", "-c", "+", ""})
+        CHECK_FALSE(isDesignPlusarg(own));
+    for (const char* design : {"+FAST", "+accuracy=3", "+N=", "+UVM_TESTNAME=x"})
+        CHECK(isDesignPlusarg(design));
+
+    // the GUI gets them, too
+    Context g = makeCtx();
+    g.guiWaveFile = "w.lvw";
+    p = planVsim({"top", "+N=1"}, g);
+    REQUIRE(p.ok());
+    CHECK(p.plusargs == Args{"+N=1"});
+    CHECK(std::find(p.calls.at(0).args.begin(), p.calls.at(0).args.end(), "+N=1") !=
+          p.calls.at(0).args.end());
+    const Plan tool = planVsim({"top", "+N=a b"}, c); // vsim starts the GUI with the same words
+    CHECK(tool.gui);
+    CHECK(tool.guiArgs == Args{"top", "+N=a b"});
+}
+
+TEST_CASE("vlog keeps its plus options") {
+    const auto p = planVlog({"+define+A=1+B", "+incdir+inc", "a.sv"}, makeCtx());
+    REQUIRE(p.ok());
+    CHECK(p.plusargs.empty());
+    const Args& a = p.calls.at(0).args;
+    CHECK(std::find(a.begin(), a.end(), "B") != a.end());
+}
+
+TEST_CASE("vopt names a design for vsim") {
+    Context c = makeCtx({"work", "lib2"});
+    auto p = planVopt({"+acc", "-L", "lib2", "-gN=3", "-gS=\"a b\"", "top", "glbl", "-o", "top_opt"}, c);
+    REQUIRE(p.ok());
+    CHECK(p.calls.empty());
+    REQUIRE(p.optimized.size() == 1);
+    CHECK(p.optimized[0].first == "top_opt");
+    c.optimized.set("top_opt", p.optimized[0].second);
+    const Plan direct =
+        planVsim({"-c", "-L", "lib2", "-gN=3", "-gS=\"a b\"", "work.top", "work.glbl", "+X"}, c);
+    const Plan named = planVsim({"-c", "top_opt", "+X"}, c);
+    REQUIRE(direct.ok());
+    REQUIRE(named.ok());
+    CHECK(named.calls.at(0).args == direct.calls.at(0).args);
+    CHECK(planVsim({"-c", "work.TOP_OPT"}, c).designUnits == Args{"work.top", "work.glbl"});
+
+    CHECK(planVopt({"top"}, c).ok()); // without a name there is nothing to record
+    CHECK_FALSE(planVopt({"-o", "x"}, c).ok());
+    CHECK_FALSE(planVopt({"nolib.top", "-o", "x"}, c).ok());
+    CHECK_FALSE(planVopt({"top", "-o"}, c).ok());
+}
+
+TEST_CASE("a script without a design") {
+    Context c = makeCtx();
+    c.toolExe = "C:/my tools/lvdsim-cli.exe";
+    auto p = planVsim({"-c", "-do", "vsim top"}, c);
+    REQUIRE(p.ok());
+    const Args& a = p.calls.at(0).args;
+    CHECK(std::find(a.begin(), a.end(), "-e") == a.end());
+    CHECK(std::find(a.begin(), a.end(), "--do") != a.end());
+    bool told = false;
+    for (const TempFile& f : p.files)
+        told = told || f.contents.find("variable toolExe {C:/my tools/lvdsim-cli.exe}") != std::string::npos;
+    CHECK(told);
+    CHECK_FALSE(planVsim({"-c"}, c).ok());                                    // nothing to do
+    CHECK(planVsim({"-c", "-do", "vsim top", "+X"}, c).warnings.size() == 1); // belongs to a design
+}
+
+TEST_CASE("transcript file in a script is seen beforehand") {
+    const Context c =
+        makeCtx({"work"}, {{"a.do", "do b.do\n"}, {"b.do", "transcript file x.log\n"}, {"c.do", "run\n"}});
+    CHECK(planVsim({"-c", "-do", "transcript file x.log; run", "top"}, c).transcriptRequests);
+    CHECK(planVsim({"-c", "-do", "a.do", "top"}, c).transcriptRequests);
+    CHECK(planVsim({"-c", "-do", "run; do a.do", "top"}, c).transcriptRequests);
+    CHECK_FALSE(planVsim({"-c", "-do", "c.do", "top"}, c).transcriptRequests);
+    CHECK_FALSE(planVsim({"-c", "-do", "transcript on; run", "top"}, c).transcriptRequests);
+    // a script that runs itself
+    CHECK_FALSE(planVsim({"-c", "-do", "l.do", "top"}, makeCtx({"work"}, {{"l.do", "do l.do\n"}}))
+                    .transcriptRequests);
+}
+
+TEST_CASE("several do options run in the order given") {
+    const Context c = makeCtx({"work"}, {{"a.do", "run\n"}, {"b c.do", "transcript file x.log\n"}});
+    const Args w = {"-c", "-do", "a.do", "-do", "run 1 ns; quit", "top", "-do", "b c.do", "-do", "puts x"};
+    const auto contents = [](const Plan& p, const std::string& path) {
+        for (const TempFile& f : p.files)
+            if (f.path == path)
+                return f.contents;
+        return std::string("no file ") + path;
+    };
+    const auto p = planVsim(w, c);
+    REQUIRE(p.ok());
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_scripts.do") ==
+          "do {a.do}\ndo {/tmp/t/lvdsim_vsim_cmds.do}\ndo {b c.do}\ndo {/tmp/t/lvdsim_vsim_cmds_2.do}\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_cmds.do") == "run 1 ns; quit\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_cmds_2.do") == "puts x\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_do.tcl").find("do {/tmp/t/lvdsim_vsim_scripts.do}\n") !=
+          std::string::npos);
+    CHECK(p.transcriptRequests); // in one of them
+
+    Context g = c;
+    g.guiWaveFile = "w.lvw";
+    CHECK(planVsim(Args(w.begin() + 1, w.end()), g).startupDo == "/tmp/t/lvdsim_vsim_scripts.do");
+    CHECK(planVsim({"-do", "a.do", "top"}, g).startupDo == "a.do"); // one: as it is
+
+    Context noTcl = c;
+    noTcl.compatTcl.clear();
+    const Args a = planVsim(w, noTcl).calls.at(0).args;
+    CHECK(Args(a.end() - 4, a.end()) ==
+          Args{"a.do", "/tmp/t/lvdsim_vsim_cmds.do", "b c.do", "/tmp/t/lvdsim_vsim_cmds_2.do"});
 }

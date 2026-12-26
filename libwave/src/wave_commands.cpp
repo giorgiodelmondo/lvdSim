@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -103,6 +104,40 @@ struct Matcher {
     }
 };
 
+/// Signals whose path holds a name with '.' or '/' in it (escaped identifiers: "\a.b", "\x/y"), which cannot
+/// be split at the separators: the pattern is compared with the whole path.
+std::vector<SignalId> matchWholePath(const WaveStore& store, const std::string& pattern) {
+    const auto odd = [](const std::string& name) { return name.find_first_of("./") != std::string::npos; };
+    const auto slashed = [](std::string s) {
+        std::replace(s.begin(), s.end(), '.', '/');
+        return s;
+    };
+    const std::string wanted =
+        slashed(pattern.substr(std::min(pattern.find_first_not_of('/'), pattern.size())));
+    std::vector<bool> oddScope(store.scopeCount(), false); // a scope comes after its parent
+    for (ScopeId i = 1; i < store.scopeCount(); ++i)
+        oddScope[i] = oddScope[store.scope(i).parent] || odd(store.scope(i).name);
+    std::vector<SignalId> out;
+    for (SignalId i = 0; i < store.signalCount(); ++i) {
+        const Signal& s = store.entry(i);
+        if (!oddScope[s.scope()] && !odd(s.name()))
+            continue;
+        const std::string path = slashed(store.pathOf(i));
+        ScopeId top = s.scope();
+        while (top != kRootScope && store.scope(top).parent != kRootScope)
+            top = store.scope(top).parent;
+        const std::size_t below = top == kRootScope ? 0 : store.scope(top).name.size() + 1;
+        const std::size_t range = s.name().size() - withoutRange(s.name()).size();
+        const std::string_view whole(path);
+        for (const std::string_view p : {whole, whole.substr(below)})
+            if (p == wanted || p.substr(0, p.size() - range) == wanted) {
+                out.push_back(i);
+                break;
+            }
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<std::string> parseTclList(std::string_view text) {
@@ -170,6 +205,7 @@ std::optional<std::uint32_t> parseColor(std::string_view text) {
 Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
     using R = Result<AddWaveRequest>;
     AddWaveRequest req;
+    int fraction = 0;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
         auto value = [&](const char* opt, std::string& dst) -> bool {
@@ -191,6 +227,12 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
                 if (!parseRadix(v, r))
                     return R::failure("add wave: unknown radix '" + v + "'");
                 req.radix = r;
+            } else if (w.rfind("-fraction=", 0) == 0) { // one word: versions that do not know it skip it
+                const auto [end, ec] = std::from_chars(w.data() + 10, w.data() + w.size(), fraction);
+                if (ec != std::errc{} || end != w.data() + w.size() || fraction < 0 ||
+                    fraction > kMaxFractionBits)
+                    return R::failure("add wave: -fraction takes 0 to " + std::to_string(kMaxFractionBits) +
+                                      " bits");
             } else if (w == "-hex" || w == "-hexadecimal" || w == "-binary" || w == "-bin" || w == "-octal" ||
                        w == "-decimal" || w == "-unsigned" || w == "-signed" || w == "-ascii") {
                 Radix r = Radix::Default;
@@ -272,6 +314,8 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
         }
         req.patterns.push_back(w);
     }
+    if (fraction > 0)
+        req.radix = fixedRadix(baseRadix(req.radix.value_or(Radix::Unsigned)) == Radix::Signed, fraction);
     if (req.compare && req.patterns.size() != 2)
         return R::failure("add wave: -compare needs a reference and a test signal");
     if (req.patterns.empty() && !req.divider && req.group.empty() && !req.expr)
@@ -283,18 +327,24 @@ std::vector<std::string> expandWavePattern(const WaveStore& store, const std::st
                                            bool recursive) {
     const std::vector<std::string> segs = splitPath(pattern);
     std::vector<std::string> result;
-    if (segs.empty() || store.scope(kRootScope).children.empty())
+    if (segs.empty())
         return result;
 
     Matcher m{store, recursive, {}, {}};
-    const ScopeId top = store.scope(kRootScope).children.front();
-
-    m.walk(top, segs, 0);   // relative to the design top, as the NVC shell does
+    if (const auto& tops = store.scope(kRootScope).children; !tops.empty()) {
+        m.walk(tops.front(), segs, 0); // relative to the design top, as the NVC shell does
+        for (std::size_t i = 1; i < tops.size() && m.out.empty(); ++i)
+            m.walk(tops[i], segs, 0);
+    }
+    if (segs.size() == 1) // variables of a VCD file that are in no scope
+        m.signalsIn(kRootScope, segs[0], false);
     if (segs.size() >= 2) { // starting with the design name, as common simulator scripts do
         for (ScopeId c : store.scope(kRootScope).children)
             if (globMatch(segs[0], store.scope(c).name))
                 m.walk(c, segs, 1);
     }
+    if (m.out.empty())
+        m.out = matchWholePath(store, pattern);
     for (SignalId id : m.out)
         result.push_back(store.pathOf(id));
     return result;
@@ -650,10 +700,33 @@ namespace {
 std::string tclWord(const std::string& s) {
     if (s.empty())
         return "{}";
+    // Braces cannot hold every text: a backslash at the end would escape the closing one.
+    int depth = 0;
+    bool braces = s.back() != '\\';
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        depth += s[i] == '{' ? 1 : s[i] == '}' ? -1 : 0;
+        braces = braces && depth >= 0 && !(s[i] == '\\' && (s[i + 1] == '{' || s[i + 1] == '}'));
+    }
+    if (!braces || depth != 0) {
+        std::string word;
+        for (const char c : s) {
+            if (c == ' ' || std::string_view("{}[]$\";\\").find(c) != std::string_view::npos)
+                word += '\\';
+            word += c;
+        }
+        return word;
+    }
     for (unsigned char c : s)
         if (std::isspace(c) || std::string("{}[]$\";\\").find(static_cast<char>(c)) != std::string::npos)
             return "{" + s + "}";
     return s;
+}
+
+/// Fixed point as an integer radix and a word that older versions skip: they still load the row.
+std::string radixOption(Radix r) {
+    const int bits = fractionBits(r);
+    return std::string(" -radix ") + radixName(baseRadix(r)) +
+           (bits > 0 ? " -fraction=" + std::to_string(bits) : std::string());
 }
 
 std::string classicPath(const std::string& dotted) {
@@ -730,7 +803,7 @@ struct Exporter {
         case ItemKind::VirtualBus:
             os << "add wave -vbus " << tclWord(it.label) << g;
             if (it.radix != Radix::Hex) // hex is what a bus gets when no radix is given
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it) << analogOptions(it) << heightOption(it);
             for (const BusMember& m : it.members)
                 os << ' ' << tclWord(classicPath(m.path) + (m.bit >= 0 ? "@" + std::to_string(m.bit) : ""));
@@ -739,7 +812,7 @@ struct Exporter {
         case ItemKind::Expression:
             os << "add wave" << g;
             if (it.radix != Radix::Default)
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it);
             if (it.analog.enabled)
                 os << " -format "
@@ -761,7 +834,7 @@ struct Exporter {
         case ItemKind::Signal:
             os << "add wave" << g;
             if (it.radix != Radix::Default)
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it);
             if (!it.label.empty())
                 os << " -label " << tclWord(it.label);
@@ -810,7 +883,8 @@ ImportResult importDoScript(std::string_view script, DisplayModel& model, const 
                 line.pop_back();
             if (cur.empty())
                 startLine = physical;
-            if (!line.empty() && line.back() == '\\') {
+            const std::size_t text = line.find_last_not_of('\\') + 1; // two of them are one that is meant
+            if ((line.size() - text) % 2 != 0) {
                 line.pop_back();
                 cur += line + " ";
             } else {
@@ -829,6 +903,14 @@ ImportResult importDoScript(std::string_view script, DisplayModel& model, const 
         const std::vector<std::string> words = parseTclList(raw);
         if (words.empty() || words[0].empty() || words[0][0] == '#')
             continue;
+        if (isViewCommand(words)) {
+            auto view = parseViewCommand(words);
+            if (view.ok())
+                res.view.insert(res.view.end(), view.value().begin(), view.value().end());
+            else
+                res.errors.push_back("line " + std::to_string(lineNo) + ": " + view.error());
+            continue;
+        }
         if (words.size() < 2 || words[0] != "add" || words[1] != "wave") {
             ++res.skipped;
             continue;

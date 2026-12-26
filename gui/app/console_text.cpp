@@ -104,6 +104,24 @@ QStringList splitTopLevelCommands(const QString& script) {
     return out;
 }
 
+QStringList splitCommandLine(const QString& line) {
+    QStringList out;
+    QString part;
+    const auto take = [&] {
+        if (!part.trimmed().isEmpty())
+            out << part.trimmed();
+        part.clear();
+    };
+    for (const QChar c : line) {
+        if ((c == QLatin1Char(';') || c == QLatin1Char('\n')) && tclCommandComplete(part))
+            take();
+        else
+            part += c;
+    }
+    take();
+    return out;
+}
+
 QString oneLineCommand(const QString& command) {
     QString c = command;
     c.remove(QLatin1Char('\r'));
@@ -187,6 +205,13 @@ QVector<SourceRef> findSourceRefs(const QString& line) {
             "((?:[A-Za-z]:)?(?:[^\\s:\"'(){}<>\\[\\]|,;]*[/\\\\])?[^\\s:\"'(){}<>\\[\\]|,;/\\\\]+\\."
             "(?:vhdl?|vho|vhi|sv|svh|svi|v|vh|do|tcl|udo)):(\\d+)(?::\\d+)?(?!\\w)"),
         QRegularExpression::CaseInsensitiveOption);
+    // The location line of nvc, "   > src/my file.vhd:5": the name goes up to the line number, spaces
+    // included.
+    static const QRegularExpression location(QStringLiteral("^\\s*> (\\S.*\\.\\w+):(\\d+)\\s*$"));
+    if (const auto m = location.match(line); m.hasMatch() && m.captured(2).toInt() > 0)
+        return {{static_cast<int>(m.capturedStart(1)),
+                 static_cast<int>(m.capturedEnd(2) - m.capturedStart(1)), m.captured(1),
+                 m.captured(2).toInt()}};
     for (auto it = tclTrace.globalMatch(line); it.hasNext();) {
         const auto m = it.next();
         refs.push_back({static_cast<int>(m.capturedStart(1)), static_cast<int>(m.capturedLength(1)),

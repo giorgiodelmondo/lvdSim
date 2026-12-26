@@ -235,10 +235,9 @@ void SimInspector::firstPrompt() {
 
 void SimInspector::commandSent(const QString& command) {
     // Reading again would clear the marks of the values that the last run changed.
-    static const QRegularExpression shows(
-        QStringLiteral("^\\s*(add|bd|bp|breakpoint|delete|describe|echo|examine|exa|find|help|locals|nowhen|"
-                       "processes|puts|show|"
-                       "stack|view|when|write)\\b[^;\\[\\n]*$"));
+    static const QRegularExpression shows(QStringLiteral(
+        "^\\s*(add|bd|bp|breakpoint|configure|delete|describe|echo|examine|exa|find|help|locals|nowhen|"
+        "processes|puts|radix|show|stack|transcript|view|wave|when|write)\\b[^;\\[\\n]*$"));
     if (command.trimmed().isEmpty() || shows.match(command).hasMatch())
         return;
     dirty_ = true;

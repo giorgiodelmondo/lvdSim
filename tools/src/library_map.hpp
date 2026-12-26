@@ -15,7 +15,8 @@ namespace lvd::tools {
 /// the file text is updated.
 class LibraryMap {
 public:
-    static LibraryMap parse(std::string_view iniText);
+    /// `section` (any case) is [Library], or [Optimized] for the names given with vopt -o.
+    static LibraryMap parse(std::string_view iniText, std::string_view section = "library");
 
     std::optional<std::string> pathOf(std::string_view name) const;
     void set(std::string_view name, std::string path);
@@ -27,7 +28,8 @@ private:
 
 /// Text of an ini file with `name = path` set in its [Library] section (replacing an existing entry,
 /// or adding the entry or the section). Line endings of the input are kept.
-std::string withLibraryMapping(std::string_view iniText, std::string_view name, std::string_view path);
+std::string withLibraryMapping(std::string_view iniText, std::string_view name, std::string_view path,
+                               std::string_view section = "Library");
 
 /// Text of an ini file without the entry of `name` in its [Library] section; everything else, comments
 /// included, stays as it is.

@@ -3,6 +3,7 @@
 #include "rhi/gpu_wave_renderer.hpp"
 #include "wave/painter_renderer.hpp"
 #include "wave/tile_geometry.hpp"
+#include "wave/wave_widget.hpp"
 
 #include <lvdwave/lod.hpp>
 
@@ -310,6 +311,48 @@ private slots:
             for (int x = 0; x < clip.left(); ++x)
                 QVERIFY2(gpuImg.pixelColor(x, y) == palette_.background || (y >= 32 && y < 54) || x == 300,
                          qPrintable(QString("pixel %1,%2 is not background").arg(x).arg(y)));
+    }
+
+    void theWaveAreaOfTheWidgetIsTheSame() {
+        // The whole wave area as the window composes it: borders, a selected row, a divider, signals that get
+        // several values at time 0. Only single-bit rows: bus text is painted above the canvas.
+        auto st = std::make_shared<WaveStore>();
+        const ScopeId top = st->addScope(kRootScope, "t");
+        DisplayModel m;
+        for (const char* start : {"U1", "U0", "1", "U01"}) {
+            const std::string name = std::string("s") + start;
+            Signal& s = st->mutableSignal(st->addSignal(top, name, SignalKind::Logic, 1));
+            for (const char* c = start; *c != 0; ++c)
+                s.appendLogic(0, std::string_view(c, 1));
+            s.appendLogic(400, "0");
+            s.appendLogic(700, "1");
+            m.root().children.push_back(DisplayModel::makeSignal("t." + name));
+        }
+        m.root().children.push_back(DisplayModel::makeDivider("end"));
+        st->extendTimeRange(0);
+        st->extendTimeRange(1000);
+        WaveWidget w;
+        w.resize(900, 320);
+        w.setDisplayModel(m);
+        w.setStore(st);
+        w.selectRow(1);
+        w.zoomBy(0.7); // the end of the data, and the tint after it, in view
+        const QRect area(w.waveLeft(), w.rowsTop(), w.waveWidth(), w.rowsBottom() - w.rowsTop());
+        const QImage cpuImg = w.grab().toImage().copy(area);
+        const QImage gpuImg = gpu_->render(w.buildGpuFrame(area.size()));
+        QCOMPARE(gpuImg.size(), cpuImg.size());
+        QStringList where;
+        for (int y = 0; y < area.height(); ++y)
+            for (int x = 0; x < area.width(); ++x) {
+                const QColor p = cpuImg.pixelColor(x, y), q = gpuImg.pixelColor(x, y);
+                if (std::max({std::abs(p.red() - q.red()), std::abs(p.green() - q.green()),
+                              std::abs(p.blue() - q.blue())}) > 2)
+                    where << QString("%1,%2 (%3, %4)").arg(x).arg(y).arg(p.name(), q.name());
+            }
+        QVERIFY2(
+            where.isEmpty(),
+            qPrintable(
+                QString("%1 pixels differ, first at %2").arg(where.size()).arg(where.mid(0, 8).join(' '))));
     }
 
     // ---- the cache on the GPU ----------------------------------------------------------------------------

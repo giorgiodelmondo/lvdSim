@@ -19,6 +19,9 @@ bool tclCommandComplete(const QString& script);
 /// unfinished rest is returned as the last element.
 QStringList splitTopLevelCommands(const QString& script);
 
+/// The commands of a text, separated by newlines or semicolons outside braces, quotes and brackets.
+QStringList splitCommandLine(const QString& line);
+
 /// The shell reads one line per command. A command that spans lines is sent as `eval "..."` with the newlines
 /// and the characters that are special inside double quotes escaped, which Tcl turns back into the original
 /// script. A one-line command is returned unchanged.

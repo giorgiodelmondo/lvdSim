@@ -81,3 +81,51 @@ TEST_CASE("formatValue for each signal kind") {
     REQUIRE(formatValue(st.signal(r), 0, Radix::Hex) == "3.25");
     REQUIRE(formatValue(st.signal(e), 0, Radix::Hex) == "RUN");
 }
+
+TEST_CASE("fixed point radix") {
+    const Radix s4 = fixedRadix(true, 4), u4 = fixedRadix(false, 4), s8 = fixedRadix(true, 8);
+    CHECK(formatBits("00011000", s4) == "1.50");
+    CHECK(formatBits("11101000", s4) == "-1.50");
+    CHECK(formatBits("11101000", u4) == "14.50");
+    CHECK(formatBits("11111111", s4) == "-0.06");
+    CHECK(formatBits("10000000", s4) == "-8.00");
+    CHECK(formatBits("00000001", s8) == "0.004"); // as wide as the fraction
+    CHECK(formatBits("101", fixedRadix(false, 8)) == "0.020");
+    CHECK(formatBits("1", fixedRadix(true, 1)) == "-0.5");
+    CHECK(formatBits("1111", fixedRadix(false, 1)) == "7.5");
+    CHECK(formatBits("0X01", s4) == "X");
+    CHECK(formatBits("ZZZZ", s4) == "Z");
+    CHECK(formatBits(std::string(60, '1'), fixedRadix(false, 60)) == "0.9999999999999999991");
+    CHECK(formatBits("1" + std::string(100, '0'), fixedRadix(false, 60)) ==
+          "1099511627776.0000000000000000000");
+
+    Radix r = Radix::Hex;
+    CHECK(parseRadix("SFixed12", r));
+    CHECK(r == fixedRadix(true, 12));
+    CHECK(std::string(radixName(r)) == "sfixed12");
+    CHECK(fractionBits(r) == 12);
+    CHECK(baseRadix(r) == Radix::Signed);
+    CHECK(fractionBits(Radix::Default) == 0);
+    CHECK(baseRadix(Radix::Hex) == Radix::Hex);
+    for (const char* bad : {"sfixed", "sfixed0", "ufixed61", "ufixed4x", "sfixed-1", "sfixed99999999999"})
+        CHECK_FALSE(parseRadix(bad, r));
+
+    CHECK(fixedToInteger("-1.5", 4) == "-24");
+    CHECK(fixedToInteger("+1.5", 4) == "24");
+    CHECK(fixedToInteger("3", 4) == "48");
+    CHECK(fixedToInteger("0.004", 8) == "1"); // what formatBits printed finds its value
+    CHECK(fixedToInteger(".996", 8) == "255");
+    CHECK(fixedToInteger("0.999", 8) == "256");
+    CHECK(fixedToInteger("-0.0001", 8) == "0");
+    for (const char* bad : {"", "-", ".", "1.2.3", "1e3", "abc"})
+        CHECK_FALSE(fixedToInteger(bad, 8).has_value());
+
+    // Every value of a signal is found again by the text shown for it.
+    for (int v = 0; v < 1024; ++v) {
+        std::string bits;
+        for (int b = 9; b >= 0; --b)
+            bits += (v >> b) & 1 ? '1' : '0';
+        const int expected = v >= 512 ? v - 1024 : v;
+        CHECK(fixedToInteger(formatBits(bits, fixedRadix(true, 6)), 6) == std::to_string(expected));
+    }
+}

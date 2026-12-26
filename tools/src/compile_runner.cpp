@@ -206,7 +206,7 @@ int Runner::okCount() const {
 
 void Runner::saveState() {
     const std::string path = absolutePath(setup_.projectDir, statePath(project_));
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(fs::path(path), std::ios::binary | std::ios::trunc);
     out << writeState(state_);
 }
 

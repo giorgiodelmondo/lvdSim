@@ -510,7 +510,8 @@ LoadedProject loadProject(const std::string& path) {
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    ParseResult r = parseProject(ss.str());
+    out.text = ss.str();
+    ParseResult r = parseProject(out.text);
     out.project = std::move(r.project);
     out.warnings = std::move(r.warnings);
     for (const ParseMessage& m : r.errors)

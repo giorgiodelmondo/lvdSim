@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// End to end: plus arguments, conditions, breaks and errors in scripts, and the tools called from a script.
+#include "integration_sandbox.hpp"
+
+#include <algorithm>
+#include <sstream>
+
+namespace {
+
+const char* kDesign = R"(library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
+entity sub is port (clk : in std_logic; q : out unsigned(7 downto 0)); end;
+architecture a of sub is signal c : unsigned(7 downto 0) := (others => '0'); begin
+ reg: process (clk) variable total : integer := 0; begin if rising_edge(clk) then
+   total := total + 1;
+   c <= c + 1; end if; end process; q <= c; end;
+library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
+entity tb is end;
+architecture t of tb is
+ type st is (IDLE, RUNNING, ERR);
+ signal state : st := IDLE;
+ signal clk, en : std_logic := '0';
+ signal q : unsigned(7 downto 0);
+ signal i : integer := 0;
+ signal b : boolean := false;
+begin
+ clk <= not clk after 5 ns;
+ uut: entity work.sub port map (clk, q);
+ process begin
+  wait for 42 ns; state <= RUNNING; en <= '1'; i <= 42; b <= true;
+  wait for 20 ns; state <= ERR; en <= 'Z'; wait;
+ end process;
+end;
+entity rt is end;
+architecture a of rt is
+ type in_t is record x : bit; y : integer; end record;
+ type r_t is record a : bit_vector(3 downto 0); b : in_t; end record;
+ signal r : r_t := ("0110", ('1', 7));
+ signal rs : bit;
+begin rs <= '1' after 3 ns; end;
+)";
+
+const char* kPlus = R"(`timescale 1ns/1ns
+module p;
+  integer n;
+  reg [8*20:1] s;
+  initial begin
+    if ($test$plusargs("FAST")) $display("fast");
+    if ($value$plusargs("N=%d", n)) $display("n=%0d", n);
+    if ($value$plusargs("S=%s", s)) $display("s=[%0s]", s);
+    if ($test$plusargs("acc") || $test$plusargs("notiming")) $display("option seen");
+  end
+endmodule
+module stops;
+  integer n;
+  initial begin n = 0; #10 n = 1; #10 $stop; n = 2; #10 n = 3; $finish; end
+endmodule
+)";
+
+// A library with the design above and what a script prints, without carriage returns.
+struct Scripts {
+    Sandbox sb;
+    bool hasConditions = false;
+
+    void compile(bool verilog = false) {
+        sb.write("k.tcl", "puts \"have [info commands when]\"\n");
+        hasConditions = sb.nvcRun({"--do", "k.tcl"}).output.find("have when") != std::string::npos;
+        REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+        sb.write("t.vhd", kDesign);
+        const auto c = sb.run("vcom", {"-2008", "t.vhd"});
+        INFO(c.output);
+        REQUIRE(c.exitCode == 0);
+        if (!verilog)
+            return;
+        sb.write("p.sv", kPlus);
+        const auto v = sb.run("vlog", {"-sv", "p.sv"});
+        INFO(v.output);
+        REQUIRE(v.exitCode == 0);
+    }
+    ProcessResult run(const std::string& script, std::vector<std::string> design = {"work.tb"}) const {
+        std::vector<std::string> args{"-c", "-do", script};
+        args.insert(args.end(), design.begin(), design.end());
+        ProcessResult r = sb.run("vsim", args);
+        std::erase(r.output, '\r');
+        return r;
+    }
+};
+
+bool has(const ProcessResult& r, const std::string& text) {
+    return r.output.find(text) != std::string::npos;
+}
+
+int count(const std::string& in, const std::string& text) {
+    int n = 0;
+    for (std::size_t at = in.find(text); at != std::string::npos; at = in.find(text, at + 1))
+        ++n;
+    return n;
+}
+
+#define REQUIRE_CONDITIONS(s)                                                                                \
+    if (!(s).hasConditions)                                                                                  \
+    SKIP("this nvc has no conditions, script runs without a design or plus arguments: " + (s).sb.nvc.exe)
+
+} // namespace
+
+TEST_CASE("plus arguments reach the design") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile(true);
+    REQUIRE_CONDITIONS(s);
+
+    const char* script = "run -all; quit -f";
+    auto r = s.run(script, {"+FAST", "+acc", "+N=42", "work.p", "+S=a b", "+notimingchecks"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "fast\n"));
+    CHECK(has(r, "n=42\n"));
+    CHECK(has(r, "s=[a b]\n"));
+    CHECK_FALSE(has(r, "option seen")); // these are vsim's own
+
+    r = s.run(script, {"work.p", "+N=1", "+N=2"}); // the first one counts
+    CHECK(has(r, "n=1\n"));
+    CHECK_FALSE(has(r, "fast"));
+
+    r = s.run(script, {"work.p", "+delay_mode_path", "+nospecify", "+N=nonsense"});
+    CHECK(count(r.output, "+delay_mode_path") == 1);
+    CHECK(count(r.output, "** Warning: ") >= 1);
+}
+
+TEST_CASE("when runs commands when a condition becomes true") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+
+    s.sb.write("w.do",
+               "when {/STATE = RUNNING} {puts \"running $now\"}\n"
+               "when -label ten {/q = 16#0A} {puts \"ten $now [examine -radix unsigned /q]\"; stop}\n"
+               "when {/en = 1 and /b = 1} {puts \"en $now\"; nowhen gone}\n"
+               "when -label gone {/i = 43} {puts never}\n"
+               "when {/clk'event and /clk = 1 and /q = 8'h3} {puts \"three $now\"}\n"
+               "run 300 ns\nputs \"at $now\"\nrun -continue\nputs \"end $now\"\n"
+               "nowhen ten\nputs [llength [when]]\nnowhen *\nputs \"[llength [when]] left\"\nquit -f\n");
+    const auto r = s.run("w.do");
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "running 42000000\n"));
+    CHECK(has(r, "en 42000000\n"));
+    CHECK(has(r, "ten 95000000 10\n"));
+    CHECK(has(r, "at 95000000\n"));
+    CHECK(has(r, "end 300000000\n")); // run -continue: the rest of the 300 ns
+    CHECK(has(r, "three 35000000\n"));
+    CHECK(has(r, "3\n0 left\n"));
+    CHECK_FALSE(has(r, "never"));
+}
+
+TEST_CASE("wrong conditions are errors and change nothing") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    for (const char* bad :
+         {"when", "when {/nope = 1} {puts x}", "when {/q = 0010} {puts x}", "when {/q = 16#FFF} {puts x}",
+          "when {/state = NOSUCH} {puts x}", "when {/clk = } {puts x}", "when -label", "when -foo {/clk = 1}",
+          "when {/clk = 1} {puts x} more", "nowhen nothere", "bp t.vhd 5 -cond", "bp t.vhd 5 -hits x",
+          "bp t.vhd 5 -cond {/nope = 1}", "bp t.vhd 5 -foo 1"}) {
+        const std::string text = bad;
+        const auto r = s.run("if {[catch {" + text + "} m]} {puts \"E: $m\"} else {puts \"R: $m\"}; puts " +
+                             "\"[llength [when]] [llength [bp]]\"; quit -f");
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(has(r, text == "when" ? "R: " : "E: "));
+        CHECK(has(r, "0 0\n"));
+    }
+}
+
+TEST_CASE("bp stops on a condition or after a number of hits") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    auto r =
+        s.run("bp t.vhd 5 {puts \"hit $now [examine /uut/reg/total]\"; run} -cond {total > 2 and total < 5}; "
+              "run 80 ns; puts \"end $now\"; quit -f");
+    INFO(r.output);
+    CHECK(count(r.output, "hit ") == 2);
+    CHECK(has(r, "hit 35000000 3\n"));
+    CHECK(has(r, "hit 45000000 4\n"));
+    CHECK(has(r, "end 80000000\n"));
+
+    r = s.run("onbreak {resume}; bp t.vhd 5 -hits 3; run 80 ns; puts \"at $now\"; quit -f");
+    INFO(r.output);
+    CHECK(has(r, "at 25000000\n"));
+}
+
+TEST_CASE("run -continue and step in a script") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const auto r = s.run("onbreak {resume}; bp t.vhd 5; run 20 ns; puts \"a $now\"; step -over; puts \"b "
+                         "[examine /uut/reg/total]\"; "
+                         "run -continue; puts \"c $now\"; run -continue; puts \"d $now\"; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "a 5000000\n"));
+    CHECK(has(r, "b 1\n"));
+    CHECK(has(r, "c 15000000\n"));
+    CHECK(has(r, "d 20000000\n"));
+}
+
+TEST_CASE("onbreak decides what a script does after a break") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const std::string loop = "when {/q = 3}; run 100 ns; puts \"next $now\"; quit -code 6";
+    SECTION("with resume the script goes on") {
+        const auto r = s.run("onbreak {puts \"broke $now\"; resume}; " + loop);
+        INFO(r.output);
+        CHECK(has(r, "broke 25000000\n"));
+        CHECK(has(r, "next 25000000\n"));
+        CHECK(r.exitCode == 6);
+    }
+    SECTION("without resume the rest of the script is skipped") {
+        const auto r = s.run("onbreak {puts \"broke $now\"}; " + loop);
+        INFO(r.output);
+        CHECK(has(r, "broke 25000000\n"));
+        CHECK_FALSE(has(r, "next "));
+    }
+    SECTION("without onbreak the script goes on, as before") {
+        CHECK(has(s.run(loop), "next 25000000\n"));
+    }
+    SECTION("abort ends the scripts around it as well") {
+        s.sb.write("inner.do", "onbreak {abort}\nwhen {/q = 2}\nrun 100 ns\nputs inner_never\n");
+        const auto r = s.run("do inner.do; puts outer_never");
+        INFO(r.output);
+        CHECK_FALSE(has(r, "inner_never\n"));
+        CHECK_FALSE(has(r, "outer_never\n"));
+    }
+    SECTION("a process stopped at a line, in a loop") {
+        const auto r =
+            s.run("onbreak {resume}; bp t.vhd 5; foreach i {1 2 3} {run 10 ns}; puts \"next $now\"; "
+                  "bd all; quit -f");
+        INFO(r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(count(r.output, "next 5000000\n") == 1);
+    }
+}
+
+TEST_CASE("onerror decides what a script does after an error") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    auto r = s.run("onerror {puts bad; resume}; nosuch 1; puts after; quit -f");
+    INFO(r.output);
+    CHECK(has(r, "bad\n"));
+    CHECK(has(r, "after\n"));
+    CHECK(r.exitCode == 0);
+    r = s.run("onerror {puts bad; quit -code 4}; nosuch 1; puts after");
+    CHECK(r.exitCode == 4);
+    CHECK_FALSE(has(r, "after\n"));
+    r = s.run("onerror {puts bad}; nosuch 1; puts after");
+    CHECK(has(r, "bad\n"));
+    CHECK_FALSE(has(r, "after\n"));
+    CHECK(s.run("nosuch 1; puts after").exitCode != 0); // no onerror: as before
+}
+
+TEST_CASE("transcript switches the echo and the file") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const auto text = [&s](const char* name) {
+        std::ifstream in(s.sb.dir / name, std::ios::binary);
+        std::stringstream t;
+        t << in.rdbuf();
+        return t.str();
+    };
+    auto r =
+        s.run("transcript on; run 1 ns; transcript off; run 2 ns; puts one; transcript file x.log; puts two; "
+              "transcript file y.log; puts three; transcript file {}; puts four; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "# run 1 ns\n"));
+    CHECK_FALSE(has(r, "# run 2 ns\n"));
+    CHECK(has(r, "one\ntwo\nthree\nfour\n"));
+    CHECK_FALSE(has(r, "@@lvd"));
+    CHECK(text("x.log") == "two\n");
+    CHECK(text("y.log") == "three\n");
+    // the name is not in the script itself: vsim cannot know in time
+    r = s.run("set c transcript; if {[catch {$c file z.log} m]} {puts \"E: $m\"}; quit -f");
+    INFO(r.output);
+    CHECK(has(r, "E: transcript file: "));
+    CHECK(has(s.run("transcript file nodir/x.log; quit -f"), "transcript file: cannot write"));
+}
+
+TEST_CASE("radix define shows values as names") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const auto r =
+        s.run("radix define st {0 \"ZERO\", 8'h02 TWO, 8'b000001?? \"FOUR UP\", -default hex}; "
+              "run 1 ns; puts \"0 [examine -radix st /q]\"; run 20 ns; puts \"1 [examine -radix st /q]\"; "
+              "run 30 ns; puts \"2 [examine -radix st /q]\"; run 40 ns; puts \"3 [examine -radix st /q]\"; "
+              "puts \"4 [radix names]\"; radix delete st; "
+              "foreach c {{examine -radix st /q} {radix define hex {1 A}} {radix define z {}} "
+              "{radix define z {1}} {radix delete z}} {if {[catch $c m]} {puts \"E: $m\"}}; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "0 ZERO\n"));
+    CHECK(has(r, "1 TWO\n"));
+    CHECK(has(r, "2 FOUR UP\n"));
+    CHECK((has(r, "3 09\n") || has(r, "3 0x09\n") || has(r, "3 X\"09\"\n")));
+    CHECK(has(r, "4 st\n"));
+    CHECK(count(r.output, "E: ") == 5);
+}
+
+TEST_CASE("find options, slices and records") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    auto r = s.run(
+        "puts \"a [lsort [find signals /*]]\"; puts \"b [lsort [find signals -r -in /*]]\"; "
+        "puts \"c [lsort [find signals -recursive -out /*]]\"; puts \"d [find instances /*] [lsort [find "
+        "signals [find instances /u*]/*]]\"; "
+        "puts \"e [find signals /nothere*]\"; run 60 ns; puts \"f [examine /q(3 downto 0)]\"; "
+        "puts \"g [examine {/q[2:0]}]\"; foreach c {{find} {find foo *} {find signals} "
+        "{find signals -foo *} {examine /q(9 downto 0)}} {if {[catch $c m]} {puts \"E: $m\"}}; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "a /b /clk /en /i /q /state\n"));
+    CHECK(has(r, "b /uut/clk\n"));
+    CHECK(has(r, "c /uut/q\n"));
+    CHECK(has(r, "d /uut /uut/c /uut/clk /uut/q\n"));
+    CHECK(has(r, "e \n"));
+    CHECK(has(r, "f \"0110\"\n"));
+    CHECK(has(r, "g \"110\"\n"));
+    CHECK(count(r.output, "E: ") == 5);
+
+    r = s.run("puts \"r [examine /r]\"; puts \"x [examine -hex /R]\"; puts \"y [examine /r.b.y]\"; quit -f",
+              {"rt"});
+    INFO(r.output);
+    CHECK(has(r, "r (a => \"0110\", b => (x => '1', y => 7))\n"));
+}
+
+TEST_CASE("the tools in a script") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("bad.vhd", "entity x is broken\n");
+    // no design on the command line
+    const auto r =
+        s.run("vlib work2; vcom -2008 -work work2 t.vhd; vmap w2 work2; "
+              "foreach c {{vcom bad.vhd} {vcom gone.vhd} {examine /q} {when {/q = 1}} {nowhen all}} "
+              "{if {[catch $c m]} {puts \"E: $m\"}}; "
+              "vsim -t ps work2.tb; run 42 ns; puts \"state $now [examine /state]\"; quit -code 5",
+              {});
+    INFO(r.output);
+    CHECK(r.exitCode == 5);
+    CHECK(fs::is_directory(s.sb.dir / "work2"));
+    CHECK(count(r.output, "E: vcom failed (exit code 1)\n") == 2);
+    for (const char* c : {"examine", "when", "nowhen"})
+        CHECK(has(r, std::string("E: ") + c + ": no design is loaded"));
+    CHECK(has(r, "state 42000000 "));
+    // an error that is not caught ends the script
+    const auto bad = s.run("vcom bad.vhd; puts never", {});
+    CHECK(bad.exitCode != 0);
+    CHECK_FALSE(has(bad, "never\n"));
+}
+
+TEST_CASE("vsim in a script loads one design after the other") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile(true);
+    REQUIRE_CONDITIONS(s);
+    auto r =
+        s.run("foreach n {1 42} {vsim work.p +N=$n {+S=x y}; run -all}; quit -sim; "
+              "if {[catch {run 1 ns} m]} {puts \"E: $m\"}; vsim -wlf w.wlf work.tb; "
+              "when {/q = 3} {puts \"three $now\"}; bp t.vhd 5 -hits 2 {puts \"line $now\"; run}; run 40 ns; "
+              "puts \"end $now [examine /q(1 downto 0)]\"; quit -f",
+              {});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "n=1\n"));
+    CHECK(has(r, "n=42\n"));
+    CHECK(count(r.output, "s=[x y]\n") == 2);
+    CHECK(has(r, "E: "));
+    CHECK(has(r, "three 25000000\n"));
+    CHECK(has(r, "line 15000000\n"));
+    CHECK(has(r, "end 40000000 \"00\"\n"));
+    CHECK(fs::exists(s.sb.dir / "w.fst"));
+
+    // $stop is a break for a design loaded by the script
+    r = s.run("vsim work.stops; onbreak {puts \"stopped $now [examine -radix decimal /n]\"; resume}; run "
+              "-all; run -all; "
+              "puts \"end $now\"; quit -f",
+              {});
+    INFO(r.output);
+    CHECK(has(r, "stopped 20000000 1\n"));
+    CHECK(has(r, "end 30000000\n"));
+
+    r = s.run("vsim work.nothere; puts never", {});
+    INFO(r.output);
+    CHECK(r.exitCode != 0);
+    CHECK_FALSE(has(r, "never\n"));
+    CHECK(has(s.run("vsim work.nothere", {}), "vsim: the design could not be loaded"));
+}
+
+TEST_CASE("vopt gives the top level another name") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile(true);
+    REQUIRE_CONDITIONS(s);
+    auto r = s.sb.run("vopt", {"+acc", "work.tb", "-o", "tb_opt"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(s.run("run 42 ns; puts \"at $now\"; quit -f", {"tb_opt"}), "at 42000000\n"));
+    CHECK(has(s.run("vopt work.p -o popt; vsim popt +FAST; run -all; quit -f", {}), "fast\n"));
+    CHECK(s.sb.run("vopt", {"-o", "x"}).exitCode != 0);
+    CHECK(s.run("quit -f", {"not_there_opt"}).exitCode != 0);
+}

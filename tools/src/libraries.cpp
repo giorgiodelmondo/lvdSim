@@ -7,6 +7,18 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -71,6 +83,23 @@ LibraryInfo scan(const std::string& name, const fs::path& dir) {
 
 } // namespace
 
+std::vector<UnitKindEntry> parseUnitList(const std::string& text) {
+    std::vector<UnitKindEntry> out;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())) != 0)
+            line.pop_back();
+        // "WORK.TB-A                       : Architecture"
+        const std::size_t colon = line.rfind(" : ");
+        const std::size_t dot = line.find('.');
+        const std::size_t end = line.find(' ');
+        if (colon == std::string::npos || dot == std::string::npos || dot == 0 || end < dot || line[0] == '*')
+            continue;
+        out.push_back({lower(line.substr(dot + 1, end - dot - 1)), line.substr(colon + 3)});
+    }
+    return out;
+}
+
 std::vector<LibraryInfo> scanLibraries(const Context& ctx, const std::string& root) {
     std::vector<std::pair<std::string, fs::path>> found;
 
@@ -133,6 +162,28 @@ std::vector<std::string> searchPathArgs(const std::vector<std::string>& folders,
     return args;
 }
 
+namespace {
+
+/// Another program works with the file: on Windows it could not be deleted, elsewhere nvc holds its lock.
+bool inUse(const fs::path& file) {
+#ifdef _WIN32
+    const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION;
+    CloseHandle(h);
+    return false;
+#else
+    const int fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    const bool locked = flock(fd, LOCK_EX | LOCK_NB) != 0;
+    close(fd);
+    return locked;
+#endif
+}
+
+} // namespace
+
 std::string deleteLibrary(const std::string& path) {
     const fs::path dir(path);
     const std::string refused = "'" + path + "' is not deleted: ";
@@ -160,7 +211,12 @@ std::string deleteLibrary(const std::string& path) {
             return refused + "'" + e.path().filename().string() + "' in it does not belong to an nvc library";
         files.push_back(e.path());
     }
-    files.push_back(marker); // last, so that what is left after a failure is still recognised
+    // nvc keeps the marker open as long as it uses the library. Look before the first unit is gone.
+    files.push_back(marker);
+    for (const fs::path& f : files)
+        if (inUse(f))
+            return refused + "another program is using '" + f.filename().string() + "'";
+    // The marker is last, so that what is left after a failure is still recognised
     files.push_back(dir);
     for (const fs::path& f : files) {
         fs::remove(f, ec);

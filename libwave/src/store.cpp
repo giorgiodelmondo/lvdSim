@@ -228,6 +228,28 @@ ScopeId WaveStore::findScope(std::string_view path) const {
     return it == scopeIndex_.end() ? kNoScope : it->second;
 }
 
+bool Signal::dropRepeatedLast() {
+    const std::size_t n = times_.size();
+    if (n < 2 || !sameValue(n - 1, n - 2))
+        return false;
+    times_.pop_back();
+    switch (kind_) {
+    case SignalKind::Real:
+        reals_.pop_back();
+        break;
+    case SignalKind::String:
+        textIds_.pop_back();
+        break;
+    case SignalKind::Logic:
+        if (width_ == 1)
+            scalar_.pop_back();
+        else
+            packed_.resize(packed_.size() - bytesPerChange());
+        break;
+    }
+    return true;
+}
+
 void Signal::clearChanges() {
     times_.clear();
     scalar_.clear();

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// lvdsim-cli: one binary that behaves as vlib, vmap, vdir, vdel, vcom, vlog or vsim depending on the name it
-// is started with (copies or links named like the tool), or as `lvdsim-cli <tool> ...`. The environment
-// variables it understands are listed in docs/command-compat.md.
+// lvdsim-cli: one binary that behaves as vlib, vmap, vdir, vdel, vcom, vlog, vopt or vsim depending on the
+// name it is started with (copies or links named like the tool), or as `lvdsim-cli <tool> ...`. The
+// environment variables it understands are listed in docs/command-compat.md.
 #include "environment.hpp"
-#include "libraries.hpp"
-#include "library_map.hpp"
+#include "plan_files.hpp"
 #include "process.hpp"
 #include "project_cli.hpp"
 #include "translate.hpp"
@@ -34,12 +33,13 @@ std::string toolNameFromProgram(const std::string& argv0) {
     return stem;
 }
 
-/// Prints to the terminal and, with -l, to the log file as well (there with plain line ends).
+/// Prints to the terminal and, with -l, to the log file as well (there with plain line ends). Output of a
+/// simulator whose script uses `transcript file` also goes to the file named there.
 class Output {
 public:
     /// Returns false when the file cannot be written.
     bool openLog(const std::string& path) {
-        log_.open(path, std::ios::binary | std::ios::trunc);
+        log_.open(fs::path(path), std::ios::binary | std::ios::trunc);
 #ifdef _WIN32
         _setmode(_fileno(stdout), _O_BINARY); // the simulator's output comes with its own line ends
 #endif
@@ -55,7 +55,61 @@ public:
         toLog(text);
     }
 
+    /// Output as it comes from the simulator. A line "@@lvd transcript file <name>" is a request, not text.
+    void simulatorOutput(const std::string& text) {
+        pending_ += text;
+        for (;;) {
+            if (pending_.starts_with(kRequest)) {
+                const std::size_t nl = pending_.find('\n');
+                if (nl == std::string::npos)
+                    return;
+                std::string name = pending_.substr(kRequest.size(), nl - kRequest.size());
+                pending_.erase(0, nl + 1);
+                std::erase(name, '\r');
+                chooseFile(name);
+                continue;
+            }
+            const std::size_t at = pending_.find(kRequestLine);
+            if (at == std::string::npos)
+                break;
+            show(pending_.substr(0, at + 1));
+            pending_.erase(0, at + 1);
+        }
+        // The end is held back while it can still become a request: a line end is shown at once.
+        std::size_t keep = std::min(pending_.size(), kRequest.size());
+        while (keep > 0 &&
+               !(kRequest.starts_with(std::string_view(pending_).substr(pending_.size() - keep)) &&
+                 (keep == pending_.size() || pending_[pending_.size() - keep - 1] == '\n')))
+            --keep;
+        show(pending_.substr(0, pending_.size() - keep));
+        pending_.erase(0, pending_.size() - keep);
+    }
+    void simulatorEnded() {
+        show(pending_);
+        pending_.clear();
+    }
+
 private:
+    static constexpr std::string_view kRequest = "@@lvd transcript file ";
+    static constexpr std::string_view kRequestLine = "\n@@lvd transcript file ";
+
+    void show(const std::string& text) {
+        out(text);
+        std::string plain = text;
+        std::erase(plain, '\r');
+        if (transcript_.is_open())
+            transcript_ << plain << std::flush;
+    }
+    void chooseFile(const std::string& name) {
+        if (transcript_.is_open())
+            transcript_.close();
+        transcript_.clear();
+        if (name.empty())
+            return;
+        transcript_.open(fs::path(name), std::ios::binary | std::ios::trunc);
+        if (!transcript_.is_open())
+            err("** Warning: (lvdsim) transcript file: cannot write '" + name + "'\n");
+    }
     void toLog(std::string text) {
         if (!log_.is_open())
             return;
@@ -63,22 +117,9 @@ private:
         log_ << text << std::flush;
     }
     std::ofstream log_;
+    std::ofstream transcript_;
+    std::string pending_;
 };
-
-/// The ini file with the plan's mappings added and removed. Returns false when it cannot be written.
-bool updateMappings(const Plan& plan, const std::string& iniPath) {
-    if (plan.mappings.empty() && plan.removedMappings.empty())
-        return true;
-    std::string text = readTextFile(iniPath).value_or("");
-    for (const auto& [name, path] : plan.mappings)
-        text = withLibraryMapping(text, name, path);
-    for (const std::string& name : plan.removedMappings)
-        text = withoutLibraryMapping(text, name);
-    std::ofstream out(iniPath, std::ios::binary | std::ios::trunc);
-    out << text;
-    out.close();
-    return !out.fail();
-}
 
 int execute(const Plan& plan, const std::string& tool, const Environment& env) {
     Output output;
@@ -103,42 +144,24 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
         return r.exitCode;
     }
 
-    for (const std::string& d : plan.directories) {
-        std::error_code ec;
-        fs::create_directories(d, ec);
-        if (ec)
-            return fail("cannot create directory '" + d + "': " + ec.message());
-    }
-
-    if (!updateMappings(plan, env.iniPath))
-        return fail("cannot write '" + env.iniPath + "'");
-
-    if (!plan.deleteLibrary.empty()) {
-        const std::string problem = deleteLibrary(plan.deleteLibrary);
-        if (!problem.empty())
-            return fail(problem);
-        output.out("Deleted library '" + plan.deleteLibrary + "'.\n");
-    }
-
-    if (!plan.message.empty())
-        output.out(plan.message);
-
-    for (const TempFile& f : plan.keepFiles) {
-        std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
-        out << f.contents;
-    }
+    const std::string problem =
+        applyPlanFiles(plan, env.iniPath, [&output](const std::string& text) { output.out(text); });
+    if (!problem.empty())
+        return fail(problem);
 
     std::vector<std::string> tempPaths;
     for (const TempFile& f : plan.files) {
         std::error_code ec;
         fs::create_directories(fs::path(f.path).parent_path(), ec);
-        std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
+        std::ofstream out(fs::path(f.path), std::ios::binary | std::ios::trunc);
         out << f.contents;
         tempPaths.push_back(f.path);
     }
 
     ProcessOptions options = env.processOptions();
-    if (output.logging())
+    if (plan.transcriptRequests)
+        options.onOutput = [&output](const std::string& text) { output.simulatorOutput(text); };
+    else if (output.logging())
         options.onOutput = [&output](const std::string& text) { output.out(text); };
     int rc = 0;
     for (const NvcCall& call : plan.calls) {
@@ -149,6 +172,7 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
             rc = fail(r.error + "; set LVDSIM_NVC to the nvc executable");
             break;
         }
+        output.simulatorEnded();
         if (r.exitCode != 0) {
             rc = r.exitCode;
             break;
@@ -163,7 +187,7 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
     return rc;
 }
 
-constexpr const char* kTools = "vlib, vmap, vdir, vdel, vcom, vlog, vsim, compile, regress or project";
+constexpr const char* kTools = "vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim, compile, regress or project";
 
 /// -version and -help. Returns false when args ask for neither.
 bool answerAboutTool(const std::string& tool, const std::vector<std::string>& args) {
@@ -192,7 +216,7 @@ bool answerAboutTool(const std::string& tool, const std::vector<std::string>& ar
             std::cout << "usage: lvdsim-cli <tool> [options]\n"
                          "Runs one of the lvdsim tools: "
                       << kTools
-                      << ".\nEach of the first seven is also a program of its own; `<tool> -help` lists its "
+                      << ".\nEach of the first eight is also a program of its own; `<tool> -help` lists its "
                          "options. compile, "
                          "regress and\nproject work on a project file (docs/projects.md).\n";
         return true;
@@ -203,12 +227,13 @@ bool answerAboutTool(const std::string& tool, const std::vector<std::string>& ar
 } // namespace
 
 int main(int argc, char** argv) {
-    std::vector<std::string> args(argv + 1, argv + argc);
+    std::vector<std::string> args = programArguments(argc, argv);
     std::string tool = toolNameFromProgram(argc > 0 ? argv[0] : "");
     if (tool == "lvdsim-cli" || tool == "lvdsim") {
         if (args.empty()) {
-            std::cerr << "usage: lvdsim-cli <vlib|vmap|vdir|vdel|vcom|vlog|vsim|compile|regress|project> "
-                         "[options]\n";
+            std::cerr
+                << "usage: lvdsim-cli <vlib|vmap|vdir|vdel|vcom|vlog|vopt|vsim|compile|regress|project> "
+                   "[options]\n";
             return 2;
         }
         if (args.front().starts_with('-') && answerAboutTool("lvdsim-cli", {args.front()}))

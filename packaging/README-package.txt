@@ -15,7 +15,7 @@ LVDSIM_NVC_LIBDIR, LVDSIM_NVC_DLLDIR and LVDSIM_TCL_DIR still override the built
 
 Licences are in the licenses directory (GPL-3.0 for lvdsim and NVC, Qt under LGPL-3.0 linked dynamically).
 
-The installer offers to add this directory to PATH (checked by default) so that vlib, vmap, vdir, vdel, vcom, vlog, vsim and
+The installer offers to add this directory to PATH (checked by default) so that vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim and
 lvdsim-cli can be typed in any new terminal. The nvc subfolder is never added to PATH.
 
 Simulation libraries of FPGA vendors are not shipped. scripts\libs\compile_libs.bat builds the Xilinx (Vivado) and

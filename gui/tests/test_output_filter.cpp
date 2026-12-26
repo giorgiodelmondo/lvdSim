@@ -195,6 +195,23 @@ private slots:
         OutputFilter f;
         QCOMPARE(f.feed(QString::fromUtf8("caf\xc3\xa9\r\n").toUtf8()).text,
                  QString::fromUtf8("caf\xc3\xa9\n"));
+        QString text;
+        for (const char* part : {"a \xc3", "\xa9 \xe2", "\x82", "\xac b\n"}) // cut inside the characters
+            text += f.feed(part).text;
+        QCOMPARE(text, QString::fromUtf8("a \xc3\xa9 \xe2\x82\xac b\n"));
+    }
+
+    void fileNamesInTheLocalCodePage() {
+#ifndef Q_OS_WIN
+        QSKIP("the local code page is UTF-8 here");
+#endif
+        const QString line = QStringLiteral("   > src/b\u00e0nc.vhd:3\n");
+        const QByteArray bytes = line.toLocal8Bit();
+        for (int cut = 1; cut < bytes.size(); ++cut) {
+            OutputFilter f;
+            const QString first = f.feed(bytes.left(cut)).text;
+            QCOMPARE(first + f.feed(bytes.mid(cut)).text, line);
+        }
     }
 };
 

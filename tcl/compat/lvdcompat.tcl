@@ -13,6 +13,22 @@ namespace eval ::lvd {
     if {![info exists gui]} { variable gui 0 }
     variable defaultRunFs 100000000   ;# 100 ns, the usual default run length
 
+    # The interpreter of the shell does not look at the locale and starts with ISO 8859-1 on Linux: file names
+    # with accented letters are not found and text is printed wrong. Take UTF-8 when the locale says so.
+    proc useLocaleEncoding {} {
+        if {$::tcl_platform(platform) ne "unix" || [encoding system] ne "iso8859-1"} { return }
+        foreach name {LC_ALL LC_CTYPE LANG} {
+            if {[info exists ::env($name)] && $::env($name) ne ""} {
+                if {[regexp -nocase {utf-?8} $::env($name)]} {
+                    encoding system utf-8
+                    foreach channel {stdout stderr} { fconfigure $channel -encoding utf-8 }
+                }
+                return
+            }
+        }
+    }
+    useLocaleEncoding
+
     proc warn {text} { puts stderr "** Warning: (lvdsim) $text" }
 
     proc notify {args} {
@@ -67,12 +83,28 @@ namespace eval ::lvd {
 namespace eval ::lvd {
     variable reached 0    ;# time up to which the simulation has been run, in fs
     variable restarts 0   ;# number of restarts, so that a run that ended in a restart can tell
+    variable unfinished {} ;# where a run that a break ended was going: a time in fs, "all", or {}
+    variable resumed 0    ;# run or step has let the process go on that is stopped at a source line
+    variable remote {}    ;# channel to the simulator of a design loaded by a script (vsim), see below
+    variable remoteTime {0 0}
     proc readNow {args} {
         variable reached
-        if {![info exists ::now] || $::now < $reached} { set ::now $reached }
+        variable remote
+        variable remoteTime
+        if {$remote ne {}} {
+            set ::now [lindex $remoteTime 0]
+        } elseif {![info exists ::now] || $::now < $reached} {
+            set ::now $reached
+        }
+    }
+    proc readDeltas {args} {
+        variable remote
+        variable remoteTime
+        if {$remote ne {}} { set ::deltas [lindex $remoteTime 1] }
     }
 }
 trace add variable ::now read ::lvd::readNow
+trace add variable ::deltas read ::lvd::readDeltas
 
 rename restart ::lvd::nativeRestart
 proc restart {args} {
@@ -83,6 +115,7 @@ proc restart {args} {
     }
     set result [::lvd::nativeRestart {*}$opts]
     set ::lvd::reached 0
+    set ::lvd::unfinished {}
     incr ::lvd::restarts
     return $result
 }
@@ -96,7 +129,8 @@ proc ::lvd::stoppedInProcess {} {
 }
 
 # run [<time>|-all|-continue|@ <time>]. While a process is stopped at a source line, run without a time (and
-# run -continue) resumes the suspended run; a time is refused by the kernel then, with its own message.
+# run -continue) resumes the suspended run; a time is refused by the kernel then, with its own message. After a
+# run that a breakpoint, a condition or Ctrl-C ended, run -continue goes on to where that run was going.
 proc run {args} {
     set all 0
     set rest {}
@@ -105,7 +139,13 @@ proc run {args} {
         switch -- $a {
             -all      { set all 1 }
             -json     { set json {-json} }
-            -continue { if {[::lvd::stoppedInProcess]} { set all 1 } }
+            -continue {
+                if {[::lvd::stoppedInProcess] || $::lvd::unfinished eq "all"} {
+                    set all 1
+                } elseif {$::lvd::unfinished ne {} && $::lvd::unfinished >= $::now} {
+                    lappend rest "@ $::lvd::unfinished fs"
+                }
+            }
             -step - -next - -over - -out {
                 return -code error "run $a is not supported: use step -into, step -over or step -out"
             }
@@ -113,7 +153,11 @@ proc run {args} {
         }
     }
     set stopped [::lvd::stoppedInProcess]
-    if {$stopped && ($all || [llength $rest] == 0)} { return [::lvd::nativeRun {*}$json] }
+    if {$stopped && ($all || [llength $rest] == 0)} {
+        set result [::lvd::nativeRun {*}$json]
+        set ::lvd::resumed 1
+        return $result
+    }
 
     set absolute [string match @* [lindex $rest 0]]
     if {$absolute} { set rest [string range [string trim [join $rest " "]] 1 end] }
@@ -149,13 +193,42 @@ proc run {args} {
         if {$::lvd::refused ne {}} { return -code error $::lvd::refused }
         return
     }
+    ::lvd::throwPending
     if {$restarts != $::lvd::restarts} { return $result }   ;# restarted while a process was stopped
+    set wanted [expr {$target eq {} ? "all" : $target}]
+    set broke 1
     if {[regexp {^breakpoint \d+ at (\d+) fs|"breakpoint":\{"id":\d+,"time":(\d+)} $result -> plain fromJson]} {
         set target $plain$fromJson
     } elseif {[regexp {^interrupted at|"status":"interrupted"} $result]} {
         set target {}   ;# ended at the last event: the kernel's own time
+    } else {
+        set broke 0
     }
     if {$target ne {}} { set ::lvd::reached $target }
+    set ::lvd::unfinished [expr {$broke ? $wanted : {}}]
+    if {$broke} { ::lvd::atBreak }
+    return $result
+}
+
+# step: the native command. In a do script (batch) the script goes on while the process is stopped after a
+# step to a source line; without this the kernel would read commands from standard input there.
+rename step ::lvd::nativeStep
+proc step {args} {
+    set stopped [::lvd::stoppedInProcess]
+    set at [lsearch -exact $args -command]
+    if {$at >= 0 && $at + 1 < [llength $args]} {
+        lset args $at+1 [::lvd::hostScript [lindex $args $at+1]]
+    } elseif {!$::lvd::gui && ($stopped || [lsearch -regexp $args {^-(into|over|out)$}] >= 0)
+              && "-delta" ni $args && "-time" ni $args && [::lvd::inScript]} {
+        lappend args -command [::lvd::hostScript ::lvd::atStep]
+    }
+    set result [uplevel #0 [list ::lvd::nativeStep {*}$args]]
+    if {$stopped} {
+        set ::lvd::resumed 1
+        return $result
+    }
+    ::lvd::throwPending
+    if {[string match "breakpoint * fs*" $result]} { ::lvd::atBreak }
     return $result
 }
 
@@ -466,6 +539,8 @@ namespace eval ::lvd {
 
     # Radix names of the familiar flow -> hex, oct, unsigned, signed or {} (the native default).
     proc examineRadix {name} {
+        variable radixes
+        if {[dict exists $radixes [string trimleft $name -]]} { return user:[string trimleft $name -] }
         switch -- [string tolower [string trimleft $name -]] {
             h - hex - hexadecimal           { return hex }
             o - oct - octal                 { return oct }
@@ -485,7 +560,69 @@ namespace eval ::lvd {
             && ![catch {examineName $opts $lower} lowered]} {
             return $lowered
         }
+        if {![catch {examineSlice $name} slice]} { return $slice }
+        if {![catch {examineRecord $opts [string trimright $name /]} record]} { return $record }
         return -options $options $value
+    }
+
+    # Names whose range came as words of their own, /q(3 downto 0) without braces, put together again.
+    proc joinSlices {words} {
+        set names {}
+        set open {}
+        foreach w $words {
+            if {$open ne {}} {
+                append open " " $w
+            } elseif {[regexp {\([^)]*$} $w]} {
+                set open $w
+            } else {
+                lappend names $w
+                continue
+            }
+            if {[string match "*)" $w]} { lappend names $open; set open {} }
+        }
+        if {$open ne {}} { lappend names $open }
+        return $names
+    }
+
+    # Part of a one-dimensional array of bits: /q(3 downto 0), /q[3:0]. Fails when it is not one.
+    proc examineSlice {name} {
+        if {![regexp {^(.*)[(\[]\s*(\d+)\s*(downto|to|:)\s*(\d+)\s*[)\]]$} $name -> array first way last]} {
+            error "not a slice"
+        }
+        set array [signalName $array]
+        set value [nativeExamine $array]
+        set quote [expr {[string index $value 0] in {\" (} ? "\"" : ""}]
+        set bits [bitString $value]
+        if {$bits eq {}} { set bits $value }   ;# Verilog
+        if {![regexp {^[01UXZWLHuxzwlh-]+$} $bits]
+            || ![regexp {"ranges":\["(-?\d+)(?: (?:down)?to |:)(-?\d+)"\]} [nativeFind objects -json $array] -> left right]} {
+            error "not an array of bits"
+        }
+        foreach i [list $first $last] {
+            if {$i < min($left, $right) || $i > max($left, $right)} { error "index out of range" }
+        }
+        set from [expr {abs($first - $left)}]
+        set to [expr {abs($last - $left)}]
+        if {$from > $to || ($way eq "downto" && $left < $right) || ($way eq "to" && $left > $right)} {
+            error "wrong direction"
+        }
+        return $quote[string range $bits $from $to]$quote
+    }
+
+    # A record signal, which the kernel knows by its elements only, as an aggregate: (a => '1', b => "01").
+    proc examineRecord {opts path} {
+        set names {}
+        foreach element [nativeFind signals $path/*] {
+            set field [lindex [split [string range $element [string length $path]+1 end] /] 0]
+            if {$field ni $names} { lappend names $field }
+        }
+        if {$names eq {} || "$path/" in [instances]} { error "not a record" }
+        set out {}
+        foreach field $names {
+            if {[catch {nativeExamine {*}$opts $path/$field} value]} { set value [examineRecord $opts $path/$field] }
+            lappend out "$field => $value"
+        }
+        return "([join $out {, }])"
     }
 
     # The bits of a value that is a vector of std_logic or bit: "0101" or ('0', '1', '0', '1'); else {}.
@@ -531,6 +668,7 @@ namespace eval ::lvd {
     # A bit string ("1010", without the quotes) in the given radix. Unsigned and signed need known bits;
     # with metavalues the bits are returned as they are.
     proc convertBits {bits radix} {
+        if {[string match user:* $radix]} { return [radixLabel $bits [string range $radix 5 end]] }
         switch -- $radix {
             hex { return [bitsToDigits $bits 4] }
             oct { return [bitsToDigits $bits 3] }
@@ -558,6 +696,76 @@ namespace eval ::lvd {
     }
 }
 
+# Radixes made with `radix define`: name -> {default {value label ...}}, a value as it was written.
+namespace eval ::lvd {
+    variable radixes {}
+
+    # radix define <name> {<value> <label>[,] ... [-default <radix>]}. A value is a number in one of the forms force
+    # takes, ? in it stands for any digit; colours are for windows and are skipped.
+    proc defineRadix {name body} {
+        variable radixes
+        if {![regexp {^[A-Za-z]\w*$} $name]} { return -code error "radix define: '$name' is not a name" }
+        if {![dict exists $radixes $name] && ![catch {examineRadix $name}]} {
+            return -code error "radix define: $name is one of the standard radixes"
+        }
+        set default {}
+        set pairs {}
+        set words [regexp -all -inline {"[^"]*"|\{[^{}]*\}|[^\s,"]+(?:"[^"]*")?} $body]
+        while {[llength $words] > 0} {
+            set words [lassign $words value]
+            if {[llength $words] == 0} { return -code error "radix define: '$value' has no label" }
+            set words [lassign $words label]
+            set label [string trim $label "\"{}"]
+            switch -- $value {
+                -default { set default [examineRadix $label] }
+                -color - -defaultcolor {}
+                default {
+                    if {[string match -* $value]} { return -code error "radix define: unknown option $value" }
+                    if {[catch {radixBits $value 4096} message]} { return -code error "radix define: $message" }
+                    lappend pairs $value $label
+                }
+            }
+        }
+        if {$pairs eq {}} { return -code error "radix define: no values" }
+        dict set radixes $name [list $default $pairs]
+        return
+    }
+
+    # A value of a radix definition as a pattern for width bits; a plain number is decimal.
+    proc radixBits {value width} {
+        if {[regexp {^\d+$} $value]} { set value 10#$value }
+        set wild [string map {? -} $value]
+        # Not filled on the left with the ? it may start with.
+        if {[regexp {^(\d*'[sS]?[bodhBODH]|\d+#|0[xXbBoO])(-.*)$} $wild -> base digits]} { set wild ${base}0$digits }
+        set bits [vectorBits $wild $width]
+        if {$bits eq {}} { return -code error "'$value' is not a number" }
+        return [string map {- ?} $bits]
+    }
+
+    proc radixLabel {bits name} {
+        variable radixes
+        lassign [dict get $radixes $name] default pairs
+        set known [string toupper $bits]
+        foreach {value label} $pairs {
+            if {![catch {radixBits $value [string length $bits]} pattern] && [string match $pattern $known]} {
+                return $label
+            }
+        }
+        if {$default eq {}} { return "\"$bits\"" }
+        return [convertBits $bits $default]
+    }
+
+    # The label of an integer value, or the value.
+    proc radixNumber {value name} {
+        variable radixes
+        set bits [format %064llb [expr {$value & 0xffffffffffffffff}]]
+        foreach {pattern label} [lindex [dict get $radixes $name] 1] {
+            if {![catch {radixBits $pattern 64} wanted] && [string match $wanted $bits]} { return $label }
+        }
+        return $value
+    }
+}
+
 proc examine {args} {
     if {[lsearch -exact $args -json] >= 0} { return [::lvd::nativeExamine {*}$args] }
     set radix $::lvd::defaultRadix
@@ -576,6 +784,7 @@ proc examine {args} {
         }
         lappend names $a
     }
+    set names [::lvd::joinSlices $names]
     if {[llength $names] == 0} {
         return -code error "usage: examine \[-radix binary|octal|hexadecimal|unsigned|decimal\] <name> ..."
     }
@@ -589,6 +798,8 @@ proc examine {args} {
             && [::lvd::isVerilogType [set type [::lvd::signalType [::lvd::signalName $n]]]]
             && $type ni {real shortreal realtime}} {
             lappend values [::lvd::convertBits $value $radix]
+        } elseif {[string match user:* $radix] && [string is entier -strict $value]} {
+            lappend values [::lvd::radixNumber $value [string range $radix 5 end]]
         } else {
             lappend values [::lvd::convertValue $value $radix]
         }
@@ -600,14 +811,15 @@ interp alias {} exa {} examine
 
 # --- leaving -----------------------------------------------------------------------------------
 # quit -sim in batch mode: the process cannot give the design back, so the design counts as unloaded and the
-# script goes on. Whatever needs a design is an error from then on, so that nothing is skipped in silence; a
-# script that only ends after it is a success. The waveform and coverage files are complete when vsim ends.
+# script goes on. Whatever needs a design is an error from then on, until vsim loads another one, so that
+# nothing is skipped in silence; a script that only ends after it is a success. The waveform and coverage files
+# of a design given on the command line are complete when vsim ends.
 namespace eval ::lvd {
     variable unloaded 0
     variable refused {}      ;# error of a command given while the run that quit -sim ended was still stopped
     variable designCommands {
-        run step restart examine exa force noforce deposit describe find breakpoint bp bd when stack locals
-        processes readmem coverage add delete log vcd
+        run step restart examine exa force noforce deposit describe find breakpoint bp bd when nowhen stop stack
+        locals processes readmem coverage add delete log vcd
     }
     variable ownBodies {}    ;# command -> body, set at the end of this file
 
@@ -616,36 +828,55 @@ namespace eval ::lvd {
         return [info body ::$name]
     }
 
-    proc unloadDesign {} {
-        variable unloaded
+    # Every command that needs a design becomes `prefix <name>`. A procedure of the script with the same name
+    # (log, for example) stays.
+    proc bindDesignCommands {prefix} {
         variable designCommands
         variable ownBodies
-        if {$unloaded} { return }
-        set stopped [stoppedInProcess]
-        set unloaded 1
-        puts "** Note: (lvdsim) quit -sim: the design is not available from here on; the script goes on without it"
         foreach name $designCommands {
-            # A procedure of the script with the same name (log, for example) stays.
-            if {[commandBody $name] eq [dict get $ownBodies $name]} {
-                interp alias {} ::$name {} ::lvd::noDesign $name
+            if {[commandBody $name] eq [dict get $ownBodies $name] || [interp alias {} ::$name] ne {}} {
+                interp alias {} ::$name {} {*}$prefix $name
             }
         }
-        foreach full [concat [info commands ::lvd::native*] [info commands ::vhpi::*]] {
-            interp alias {} $full {} ::lvd::noDesign [string trimleft $full :]
+        foreach full [info commands ::vhpi::*] { interp alias {} $full {} {*}$prefix [string trimleft $full :] }
+    }
+
+    proc unloadDesign {} {
+        variable unloaded
+        variable remote
+        variable refused {}
+        variable resumed
+        if {$remote ne {}} {
+            closeRemote
+            set resumed 1   ;# a script that went on in a stopped process goes back to its run
+        } elseif {!$unloaded} {
+            set stopped [stoppedInProcess]
+            foreach full [info commands ::lvd::native*] {
+                interp alias {} $full {} ::lvd::noDesign [string trimleft $full :]
+            }
+            set unloaded 1
+            if {$stopped} { leaveStop }
         }
-        if {$stopped} {
-            # The kernel would now read commands from standard input before it leaves the stopped process. At
-            # the end of the input it ends the run at once, and the script goes on after it.
-            catch {close stdin}
-            catch {open [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] r}
-        }
+        bindDesignCommands ::lvd::noDesign
         return
+    }
+
+    # Ends the run of a stopped process. The kernel would read commands from standard input before it leaves
+    # the process; at the end of the input it ends the run at once, and the script goes on after it.
+    proc leaveStop {} {
+        variable remote
+        variable resumed 1
+        if {$remote ne {}} {
+            catch {close $remote write}
+            return
+        }
+        catch {close stdin}
+        catch {open [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] r}
     }
 
     proc noDesign {name args} {
         variable refused
-        set refused "$name: there is no design after quit -sim. This simulator process belongs to one design and\
-            cannot load another; use a separate vsim command for the next design"
+        set refused "$name: no design is loaded; vsim <design unit> loads one"
         return -code error $refused
     }
 }
@@ -672,10 +903,297 @@ proc quit {args} {
                 Use quit to end the simulation, and a new vsim command for the next design"
         }
         if {$codeGiven} { ::lvd::warn "quit -sim: -code is ignored, give it to the quit that ends the script" }
+        if {!$::lvd::unloaded || $::lvd::remote ne {}} {
+            puts "** Note: (lvdsim) quit -sim: the design is not available from here on; the script goes on without it"
+        }
         return [::lvd::unloadDesign]
     }
     exit -code $code
 }
+
+# --- other tools and other designs in a script -------------------------------------------------
+# vlib, vcom, vlog and the others run the program of that name (lvdsim-cli, named by the vsim that wrote the
+# start script). Failure is an error, so it ends the script or goes to onerror.
+#
+# vsim in a batch script loads a design in a simulator process of its own, since one process belongs to one
+# design. The commands that need a design are sent to it, everything else (variables, procedures, files) stays
+# here. The protocol is one line per message, texts in base64, and strictly nested: a command is answered with
+# @@lvdreply; before that the other side may ask for a script to be run here (@@lvdcall, answered with RET),
+# for the commands of a condition or a breakpoint, which see the variables of this process. The simulator writes
+# its messages between its ordinary output, so that the order is kept. It reads commands from a local socket and
+# not from standard input, because the kernel reads that itself when a process stops ($stop); Tcl and the
+# kernel cannot take turns there on Windows.
+namespace eval ::lvd {
+    if {![info exists toolExe]} { variable toolExe {} }
+    variable serving 0         ;# this process is the simulator of another one's script
+    variable remoteBuffer {}   ;# text that has arrived and is not handled yet
+    variable remoteReady 0     ;# written by the file event
+    variable remoteSocket {}   ;# commands to the simulator
+    variable remoteStop 0      ;# the last line shown was the message of a stopped process
+
+    proc pack {args} { binary encode base64 [encoding convertto utf-8 $args] }
+    proc unpack {text} { encoding convertfrom utf-8 [binary decode base64 $text] }
+
+    proc runTool {name args} {
+        variable toolExe
+        if {$toolExe eq {}} {
+            return -code error "$name: the program lvdsim-cli was not found next to vsim; run $name before the simulation"
+        }
+        set null [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
+        set ch [open |[list $toolExe $name {*}$args <$null 2>@1] r]
+        fconfigure $ch -translation auto
+        while {[gets $ch line] >= 0} { puts $line }
+        flush stdout
+        if {[catch {close $ch} message options]} {
+            set code [dict get $options -errorcode]
+            set status [expr {[lindex $code 0] eq "CHILDSTATUS" ? "exit code [lindex $code 2]" : $message}]
+            return -code error "$name failed ($status)"
+        }
+        return
+    }
+    foreach name {vlib vmap vdir vdel vcom vlog vopt} { interp alias {} ::$name {} ::lvd::runTool $name }
+    unset name
+
+    # ---- the simulator's side
+
+    proc serve {port token} {
+        variable serving 1
+        variable commands [socket 127.0.0.1 $port]
+        fconfigure $commands -buffering line -translation lf -encoding utf-8
+        puts $commands $token
+        puts "\n@@lvdready"
+        flush stdout
+        serveLoop
+        return
+    }
+
+    # Answers commands until RET (returns its code and result) or the end of the input.
+    proc serveLoop {} {
+        variable resumed
+        variable broke
+        variable commands
+        while {[gets $commands line] >= 0} {
+            lassign [unpack $line] kind text
+            if {$kind eq "RET"} { return $text }
+            set resumed 0
+            set broke 0
+            set code [catch {uplevel #0 $text} result]
+            puts "\n@@lvdreply [pack $code $result $broke $resumed [list $::now $::deltas]]"
+            flush stdout
+        }
+        return {0 {}}
+    }
+
+    # Runs a script on the side of the user's script.
+    proc callback {script} {
+        puts "\n@@lvdcall [pack $script [list $::now $::deltas]]"
+        flush stdout
+        lassign [serveLoop] code result
+        if {$code == 1} { return -code error $result }
+        return $result
+    }
+
+    # A script for the kernel to run at a stop or when a condition becomes true.
+    proc hostScript {script} {
+        variable serving
+        if {$serving} { return [list ::lvd::callback $script] }
+        return $script
+    }
+
+    # ---- the script's side
+
+    proc remoteCall {words} {
+        variable remote
+        variable remoteTime
+        variable resumed
+        if {$remote eq {}} { return -code error "[lindex $words 0]: no design is loaded" }
+        remoteSend CMD $words
+        set design $remote
+        while {1} {
+            # quit -sim in a script called from here ends the wait, also when another design is loaded by now
+            lassign [expr {$remote eq $design ? [remoteEvent] : "closed"}] kind message
+            switch -- $kind {
+                call {
+                    lassign $message script remoteTime
+                    set code [catch {uplevel #0 $script} result]
+                    remoteSend RET [list $code $result]
+                }
+                stop { catch {puts $remote [list ::lvd::callback ::lvd::stopPrompt]} }
+                reply {
+                    lassign $message code result broke wentOn remoteTime
+                    if {$wentOn} { set resumed 1 }
+                    throwPending
+                    if {$code == 1} { return -code error $result }
+                    if {$broke} { atBreak }
+                    return $result
+                }
+                closed { throwPending; return }
+                end {
+                    closeRemote
+                    bindDesignCommands ::lvd::noDesign
+                    return -code error "[lindex $words 0]: the simulator of the design ended unexpectedly"
+                }
+            }
+        }
+    }
+    proc remoteCommand {name args} { remoteCall [list $name {*}$args] }
+
+    proc remoteSend {kind text} {
+        variable remoteSocket
+        if {$remoteSocket ne {}} { catch {puts $remoteSocket [pack $kind $text]} }
+    }
+    proc remoteConnected {channel address port} {
+        variable remoteSocket
+        variable remoteReady 1
+        if {$remoteSocket ne {}} { close $channel; return }
+        fconfigure $channel -buffering line -translation lf -encoding utf-8
+        set remoteSocket $channel
+    }
+
+    # A line without what the kernel echoes at its prompt: the line sent there, and \u00ff at the end of the input.
+    proc withoutEcho {line} {
+        regsub {^((% )*(\u00ff|::lvd::callback ::lvd::stopPrompt))+} $line {} line
+        return $line
+    }
+
+    # The next message; ordinary output before it is printed.
+    proc remoteEvent {} {
+        variable remote
+        variable remoteBuffer
+        variable remoteReady
+        variable remoteStop
+        while {1} {
+            if {$remote eq {}} { return closed }
+            while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
+                set line [string range $remoteBuffer 0 $nl-1]
+                set remoteBuffer [string range $remoteBuffer $nl+1 end]
+                set line [withoutEcho $line]
+                if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
+                if {[regexp {^@@lvd(ready|call|reply)(?: (.*))?$} $line -> kind text]} {
+                    set remoteStop 0
+                    return [list $kind [unpack $text]]
+                }
+                # The line end in front of a message is not the simulator's.
+                if {$line eq {} && [string match "@@lvd*" $remoteBuffer]} { continue }
+                set remoteStop [regexp {^(\S+( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped")} $line]
+                puts $line
+            }
+            if {$remoteStop && $remoteBuffer eq "% "} {
+                set remoteBuffer {}
+                return stop
+            }
+            if {[eof $remote]} {
+                if {$remoteBuffer ne {}} { puts $remoteBuffer; set remoteBuffer {} }
+                return end
+            }
+            vwait ::lvd::remoteReady
+        }
+    }
+    proc remoteArrived {channel} {
+        variable remoteBuffer
+        variable remoteReady
+        append remoteBuffer [read $channel]
+        set remoteBuffer [string map {\1\2%\1\2\x20 "% "} $remoteBuffer]   ;# the prompt, as sent to a pipe
+        if {[eof $channel]} { fileevent $channel readable {} }
+        set remoteReady 1
+    }
+
+    # Ends the simulator and waits until it has written its files. What it still prints is shown.
+    proc closeRemote {} {
+        variable remote
+        variable remoteBuffer
+        variable remoteSocket
+        if {$remote eq {}} { return }
+        set channel $remote
+        set remote {}
+        fileevent $channel readable {}
+        catch {close $remoteSocket}
+        set remoteSocket {}
+        catch {close $channel write}
+        fconfigure $channel -blocking 1
+        catch {append remoteBuffer [read $channel]}
+        foreach line [split $remoteBuffer "\n"] {
+            set line [withoutEcho $line]
+            if {$line ni {{} "% "} && ![string match "@@lvd*" $line]} { puts $line }
+        }
+        set remoteBuffer {}
+        catch {close $channel}
+        return
+    }
+
+    proc loadDesign {args} {
+        variable toolExe
+        variable remote
+        variable remoteBuffer
+        variable remoteTime
+        variable remoteStop
+        variable remoteReady
+        variable remoteSocket
+        variable defaultRadix
+        variable defaultRadixName
+        variable radixes
+        if {$remote ne {} ? [remoteCall ::lvd::stoppedInProcess] : [stoppedInProcess]} {
+            return -code error "vsim: a process of the present design is stopped; use run or quit -sim first"
+        }
+        set words {}
+        set script {}
+        while {[llength $args] > 0} {
+            set args [lassign $args a]
+            switch -- $a {
+                -c - -batch {}
+                -gui { warn "vsim -gui in a batch script: the design is simulated without a window" }
+                -do - -l {
+                    if {[llength $args] == 0} { return -code error "vsim: option $a requires an argument" }
+                    set args [lassign $args value]
+                    if {$a eq "-do"} {
+                        set script $value
+                    } else {
+                        warn "vsim -l in a script has no effect: give it to the vsim that runs the script"
+                    }
+                }
+                default { lappend words $a }
+            }
+        }
+        if {$toolExe eq {}} {
+            return -code error "vsim: the program lvdsim-cli was not found next to vsim, so no other design can be loaded"
+        }
+        unloadDesign
+        set remoteBuffer {}
+        set remoteTime {0 0}
+        set remoteStop 0
+        set token [format %x%x [clock clicks] [expr {int(rand() * 0x7fffffff)}]]
+        set server [socket -server ::lvd::remoteConnected -myaddr 127.0.0.1 0]
+        set port [lindex [fconfigure $server -sockname] 2]
+        set channel [open |[list $toolExe vsim -c {*}$words -do "::lvd::serve $port $token" 2>@1] r+]
+        fconfigure $channel -blocking 0 -buffering line -translation {auto lf} -encoding utf-8
+        set remote $channel
+        fileevent $channel readable [list ::lvd::remoteArrived $channel]
+        set ready [expr {[lindex [remoteEvent] 0] eq "ready"}]
+        while {$ready && $remoteSocket eq {}} { vwait ::lvd::remoteReady }
+        close $server
+        if {!$ready || [gets $remoteSocket] ne $token} {
+            closeRemote
+            return -code error "vsim: the design could not be loaded"
+        }
+        bindDesignCommands ::lvd::remoteCommand
+        remoteCall [list namespace eval ::lvd [list variable defaultRadix $defaultRadix \
+            defaultRadixName $defaultRadixName radixes $radixes]]
+        if {$script ne {}} {
+            if {[file isfile $script]} { runScript $script } else { runScript {} $script }
+        }
+        return
+    }
+}
+
+proc vsim {args} {
+    if {$::lvd::gui} {
+        return -code error "vsim: a script in the GUI cannot load another design; use Simulation > Start, or run\
+            the script with vsim -c -do"
+    }
+    return [::lvd::loadDesign {*}$args]
+}
+
+trace add execution ::exit enter {apply {args { ::lvd::closeRemote }}}
 
 # --- commands that need a GUI or are accepted without effect ----------------------------------
 proc add {what args} {
@@ -686,19 +1204,50 @@ proc add {what args} {
 proc delete {what args} { ::lvd::notify delete $what {*}$args }
 proc view {args} { ::lvd::notify view {*}$args }   ;# GUI: shows the named windows (view memory, view list)
 proc log {args} { ::lvd::note log "vsim -wlf or -lvdwave records every signal, and so does the GUI" }
-proc wave {args} { ::lvd::note wave "zoom and cursors of the wave window are not controlled by commands; add wave is" }
-proc configure {args} { ::lvd::note configure "window settings are made in the GUI" }
-proc transcript {args} { ::lvd::note transcript "vsim -c -l <file> writes everything that is printed to a file" }
-proc onerror {args} { ::lvd::note onerror "an error always ends the script" }
-proc onbreak {args} { ::lvd::note onbreak "a script goes on after a run was interrupted" }
+# Zoom, cursors and columns of the wave window: the GUI reads them (libwave, view_commands.hpp). The last two are
+# in wave formats that were saved by other tools.
+foreach ::lvd::command {wave WaveRestoreZoom WaveRestoreCursors} {
+    proc $::lvd::command {args} [string map [list %c $::lvd::command] {
+        if {$::lvd::gui} { ::lvd::notify %c {*}$args; return }
+        ::lvd::note %c "there is no wave window without the GUI"
+    }]
+}
+proc configure {args} {
+    if {$::lvd::gui && [lindex $args 0] eq "wave"} { ::lvd::notify configure {*}$args; return }
+    ::lvd::note configure "configure wave sets the columns of the wave window in the GUI, there is nothing else to set"
+}
 proc onElabError {args} { ::lvd::note onElabError "vsim ends with an error status when the elaboration fails" }
 
 # radix <name> sets the radix of examine without -radix; radix alone tells it.
+# radix define makes one with labels for values, radix names lists those, radix list shows and radix delete
+# removes one.
 proc radix {args} {
+    if {$::lvd::remote ne {}} { ::lvd::remoteCall [list radix {*}$args] }   ;# examine runs there
     if {[llength $args] == 0} { return $::lvd::defaultRadixName }
+    set rest [lassign $args sub]
+    switch -- $sub {
+        define {
+            if {[llength $rest] != 2} { return -code error "usage: radix define <name> {<value> <label>, ...}" }
+            return [::lvd::defineRadix {*}$rest]
+        }
+        names { return [dict keys $::lvd::radixes] }
+        list - delete {
+            set name [lindex $rest 0]
+            if {[llength $rest] != 1 || ![dict exists $::lvd::radixes $name]} {
+                return -code error "radix $sub: needs the name of a radix made with radix define"
+            }
+            if {$sub eq "list"} { return [lindex [dict get $::lvd::radixes $name] 1] }
+            dict unset ::lvd::radixes $name
+            if {$::lvd::defaultRadix eq "user:$name"} {
+                set ::lvd::defaultRadix {}
+                set ::lvd::defaultRadixName symbolic
+            }
+            return
+        }
+    }
     set name [string trimleft [lindex $args 0] -]
     if {[llength $args] > 1 || [catch {::lvd::examineRadix $name} radix]} {
-        ::lvd::note "this form of radix" "radix binary, octal, hexadecimal, unsigned or decimal sets the radix of examine"
+        ::lvd::note "this form of radix" "radix binary, octal, hexadecimal, unsigned, decimal or a name made with radix define sets the radix of examine"
         return
     }
     set ::lvd::defaultRadix $radix
@@ -711,74 +1260,305 @@ proc quietly {args} { uplevel 1 $args; return }   ;# runs the command without pr
 # A do script runs one command at a time, and a command's result is printed like a result typed at the
 # prompt (`examine /tb/x` in a script shows the value, as in the familiar flow; `source` prints nothing).
 # vsim -do and the GUI's -do run the user's script through `do` as well.
-proc ::lvd::runScript {file} {
-    set f [open $file r]
-    set text [read $f]
-    close $f
-    set outer [info script]
-    info script $file
-    set cmd {}
-    set line 0
-    set first 1
-    try {
+#
+# The commands of the running scripts that are still to come are kept in variables, not on the Tcl stack. When
+# a process stops at a source line, the kernel is inside a `run` of the script: the script goes on from there
+# (after resume, or a step) by running the commands that follow, until one of them lets the process go on.
+namespace eval ::lvd {
+    variable frames {}      ;# ids of the running scripts, the innermost last
+    variable frame          ;# (id,todo) commands {line text} to come, (id,file), (id,command) the running one,
+    array set frame {}      ;# (id,onbreak) (id,onerror) commands
+    variable current {}     ;# id of the script the running command belongs to
+    variable lastFrame 0
+    variable reaction       ;# onbreak and onerror given outside a script: for the scripts started later
+    array set reaction {onbreak {} onerror {}}
+    variable goOn 0         ;# set by resume
+    variable broke 0        ;# a run ended early (for the simulator's side of a remote design)
+    variable pendingError {} ;# error of a command run while a process was stopped: {message options}
+    variable echoCommands 0 ;# transcript on
+    variable transcriptName {}
+    if {![info exists hostWritesTranscript]} { variable hostWritesTranscript 0 }
+
+    proc inScript {} { variable frames; expr {[llength $frames] > 0} }
+
+    # The text of a script: UTF-8 when it is valid UTF-8, otherwise the encoding of the system.
+    proc readScript {file} {
+        set f [open $file rb]
+        try { set bytes [read $f] } finally { close $f }
+        if {[catch {encoding convertfrom utf-8 $bytes} text] || [encoding convertto utf-8 $text] ne $bytes} {
+            set text [encoding convertfrom [encoding system] $bytes]
+        }
+        return [string map {\r\n \n \r \n} [string trimleft $text \ufeff]]
+    }
+
+    # The commands of a script as a list of {line text}. An incomplete command at the end has the line 0.
+    proc splitScript {text} {
+        set commands {}
+        set cmd {}
+        set line 0
+        set first 1
         foreach l [split $text "\n"] {
             incr line
             set parts [split $l ";"]
             set last [expr {[llength $parts] - 1}]
-            for {set i 0} {$i <= $last} {incr i} {
+            for {set i 0} {$i <= $last || $i == 0} {incr i} {
                 if {[string trim $cmd] eq {}} { set first $line }
                 append cmd [lindex $parts $i]
-                if {$i < $last} {
-                    # A semicolon ends a command only where the command is complete: not inside braces,
-                    # quotes or brackets, not escaped, and not in a comment (which runs to the end of the line).
-                    if {[string index [string trimleft $cmd] 0] ne "#" && [::lvd::scriptCommandEnds $cmd]} {
-                        ::lvd::runScriptCommand $file $first $cmd
-                        set cmd {}
-                    } else {
-                        append cmd ";"
-                    }
-                    continue
-                }
-                append cmd "\n"
-                if {[::lvd::scriptCommandEnds $cmd]} {
-                    ::lvd::runScriptCommand $file $first $cmd
+                # A semicolon ends a command only where the command is complete: not inside braces, quotes or
+                # brackets, not escaped, and not in a comment (which runs to the end of the line).
+                if {$i < $last && [string index [string trimleft $cmd] 0] eq "#"} { append cmd ";"; continue }
+                if {$i >= $last} { append cmd "\n" }
+                if {[scriptCommandEnds $cmd]} {
+                    if {[string trim $cmd] ne {}} { lappend commands [list $first $cmd] }
                     set cmd {}
+                } elseif {$i < $last} {
+                    append cmd ";"
                 }
             }
         }
-        if {[string trim $cmd] ne {}} {
-            return -code error "missing close-brace or quote in the command at line $first of $file"
+        if {[string trim $cmd] ne {}} { lappend commands [list 0 $first] }
+        return $commands
+    }
+
+    # True when text is one or more complete commands; info complete also takes a trailing backslash (an
+    # escaped semicolon or newline) for the end, which continues the command instead.
+    proc scriptCommandEnds {text} {
+        set body [string trimright $text "\n"]
+        if {[regexp {(\\+)$} $body -> bs] && [string length $bs] % 2} { return 0 }
+        return [info complete $text]
+    }
+
+    # Runs a script: a file, or the text when no file is given.
+    proc runScript {file {text {}}} {
+        variable frames
+        variable frame
+        variable current
+        variable lastFrame
+        variable reaction
+        variable gui
+        if {$file ne {}} { set text [readScript $file] }
+        set id [incr lastFrame]
+        set outer $current
+        set frame($id,file) $file
+        set frame($id,command) {}
+        set frame($id,todo) [splitScript $text]
+        foreach what {onbreak onerror} {
+            set frame($id,$what) [expr {$outer ne {} ? $frame($outer,$what) : $reaction($what)}]
         }
-    } on return {} {
-        # `return` in the script ends it, as with source
-    } finally {
-        info script $outer
+        lappend frames $id
+        try {
+            while {[llength $frame($id,todo)] > 0} { runNext $id }
+        } trap {LVDSIM END} {} {
+            # after a break, or abort: all scripts end
+            if {$outer ne {}} { return -code error -errorcode {LVDSIM END} "the script ended" }
+        } finally {
+            set frames [lrange $frames 0 end-1]
+            array unset frame $id,*
+            set current $outer
+            if {[llength $frames] == 0 && !$gui} { closeRemote }
+        }
+        return
+    }
+
+    # Runs the next command of a script at the global level and prints a non-empty result. An error names the
+    # script and the line; return ends the script, break and continue outside a loop are errors (as with source).
+    proc runNext {id} {
+        variable frame
+        variable current
+        variable echoCommands
+        variable goOn
+        set frame($id,todo) [lassign $frame($id,todo) item]
+        lassign $item line cmd
+        set file $frame($id,file)
+        if {$line == 0} {
+            return -code error "missing close-brace or quote in the command at line $cmd of $file"
+        }
+        set where [expr {$file eq {} ? "(line $line)" : "(file \"$file\" line $line)"}]
+        set frame($id,command) $cmd
+        if {$echoCommands && [string index [string trim $cmd] 0] ne "#"} { puts "# [string trim $cmd]" }
+
+        set outerCurrent $current
+        set current $id
+        set outerScript [info script]
+        if {$file ne {}} { info script $file }
+        set code [catch {uplevel #0 $cmd} result options]
+        info script $outerScript
+        set current $outerCurrent
+        switch -- $code {
+            0 { if {$result ne {}} { puts $result } }
+            1 {
+                if {[dict get $options -errorcode] eq {LVDSIM END}} { return -options $options $result }
+                if {[string trim $frame($id,onerror)] ne {}} {
+                    puts "** Error: $result $where"
+                    set current $id
+                    set goOn 0
+                    try { uplevel #0 $frame($id,onerror) } finally { set current $outerCurrent }
+                    if {$goOn} { return }
+                }
+                return -code error -errorcode [dict get $options -errorcode] \
+                    -errorinfo "[dict get $options -errorinfo]\n    $where" $result
+            }
+            2 { set frame($id,todo) {} }
+            3 { return -code error "invoked \"break\" outside of a loop $where" }
+            4 { return -code error "invoked \"continue\" outside of a loop $where" }
+            default { return -code $code $result }
+        }
+        return
+    }
+
+    # The onbreak commands of the running script, {} without.
+    proc breakCommands {} {
+        variable current
+        variable frame
+        if {$current eq {}} { return {} }
+        return [string trim $frame($current,onbreak)]
+    }
+
+    # A run ended before its time: at a condition, a time breakpoint or by Ctrl-C. The onbreak commands decide
+    # whether the script goes on; without any it does. Ends the calling procedure when it does not.
+    proc atBreak {} {
+        variable broke 1
+        variable goOn 0
+        set commands [breakCommands]
+        if {$commands eq {}} { return }
+        uplevel #0 $commands
+        if {!$goOn} { return -level 2 -code error -errorcode {LVDSIM END} "the script ended" }
+        return
+    }
+
+    # A process has stopped at a breakpoint of bp: its commands, then the onbreak commands of the script.
+    proc atLine {commands} {
+        variable resumed 0
+        variable goOn 0
+        if {[string trim $commands] ne {}} { uplevel #0 $commands }
+        set commands [breakCommands]
+        if {$resumed || $commands eq {}} { return }
+        whereStopped
+        if {[catch {uplevel #0 $commands} result options]} {
+            leaveWithError $result $options
+        } elseif {!$resumed} {
+            if {$goOn} { continueScripts } else { leaveWithError "the script ended" {-errorcode {LVDSIM END}} }
+        }
+        return
+    }
+
+    # A step of a script has stopped: the script goes on.
+    proc atStep {} {
+        variable resumed 0
+        continueScripts
+    }
+
+    proc whereStopped {} {
+        if {![catch {uplevel #0 stack} levels]} {
+            set f [lindex $levels 0]
+            puts "stopped in [dict get [lindex $levels end] name] at [dict get $f file]:[dict get $f line]"
+        }
+    }
+
+    # Runs the commands that follow in the running scripts until one lets the stopped process go on.
+    proc continueScripts {} {
+        variable frames
+        variable frame
+        variable resumed
+        set id [lindex $frames end]
+        if {$id ne {} && ![regexp {^\s*(run|step)\M} $frame($id,command)]} {
+            warn "the process stopped inside another command than run or step; the script goes on with the next\
+                command, and the rest of that one runs when the run has ended"
+        }
+        while {!$resumed} {
+            set id {}
+            foreach f $frames { if {[llength $frame($f,todo)] > 0} { set id $f } }
+            if {$id eq {}} { leaveStop; return }   ;# the scripts are at their end
+            if {[catch {runNext $id} result options]} { leaveWithError $result $options }
+        }
+        return
+    }
+
+    # Ends the stopped run; the error is raised by the command that started it.
+    proc leaveWithError {result options} {
+        variable pendingError [list $result $options]
+        variable frames
+        variable frame
+        foreach f $frames { set frame($f,todo) {} }
+        leaveStop
+    }
+    # Raises such an error in the calling procedure.
+    proc throwPending {} {
+        variable pendingError
+        if {$pendingError eq {}} { return }
+        lassign $pendingError result options
+        set pendingError {}
+        if {![dict exists $options -errorinfo]} { dict set options -errorinfo {} }
+        return -level 2 -code error -errorcode [dict get $options -errorcode] \
+            -errorinfo [dict get $options -errorinfo] $result
+    }
+
+    # A process of a remote design has stopped where nobody gave commands: a breakpoint of the native command,
+    # $stop, or a bp without onbreak. Commands come from standard input then, as they do for a local design.
+    proc stopPrompt {} {
+        variable resumed
+        atLine {}
+        while {!$resumed} {
+            puts -nonewline "% "
+            flush stdout
+            if {[gets stdin line] < 0} { puts {}; leaveStop; return }
+            if {[catch {uplevel #0 $line} result]} { puts "** Error: $result" } elseif {$result ne {}} { puts $result }
+        }
+        return
+    }
+
+    proc setReaction {what arguments} {
+        variable current
+        variable frame
+        variable reaction
+        if {[llength $arguments] > 1} { return -code error "usage: $what \[{<commands>}\]" }
+        upvar 0 [expr {$current ne {} ? "::lvd::frame($current,$what)" : "::lvd::reaction($what)"}] commands
+        if {[llength $arguments] == 1} { set commands [lindex $arguments 0]; return }
+        return $commands
     }
 }
 
-# True when text is one or more complete commands; info complete also takes a trailing backslash (an
-# escaped semicolon or newline) for the end, which continues the command instead.
-proc ::lvd::scriptCommandEnds {text} {
-    set body [string trimright $text "\n"]
-    if {[regexp {(\\+)$} $body -> bs] && [string length $bs] % 2} { return 0 }
-    return [info complete $text]
+# onbreak {<commands>}: when a run of this script ends early or a process stops at a bp. onerror {<commands>}: when
+# a command of this script fails. The script goes on only when they call resume. Without an argument they tell the
+# present commands, {} removes them. A script started with do takes over those of the script that starts it.
+proc onbreak {args} { ::lvd::setReaction onbreak $args }
+proc onerror {args} { ::lvd::setReaction onerror $args }
+proc resume {} {
+    if {![::lvd::inScript]} { return -code error "resume: belongs into the commands of onbreak or onerror" }
+    set ::lvd::goOn 1
+    return
 }
+# Ends the running scripts.
+proc abort {args} { return -code error -errorcode {LVDSIM END} "abort: the script ended" }
 
-# Runs one command of a do script at the global level and prints a non-empty result. An error names the
-# script and the line; return ends the script, break and continue outside a loop are errors (as with source).
-proc ::lvd::runScriptCommand {file line cmd} {
-    set code [catch {uplevel #0 $cmd} result options]
-    switch -- $code {
-        0 { if {$result ne {}} { puts $result } }
-        1 {
-            return -code error -errorcode [dict get $options -errorcode] \
-                -errorinfo "[dict get $options -errorinfo]\n    (file \"$file\" line $line)" $result
+# transcript on|off: scripts show their commands. transcript file [<name>]: what is printed from here on also goes
+# to that file, {} ends it; the program that started the simulator writes it.
+proc transcript {args} {
+    set rest [lassign $args sub]
+    switch -- $sub {
+        {} { return [expr {$::lvd::echoCommands ? "on" : "off"}] }
+        on { set ::lvd::echoCommands 1; return }
+        off { set ::lvd::echoCommands 0; return }
+        file {
+            if {[llength $rest] == 0} { return $::lvd::transcriptName }
+            if {$::lvd::gui} {
+                ::lvd::note "transcript file" "the transcript of the GUI is saved from its window"
+                return
+            }
+            if {!$::lvd::hostWritesTranscript} {
+                return -code error "transcript file: vsim must know of it before it starts, from the script given to\
+                    -do or one that it runs with do <file>; vsim -l <file> always works"
+            }
+            set name [lindex $rest 0]
+            if {[string first "\n" $name] >= 0} { return -code error "transcript file: not a file name" }
+            if {$name ne {}} { set name [file normalize $name] }
+            set ::lvd::transcriptName $name
+            puts "@@lvd transcript file $name"
+            flush stdout
+            return
         }
-        2 { return -code return }
-        3 { return -code error "invoked \"break\" outside of a loop (file \"$file\" line $line)" }
-        4 { return -code error "invoked \"continue\" outside of a loop (file \"$file\" line $line)" }
-        default { return -code $code $result }
     }
+    ::lvd::note "transcript $sub" "transcript on, off and file are available"
 }
 
 proc do {file args} {
@@ -786,22 +1566,272 @@ proc do {file args} {
     ::lvd::runScript $file
 }
 
+# --- finding objects ---------------------------------------------------------------------------
+# find signals|nets [-r] [-in] [-out] [-inout] [-internal] [-ports] <pattern>...: the native command looks in the
+# whole design below the pattern; here that takes -r (-recursive), as in the familiar flow. find instances and
+# find blocks are the native find regions without the record signals and without the / at the end of a name, so
+# that a script can write $instance/*. find objects and -json replies are native.
+rename find ::lvd::nativeFind
+
+namespace eval ::lvd {
+    variable instanceList {}
+
+    # The regions of the design that are instances, blocks or generate iterations. For the kernel a record signal
+    # is a region, too; it has no design unit.
+    proc instances {} {
+        variable instanceList
+        if {$instanceList eq {}} {
+            foreach region [nativeFind regions /*] {
+                if {[catch {::describe -location $region} about] || [dict exists $about unit]} {
+                    lappend instanceList $region
+                }
+            }
+        }
+        return $instanceList
+    }
+
+    # The names a native find gives for the pattern, in lower case when there are none as written (VHDL).
+    proc findNames {what pattern} {
+        set names [nativeFind $what $pattern]
+        if {[llength $names] == 0 && [string first "\\" $pattern] < 0 && $pattern ne [string tolower $pattern]} {
+            set names [nativeFind $what [string tolower $pattern]]
+        }
+        return $names
+    }
+
+    # Paths -> modes of the signals for the pattern, from the JSON form, which is the one that has them.
+    proc signalModes {pattern} {
+        if {[catch {nativeFind objects -json -kind signal $pattern} json]} {
+            return -code error "find: this nvc cannot select signals by their mode"
+        }
+        set modes {}
+        set entry {"path":"((?:[^"\\]|\\.)*)","kind":"signal"(?:,"mode":"(\w+)")?}
+        foreach {- path mode} [regexp -all -inline $entry $json] {
+            dict set modes [subst -nocommands -novariables $path] $mode
+        }
+        return $modes
+    }
+}
+
+proc find {args} {
+    set what [lindex $args 0]
+    if {$what ni {signals nets instances blocks regions objects}} {
+        return -code error "usage: find signals|nets|instances|blocks|regions|objects \[options\] <pattern>..."
+    }
+    set trim [expr {$what in {instances blocks}}]
+    if {$trim} { set what regions }
+    if {$what eq "nets"} { set what signals }
+    if {$what ni {signals regions} || "-json" in $args} { return [::lvd::nativeFind {*}$args] }
+    set recursive 0
+    set modes {}
+    set patterns {}
+    foreach a [lrange $args 1 end] {
+        switch -- $a {
+            -r - -recursive { set recursive 1 }
+            -nofilter {}
+            -in - -inout - -internal { lappend modes [string range $a 1 end] }
+            -out { lappend modes out buffer }
+            -ports { lappend modes in out inout buffer linkage }
+            default {
+                if {[string match -* $a]} {
+                    return -code error "find: unknown option $a; usage: find signals|instances \[-r\] \[-in\] \[-out\]\
+                        \[-inout\] \[-internal\] \[-ports\] <pattern>..."
+                }
+                lappend patterns $a
+            }
+        }
+    }
+    if {$modes ne {} && $what eq "regions"} { return -code error "find: only signals have a mode" }
+    if {[llength $patterns] == 0} { return -code error "usage: find signals|instances \[options\] <pattern>..." }
+    set instances [::lvd::instances]
+    set found {}
+    foreach pattern $patterns {
+        if {$modes ne {}} {
+            set modeOf [::lvd::signalModes $pattern]
+            if {$modeOf eq {}} { set modeOf [::lvd::signalModes [string tolower $pattern]] }
+        }
+        set depth [regexp -all / [string trimright $pattern /]]
+        foreach name [::lvd::findNames $what $pattern] {
+            if {!$recursive} {
+                # Below an instance that the last part of the pattern matched. An element of a record is not.
+                set parts [split [string trimright $name /] /]
+                if {[llength $parts] > $depth + 1 && "[join [lrange $parts 0 $depth] /]/" in $instances} { continue }
+            }
+            if {$modes ne {} && (![dict exists $modeOf $name] || [dict get $modeOf $name] ni $modes)} { continue }
+            if {$what eq "regions" && $name ne "/" && $name ni $instances} { continue }
+            if {$trim && $name ne "/"} { set name [string trimright $name /] }
+            if {$name ni $found} { lappend found $name }
+        }
+    }
+    return $found
+}
+
+# --- conditions --------------------------------------------------------------------------------
+# The kernel evaluates the conditions of `when` and of breakpoints. It finds names in any case, but wants values
+# as examine prints them; `condition` writes the ones that force takes in that form.
+namespace eval ::lvd {
+    variable hasWhen [expr {[llength [info commands ::when]] > 0}]
+
+    proc needWhen {what} {
+        variable hasWhen
+        if {!$hasWhen} { return -code error "$what: this nvc has no conditions; the nvc that comes with lvdsim does" }
+    }
+
+    # The text with the value after every comparison written as the kernel wants it for the object before it.
+    proc condition {text} {
+        set tokens {
+            space {\A\s+}
+            operator {\A(?:==|/=|!=|<=|>=|=|<|>)}
+            value {\A(?:[A-Za-z]?"[^"]*"|\d*'[sS]?[bodhBODH][\w?]+|'[^']'|\d+#-?[^#\s()]+#?|0[xXbBoO]\w+|-?\d+\.\d+|-\d+)}
+            name {\A(?:\\[^\\]+\\|[\w.$:#]|/(?!=))+}
+            other {\A.}
+        }
+        set out {}
+        set object {}     ;# the name in front of the operator
+        set compared 0    ;# an operator came last
+        while {$text ne {}} {
+            foreach {kind pattern} $tokens { if {[regexp $pattern $text token]} { break } }
+            set text [string range $text [string length $token] end]
+            if {$kind eq "name" && [string tolower $token] ni {and or not}} {
+                while {[regexp {\A(?:\([^()]*\)|\[[^\[\]]*\])(?:\.\w+)*} $text index]} {
+                    append token $index
+                    set text [string range $text [string length $index] end]
+                }
+            }
+            switch -- $kind {
+                space { append out $token; continue }
+                operator { set compared [expr {$object ne {}}] }
+                name - value {
+                    if {$compared} {
+                        append out [conditionValue $object $token]
+                        set object {}
+                        set compared 0
+                        continue
+                    }
+                    set object [expr {$kind eq "name" ? $token : {}}]
+                }
+                default { set object {}; set compared 0 }
+            }
+            append out $token
+        }
+        return $out
+    }
+
+    proc conditionValue {object value} {
+        if {[string index $value 0] in {/ \\}} { return $value }   ;# another object
+        set path [expr {[string index $object 0] in {/ \\} ? $object : "/$object"}]
+        set path [signalName $path]
+        if {[catch {nativeExamine $path} current]} {
+            # Unknown here (a name in the process of a breakpoint): a based number as a decimal one is right for
+            # integers and for vectors.
+            if {[catch {plainNumber $value} number]} { return $value }
+            return $number
+        }
+        if {$current in {TRUE FALSE}} { return [expr {$value eq "1" ? "true" : $value eq "0" ? "false" : $value}] }
+        if {[regexp {^[A-Za-z_]\w*$} $value] && ![catch {nativeExamine [signalName /$value]}]} { return $value }
+        if {[regexp {^'.'$} $current]} {
+            if {[regexp {^"(.)"$} $value -> c]} { return '$c' }
+            if {[regexp {^[uxzwlhUXZWLH]$} $value]} { return '[string toupper $value]' }
+            if {[regexp {^(\d+#|0[xXbBoO]|\d*'[sS]?[bodhBODH])} $value]} { return '[vectorBits $value 1]' }
+            return $value
+        }
+        set bits [bitString $current]
+        set verilog [isVerilogType [signalType $path]]
+        if {$bits eq {} && $verilog && [regexp {^[01xzXZ]+$} $current]} { set bits $current }
+        if {$bits eq {} || [signalType $path] eq "STRING"} { return [plainNumber $value] }
+
+        set width [string length $bits]
+        if {[regexp {^-?\d+$} $value]} {
+            # A plain number is decimal, or the bits when it has as many digits. 0010 could be meant either way.
+            if {[regexp {^0[01]+$} $value] && [string length $value] != $width} {
+                return -code error "'$value' for $object has not $width digits; write 2#$value for bits or\
+                    10#$value for a decimal number"
+            }
+            return $value
+        }
+        set new [vectorBits $value $width]
+        if {$new eq {}} { return $value }
+        if {$verilog} { return [string tolower [string map {U X W X - X} $new]] }
+        return "\"$new\""
+    }
+}
+
+if {$::lvd::hasWhen} {
+    rename when ::lvd::nativeWhen
+    rename nowhen ::lvd::nativeNowhen
+    rename stop ::lvd::nativeStop
+}
+
+# when [-label <name>] {<condition>} [{<commands>}]: the commands run when the condition becomes true; without
+# commands the run ends there. when alone lists the conditions.
+proc when {args} {
+    ::lvd::needWhen when
+    set usage "usage: when \[-label <name>\] {<condition>} \[{<commands>}\]"
+    set opts {}
+    while {[string match -* [lindex $args 0]]} {
+        switch -- [lindex $args 0] {
+            -json { lappend opts -json; set args [lrange $args 1 end] }
+            -label {
+                if {[llength $args] < 2} { return -code error "when: -label needs a name" }
+                lappend opts {*}[lrange $args 0 1]
+                set args [lrange $args 2 end]
+            }
+            default { return -code error "when: unknown option [lindex $args 0]; $usage" }
+        }
+    }
+    if {[llength $args] == 0} { return [::lvd::nativeWhen {*}$opts] }
+    if {[llength $args] > 2} { return -code error $usage }
+    lassign $args condition commands
+    if {[catch {::lvd::condition $condition} translated]} { return -code error "when: $translated" }
+    if {[string trim $commands] eq {}} { return [::lvd::nativeWhen {*}$opts $translated] }
+    return [::lvd::nativeWhen {*}$opts $translated [::lvd::hostScript $commands]]
+}
+
+proc nowhen {args} {
+    ::lvd::needWhen nowhen
+    return [::lvd::nativeNowhen {*}[expr {$args eq "*" ? "all" : $args}]]
+}
+proc stop {args} {
+    ::lvd::needWhen stop
+    return [::lvd::nativeStop {*}$args]
+}
+
 # --- breakpoints -------------------------------------------------------------------------------
 # step and breakpoint are native commands of the fork (patch 0005); bp and bd are the familiar names.
 
 namespace eval ::lvd { variable breakLines {} }   ;# breakpoint id -> line given to bp
 
-# bp: the list. bp <file> <line> [<commands>]: stop at a source line and run the commands there, if given.
+# bp: the list. bp <file> <line> [{<commands>}] [-cond {<condition>}] [-hits <n>]: stop at a source line, if the
+# condition is true there, from the n-th time on, and run the commands, if given.
 proc bp {args} {
-    set usage "usage: bp <file> <line> \[{<commands>}\]"
+    set usage "usage: bp <file> <line> \[{<commands>}\] \[-cond {<condition>}\] \[-hits <n>\]"
     if {[llength $args] == 0} { return [::breakpoint list] }
-    if {[string match -* [lindex $args 0]]} {
-        return -code error "bp: option [lindex $args 0] is not supported (conditions need kernel support); $usage"
-    }
-    if {[llength $args] ni {2 3} || ![string is digit -strict [lindex $args 1]]} { return -code error $usage }
-    lassign $args file line commands
     set opts {}
-    if {[string trim $commands] ne {}} { set opts [list -command $commands] }
+    set words {}
+    while {[llength $args] > 0} {
+        set args [lassign $args a]
+        if {$a in {-cond -condition -hits}} {
+            if {[llength $args] == 0} { return -code error "bp: $a needs a value; $usage" }
+            ::lvd::needWhen "bp $a"
+            set args [lassign $args value]
+            if {$a ne "-hits"} {
+                set a -condition
+                if {[catch {::lvd::condition $value} value]} { return -code error "bp: $value" }
+            }
+            lappend opts $a $value
+        } elseif {[regexp {^-[a-z]+$} $a]} {
+            return -code error "bp: option $a is not supported; $usage"
+        } else {
+            lappend words $a
+        }
+    }
+    if {[llength $words] ni {2 3} || ![string is digit -strict [lindex $words 1]]} { return -code error $usage }
+    lassign $words file line commands
+    if {!$::lvd::gui} {
+        lappend opts -command [::lvd::hostScript [list ::lvd::atLine $commands]]
+    } elseif {[string trim $commands] ne {}} {
+        lappend opts -command $commands
+    }
     set id [::breakpoint add {*}$opts ${file}:$line]
     dict set ::lvd::breakLines $id $line   ;# the kernel moves it to the next line with a statement
     return $id
@@ -818,7 +1848,7 @@ proc bd {args} {
     lassign $args file line
     set found 0
     foreach b [::breakpoint list] {
-        if {![dict exists $b file]} { continue }   ;# a time breakpoint
+        if {![dict exists $b file]} { continue }   ;# a time breakpoint or a condition
         set id [dict get $b id]
         if {($line == [dict get $b line]
              || ([dict exists $::lvd::breakLines $id] && $line == [dict get $::lvd::breakLines $id]))
@@ -831,20 +1861,14 @@ proc bd {args} {
 }
 
 # --- not available yet -------------------------------------------------------------------------
-proc when {args} {
-    return -code error "when is not supported: the simulator cannot stop on a signal condition. Stop at a\
-        source line with bp <file> <line>, or stop in the design (std.env.stop, or an assertion with\
-        severity failure)"
-}
 proc vcd {args} { ::lvd::unsupported vcd "use vsim -wlf or -lvdwave to record a waveform" }
-
-# A second vsim in a batch script. The GUI has its own way to start a simulation.
-if {!$::lvd::gui} {
-    proc vsim {args} {
-        return -code error "vsim: this simulator process belongs to one design and cannot load another; use a\
-            separate vsim command for the next design"
-    }
-}
 
 foreach name $::lvd::designCommands { dict set ::lvd::ownBodies $name [::lvd::commandBody $name] }
 unset name
+
+# Started without a design (vsim -c -do <script>): the script loads one with vsim.
+if {[catch {::lvd::nativeFind regions /} message] && [string match "*no simulation loaded*" $message]} {
+    set ::lvd::unloaded 1
+    ::lvd::bindDesignCommands ::lvd::noDesign
+}
+unset -nocomplain message

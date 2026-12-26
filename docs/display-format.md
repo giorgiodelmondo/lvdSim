@@ -115,6 +115,25 @@ add wave -group Outer/Alarms -label err /top/err
   before the inner one).
 - A virtual bus always writes its radix unless it is hex (the default of `-vbus`), so `default` survives.
 
+After the rows come the column widths, cursors and zoom (`exportViewScript` in `libwave/include/lvdwave/view_commands.hpp`):
+
+```
+configure wave -namecolwidth 220
+configure wave -valuecolwidth 110
+wave cursor delete -all
+wave cursor add -time {300 ns} -name {start} -lock 1
+wave cursor add -time {500 ns}
+wave cursor active 2
+wave zoom range {200 ns} {600 ns}
+```
+
+A fixed point radix is written as `-radix signed -fraction=8` (`sfixed8` in the layout file): 0.2 skips the second word and shows the
+integer. A layout file with `sfixed8` does not load in 0.2.
+
+`wave zoom full` stands for a view that fits the whole run. `wave cursor delete -all` is there so that loading the file twice does not
+double the cursors. lvdsim 0.2 passes over all of these lines and loads the rows. A format without them leaves cursors and zoom alone. In
+a cursor name, backslashes and braces without a partner are left out.
+
 The lvdsim layout files (`File > Save wave layout`, `.lvdlayout`) are the format at the top of this page and keep
 everything, nesting included.
 
@@ -152,6 +171,11 @@ adds `follow on|off`, `zoom FACTOR`, `scroll-time FRACTION` and `analog-range NA
 
 ## Drawing rules of the wave area
 
+- **Start of the run.** Only the last value of the delta cycles at the start time is drawn: a signal that is `U` and then `1` at time 0 starts
+  high, without an edge.
+- **Tiles.** The first tile of a frame is rounded to a pixel and the others follow in steps of the tile width, so that no column is left out.
+- **Export.** `WaveWidget::exportPicture` paints with the same code and geometry as the window, straight on the PDF or image; the colours are
+  `Palette::light()` or the ones of the window.
 - **End of data.** Rows draw nothing for times after the end of the recorded data: the simulation time the store has reached
   (`WaveStore::endTime()`; with a live run the time of the latest `#t` record of the stream, with an FST file its end time). It is
   the same for every signal: a signal whose last change was early keeps its value until that end, and not beyond. The area after it

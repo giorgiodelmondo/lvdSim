@@ -272,7 +272,7 @@ int rowHeightPx(const DisplayItem& item, bool analogTrace) noexcept {
 }
 
 bool analogSigned(const DisplayItem& item) noexcept {
-    return item.analog.isSigned || item.radix == Radix::Signed;
+    return item.analog.isSigned || baseRadix(item.radix) == Radix::Signed;
 }
 
 std::string analogRangeError(double min, double max) {
