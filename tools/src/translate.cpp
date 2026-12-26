@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <regex>
 #include <string>
 #include <string_view>
 
@@ -88,6 +89,7 @@ struct Option {
 struct Parsed {
     std::vector<Option> options;
     std::vector<std::string> positional;
+    std::vector<std::size_t> positionalAt; ///< where they were in the arguments
     std::vector<std::string> nvcOptions; ///< from OptSpec::nvc, in the order given, each once
 
     const Option* find(const std::string& name) const {
@@ -170,6 +172,7 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
 
         if (!plus && !looksLikeOption(a) && !isStdOption(a)) {
             out.positional.push_back(a);
+            out.positionalAt.push_back(i);
             continue;
         }
 
@@ -373,6 +376,34 @@ const std::vector<OptSpec>& vlogOptions() {
     return t;
 }
 
+const std::vector<OptSpec>& voptOptions() {
+    static const std::vector<OptSpec> t = {
+        {"-o", 1, Use::Handled, nullptr, "<name>  the name vsim will use for this design"},
+        {"-work", 1, Use::Handled, nullptr, "<lib>  library of the design unit (default work)"},
+        {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
+        {"-g", 1, Use::Handled, nullptr, "<name>=<value>  set a generic, as with vsim"},
+        {"-G", 1, Use::Handled, nullptr, "<name>=<value>  set a generic, as with vsim"},
+        {"-g*", kJoined, Use::Handled},
+        {"-G*", kJoined, Use::Handled},
+        {"-l", 1, Use::Handled, nullptr, "<file>  also write everything that is printed to a file"},
+        {"-quiet", 0, Use::AlreadySo},
+        {"-nologo", 0, Use::AlreadySo},
+        {"-debug", 0, Use::AlreadySo},
+        {"+acc*", 0, Use::AlreadySo},
+        {"-suppress", 1, Use::NoEffect},
+        {"+cover", 0, Use::NoEffect},
+        {"+cover=*", 0, Use::NoEffect},
+        {"+nowarn*", 0, Use::NoEffect},
+        {"-O0", 0, Use::NoEffect},
+        {"-O1", 0, Use::NoEffect},
+        {"-O2", 0, Use::NoEffect},
+        {"-O3", 0, Use::NoEffect},
+        {"-O4", 0, Use::NoEffect},
+        {"-O5", 0, Use::NoEffect},
+    };
+    return t;
+}
+
 const std::vector<OptSpec>& vsimOptions() {
     static const std::vector<OptSpec> t = {
         {"-c", 0, Use::Handled, nullptr, "batch mode; without it the GUI opens"},
@@ -403,6 +434,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-foreign", 1, Use::Handled},
         {"-quiet", 0, Use::AlreadySo},
         {"-novopt", 0, Use::AlreadySo},
+        {"-vopt", 0, Use::AlreadySo},
+        {"-voptargs", 1, Use::AlreadySo},
         {"-voptargs=*", 0, Use::AlreadySo},
         {"-nolog", 0, Use::AlreadySo},
         {"-nowlf", 0, Use::AlreadySo},
@@ -474,6 +507,8 @@ const std::vector<ToolSpec>& toolSpecs() {
         {"vcom", planVcom, vcomOptions, "vcom [options] <file>...", "Compiles VHDL files."},
         {"vlog", planVlog, vlogOptions, "vlog [options] [+define+<name>=<value>] [+incdir+<dir>] <file>...",
          "Compiles Verilog and SystemVerilog files."},
+        {"vopt", planVopt, voptOptions, "vopt [options] [<library>.]<top>... -o <name>",
+         "There is no optimisation step: gives a design, with its options, a name that vsim takes."},
         {"vsim", planVsim, vsimOptions, "vsim [options] [<library>.]<top> [<top>...] [+<name>[=<value>]...]",
          "Loads a design and simulates it, in the GUI or in batch mode (-c). Plus arguments that are not in "
          "the list\nbelow go to the design ($test$plusargs, $value$plusargs)."},
@@ -518,6 +553,140 @@ std::string pickStandard(const Parsed& p, const Context& ctx, Plan& plan) {
             std = "19";
     }
     return std;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Names given with vopt -o
+
+// Words as one line of text, those with spaces or quotes in double quotes with \" and \\ inside.
+std::string joinWords(const std::vector<std::string>& words) {
+    std::string out;
+    for (const std::string& w : words) {
+        if (!out.empty())
+            out += ' ';
+        if (!w.empty() && w.find_first_of(" \t\"") == std::string::npos) {
+            out += w;
+            continue;
+        }
+        out += '"';
+        for (const char c : w) {
+            if (c == '"' || c == '\\')
+                out += '\\';
+            out += c;
+        }
+        out += '"';
+    }
+    return out;
+}
+
+std::vector<std::string> splitWords(const std::string& text) {
+    std::vector<std::string> out;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] == ' ') {
+            ++i;
+            continue;
+        }
+        std::string w;
+        if (text[i] == '"') {
+            for (++i; i < text.size() && text[i] != '"'; ++i) {
+                if (text[i] == '\\' && i + 1 < text.size())
+                    ++i;
+                w += text[i];
+            }
+            ++i;
+        } else {
+            while (i < text.size() && text[i] != ' ')
+                w += text[i++];
+        }
+        out.push_back(std::move(w));
+    }
+    return out;
+}
+
+// The vsim arguments with every design unit that is a vopt name replaced by what the name stands for.
+std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args, const Context& ctx) {
+    if (ctx.optimized.entries().empty())
+        return args;
+    Plan ignored; // the messages come when the result is read
+    std::vector<std::string> plusargs;
+    const Parsed p = parseArgs(args, vsimOptions(), ctx, false, ignored, &plusargs);
+    std::vector<std::string> out = args;
+    for (std::size_t k = p.positional.size(); k-- > 0;) {
+        const auto stands = ctx.optimized.pathOf(parseDesignUnit(p.positional[k]).unit);
+        if (!stands)
+            continue;
+        const std::vector<std::string> words = splitWords(*stands);
+        const auto at = out.erase(out.begin() + static_cast<std::ptrdiff_t>(p.positionalAt[k]));
+        out.insert(at, words.begin(), words.end());
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scripts
+
+// True when a script, or one it runs with do or source under a literal name, may use `transcript file`.
+bool mentionsTranscriptFile(const std::string& script, const Context& ctx, int depth = 0) {
+    static const std::regex transcript(R"(\btranscript\s+file\b)");
+    static const std::regex nested(R"((?:^|[\n;{\[])\s*(?:do|source)\s+([^\s;{}"$\[\]]+))");
+    if (std::regex_search(script, transcript))
+        return true;
+    if (depth >= 8)
+        return false;
+    for (std::sregex_iterator it(script.begin(), script.end(), nested), end; it != end; ++it) {
+        const auto text = ctx.readFile((*it)[1].str());
+        if (text && mentionsTranscriptFile(*text, ctx, depth + 1))
+            return true;
+    }
+    return false;
+}
+
+/// The scripts nvc runs: the command compatibility layer, what it has to know from here, then the user's
+/// script (a file, or the commands given on the command line), which runs through the `do` command of the
+/// layer, so that each command's result is printed like at the prompt.
+void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Plan& plan,
+                std::vector<std::string>& scripts, bool gui = false) {
+    if (ctx.compatTcl.empty())
+        plan.warnings.push_back("(lvdsim) Command compatibility script not found: quit, run -all, add "
+                                "wave and similar commands are unavailable");
+    else
+        scripts.push_back(ctx.compatTcl);
+
+    std::string userScript;
+    if (doArg) {
+        userScript = *doArg;
+        const auto text = ctx.readFile(*doArg);
+        plan.transcriptRequests =
+            !gui && !ctx.compatTcl.empty() && mentionsTranscriptFile(text.value_or(*doArg), ctx);
+        if (!text) {
+            TempFile f;
+            f.path = ctx.tempDir + "/lvdsim_vsim_cmds.do";
+            f.contents = *doArg + "\n";
+            userScript = f.path;
+            plan.files.push_back(std::move(f));
+        }
+    }
+    if (ctx.compatTcl.empty()) {
+        if (doArg)
+            scripts.push_back(userScript); // no `do` without the compatibility layer: sourced as it is
+        return;
+    }
+
+    TempFile w;
+    w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
+    if (!ctx.toolExe.empty())
+        w.contents += "set ::lvd::toolExe " + tclWord(ctx.toolExe) + "\n";
+    if (plan.transcriptRequests)
+        w.contents += "set ::lvd::hostWritesTranscript 1\n";
+    if (gui)
+        plan.startupDo = userScript; // the GUI sends `do <script>` itself (the transcript shows the name)
+    else
+        w.contents += "do " + tclWord(userScript) + "\n";
+    if (!w.contents.empty()) {
+        scripts.push_back(w.path);
+        plan.files.push_back(std::move(w));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -958,9 +1127,56 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx) {
     return plan;
 }
 
+Plan planVopt(std::vector<std::string> args, const Context& ctx) {
+    Plan plan;
+    const bool strict = takeStrict(args);
+    const Parsed p = parseArgs(args, voptOptions(), ctx, strict, plan);
+    if (!plan.ok())
+        return plan;
+    if (p.positional.empty()) {
+        plan.error = "no design unit given; usage: vopt [<library>.]<top>... -o <name>";
+        return plan;
+    }
+    plan.logFile = p.value("-l");
+    const std::string work = p.value("-work", "work");
+    std::vector<std::string> stands;
+    for (const Option& o : p.options) {
+        if (o.name == "-L")
+            stands.insert(stands.end(), {"-L", o.values.front()});
+        else if (o.name == "-g" || o.name == "-G")
+            stands.push_back(o.name + o.values.front());
+    }
+    const std::string name = p.value("-o");
+    for (const std::string& text : p.positional) {
+        const DesignUnitName u = parseDesignUnit(text);
+        const std::string lib = u.library.empty() ? work : u.library;
+        if (!resolveLibrary(lib, ctx.libs, ctx.dirExists)) {
+            plan.error = "library '" + lib + "' not found; create it with: vlib " + lib;
+            return plan;
+        }
+        if (lower(u.unit) == lower(name)) {
+            plan.error = "the name '" + name + "' given with -o is the design unit itself; choose another one";
+            return plan;
+        }
+        stands.push_back(u.library.empty() ? lib + "." + text : text);
+    }
+    if (name.empty()) {
+        plan.warnings.push_back("(lvdsim) vopt without -o <name> does nothing: there is no optimisation step");
+        return plan;
+    }
+    if (name.find_first_of(".()=[]#; \t") != std::string::npos) {
+        plan.error = "'" + name + "' cannot be the name of a design";
+        return plan;
+    }
+    plan.optimized.emplace_back(name, joinWords(stands));
+    plan.message = "'" + name + "' now stands for: " + joinWords(stands) + "\n";
+    return plan;
+}
+
 Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
+    args = withOptimizedNames(args, ctx);
 
     const Parsed p = parseArgs(args, vsimOptions(), ctx, strict, plan, &plan.plusargs);
     if (!plan.ok())
@@ -972,12 +1188,14 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     if (!plan.ok())
         return plan;
 
-    if (p.positional.empty()) {
+    const bool batch = p.has("-c") || p.has("-batch");
+    const bool gui = !batch;
+    // Without a design the script of -do loads one itself, with vsim.
+    const bool noDesign = p.positional.empty();
+    if (noDesign && (gui || !p.has("-do") || ctx.compatTcl.empty())) {
         plan.error = "no design unit given; usage: vsim -c [options] [<library>.]<top>";
         return plan;
     }
-    const bool batch = p.has("-c") || p.has("-batch");
-    const bool gui = !batch;
     if (batch)
         plan.logFile = p.value("-l");
     else if (p.has("-l"))
@@ -998,6 +1216,24 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
                                     ")' is ignored, the last analysed one is used");
         units.push_back(u);
         plan.designUnits.push_back(text);
+    }
+    if (noDesign) {
+        std::string useless;
+        for (const Option& o : p.options)
+            if (o.name != "-c" && o.name != "-batch" && o.name != "-do" && o.name != "-l")
+                useless += " " + o.name;
+        for (const std::string& a : plan.plusargs)
+            useless += " " + a;
+        if (!useless.empty())
+            plan.warnings.push_back("(lvdsim) without a design unit these have no effect, give them to the "
+                                    "vsim command in the script:" +
+                                    useless);
+        NvcCall call;
+        call.args = ctx.nvcGlobalArgs;
+        call.args.push_back("--do");
+        addScripts(p.value("-do"), ctx, plan, call.args);
+        plan.calls.push_back(std::move(call));
+        return plan;
     }
     const DesignUnitName& first = units.front();
     const std::string lib = !first.library.empty() ? first.library : p.value("-lib", "work");
@@ -1107,39 +1343,11 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         plan.warnings.push_back(
             "(lvdsim) -lvdarrays has no effect without a waveform (-wlf, -lvdwave or -lvdlive)");
 
-    // Scripts: the command compatibility layer first, then the user's.
     std::vector<std::string> scripts;
-    if (p.has("-do") || gui) {
-        if (!ctx.compatTcl.empty())
-            scripts.push_back(ctx.compatTcl);
-        else
-            plan.warnings.push_back("(lvdsim) Command compatibility script not found: quit, run -all, add "
-                                    "wave and similar commands are unavailable");
-    }
-    if (p.has("-do")) {
-        // The user's script (a file, or the commands given on the command line) runs through the `do` command
-        // of the compatibility layer, which prints each command's result like the prompt does.
-        const std::string doArg = p.value("-do");
-        std::string userScript = doArg;
-        if (!ctx.readFile(doArg).has_value()) {
-            TempFile f;
-            f.path = ctx.tempDir + "/lvdsim_vsim_cmds.do";
-            f.contents = doArg + "\n";
-            userScript = f.path;
-            plan.files.push_back(std::move(f));
-        }
-        if (ctx.compatTcl.empty()) {
-            scripts.push_back(userScript); // no `do` without the compatibility layer: sourced as it is
-        } else if (gui) {
-            plan.startupDo = userScript; // the GUI sends `do <script>` itself (the transcript shows the name)
-        } else {
-            TempFile w;
-            w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
-            w.contents = "do " + tclWord(userScript) + "\n";
-            scripts.push_back(w.path);
-            plan.files.push_back(std::move(w));
-        }
-    }
+    if (p.has("-do"))
+        addScripts(p.value("-do"), ctx, plan, scripts, gui);
+    else if (gui)
+        addScripts(std::nullopt, ctx, plan, scripts, gui);
 
     if (gui) {
         call.args.push_back("-i");

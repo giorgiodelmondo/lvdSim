@@ -55,7 +55,7 @@ bool splitKeyValue(const std::string& line, std::string& key, std::string& value
 
 }  // namespace
 
-LibraryMap LibraryMap::parse(std::string_view iniText) {
+LibraryMap LibraryMap::parse(std::string_view iniText, std::string_view section) {
     LibraryMap m;
     bool inLibrary = false;
     for (const std::string& raw : splitLines(iniText)) {
@@ -63,7 +63,7 @@ LibraryMap LibraryMap::parse(std::string_view iniText) {
         if (isComment(t)) continue;
         const std::string sec = sectionName(t);
         if (!sec.empty()) {
-            inLibrary = sec == "library";
+            inLibrary = sec == lower(section);
             continue;
         }
         std::string k, v;
@@ -90,7 +90,8 @@ void LibraryMap::set(std::string_view name, std::string path) {
     entries_.emplace_back(std::string(name), std::move(path));
 }
 
-std::string withLibraryMapping(std::string_view iniText, std::string_view name, std::string_view path) {
+std::string withLibraryMapping(std::string_view iniText, std::string_view name, std::string_view path,
+                               std::string_view section) {
     const bool crlf = iniText.find("\r\n") != std::string_view::npos;
     const std::string eol = crlf ? "\r\n" : "\n";
     std::vector<std::string> lines = splitLines(iniText);
@@ -110,7 +111,7 @@ std::string withLibraryMapping(std::string_view iniText, std::string_view name, 
                 sectionEnd = static_cast<std::ptrdiff_t>(i);
                 break;
             }
-            if (sec == "library") {
+            if (sec == lower(section)) {
                 sectionStart = static_cast<std::ptrdiff_t>(i);
                 lastKey = sectionStart;
             }
@@ -131,7 +132,7 @@ std::string withLibraryMapping(std::string_view iniText, std::string_view name, 
         (void)sectionEnd;
     } else {
         if (!lines.empty() && !trim(lines.back()).empty()) lines.emplace_back();
-        lines.emplace_back("[Library]");
+        lines.push_back("[" + std::string(section) + "]");
         lines.push_back(entry);
     }
 done:
