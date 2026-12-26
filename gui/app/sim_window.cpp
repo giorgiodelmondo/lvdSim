@@ -840,6 +840,8 @@ void SimWindow::relaunchSimulation() {
             ++i;
             continue;
         }
+        if (lastArgs_[i].startsWith(QLatin1String("-do=")))
+            continue;
         args << lastArgs_[i];
     }
     const QStringList keep =

@@ -56,7 +56,7 @@ TEST_CASE("simulation choices become vsim words and come back", "[choices]") {
 }
 
 TEST_CASE("nothing a vsim command asks for gets lost in the choices", "[choices]") {
-    // vsim runs the first -do; the others stay behind it
+    // the dialog shows the first -do; the others stay behind it, in their order
     CHECK(vsimWords(simChoices({"-do", "a.do", "-do", "b.do", "-do", "c.do", "work.tb"})) ==
           Args{"-do", "a.do", "-do", "b.do", "-do", "c.do", "work.tb"});
     CHECK(simChoices({"-do", "a.do", "-do", "b.do", "tb"}).startup == "a.do");
@@ -129,8 +129,8 @@ TEST_CASE("a vsim command means the same after a round trip through the choices"
             }
     }
     REQUIRE(options.size() > 25);
-    for (const char* o :
-         {"-pli", "-novopt", "-strict", "-voptargs=+acc", "+acc=rn", "+unknown", "-unknown", "+nowarnX"})
+    for (const char* o : {"-pli", "-novopt", "-strict", "-voptargs=+acc", "+acc=rn", "+unknown", "+TEXT=a b",
+                          "-unknown", "+nowarnX"})
         options.push_back(o);
     const Args generics = {"N=1",     "N=2",       "n=3",    "/tb/N=4", "/tb/u/N=5", "u.N=6",    "u.*.N=7",
                            "*.v.N=8", "S=\"a b\"", "S=x\"y", "S=",      "S=\"\"",    "H=16#FF#", "bad"};

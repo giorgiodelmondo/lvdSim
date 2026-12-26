@@ -779,8 +779,7 @@ TEST_CASE("a script without a design") {
     CHECK(std::find(a.begin(), a.end(), "--do") != a.end());
     bool told = false;
     for (const TempFile& f : p.files)
-        told =
-            told || f.contents.find("variable toolExe {C:/my tools/lvdsim-cli.exe}") != std::string::npos;
+        told = told || f.contents.find("variable toolExe {C:/my tools/lvdsim-cli.exe}") != std::string::npos;
     CHECK(told);
     CHECK_FALSE(planVsim({"-c"}, c).ok());                                    // nothing to do
     CHECK(planVsim({"-c", "-do", "vsim top", "+X"}, c).warnings.size() == 1); // belongs to a design
@@ -797,4 +796,35 @@ TEST_CASE("transcript file in a script is seen beforehand") {
     // a script that runs itself
     CHECK_FALSE(planVsim({"-c", "-do", "l.do", "top"}, makeCtx({"work"}, {{"l.do", "do l.do\n"}}))
                     .transcriptRequests);
+}
+
+TEST_CASE("several do options run in the order given") {
+    const Context c = makeCtx({"work"}, {{"a.do", "run\n"}, {"b c.do", "transcript file x.log\n"}});
+    const Args w = {"-c", "-do", "a.do", "-do", "run 1 ns; quit", "top", "-do", "b c.do", "-do", "puts x"};
+    const auto contents = [](const Plan& p, const std::string& path) {
+        for (const TempFile& f : p.files)
+            if (f.path == path)
+                return f.contents;
+        return std::string("no file ") + path;
+    };
+    const auto p = planVsim(w, c);
+    REQUIRE(p.ok());
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_scripts.do") ==
+          "do {a.do}\ndo {/tmp/t/lvdsim_vsim_cmds.do}\ndo {b c.do}\ndo {/tmp/t/lvdsim_vsim_cmds_2.do}\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_cmds.do") == "run 1 ns; quit\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_cmds_2.do") == "puts x\n");
+    CHECK(contents(p, "/tmp/t/lvdsim_vsim_do.tcl").find("do {/tmp/t/lvdsim_vsim_scripts.do}\n") !=
+          std::string::npos);
+    CHECK(p.transcriptRequests); // in one of them
+
+    Context g = c;
+    g.guiWaveFile = "w.lvw";
+    CHECK(planVsim(Args(w.begin() + 1, w.end()), g).startupDo == "/tmp/t/lvdsim_vsim_scripts.do");
+    CHECK(planVsim({"-do", "a.do", "top"}, g).startupDo == "a.do"); // one: as it is
+
+    Context noTcl = c;
+    noTcl.compatTcl.clear();
+    const Args& a = planVsim(w, noTcl).calls.at(0).args;
+    CHECK(Args(a.end() - 4, a.end()) ==
+          Args{"a.do", "/tmp/t/lvdsim_vsim_cmds.do", "b c.do", "/tmp/t/lvdsim_vsim_cmds_2.do"});
 }

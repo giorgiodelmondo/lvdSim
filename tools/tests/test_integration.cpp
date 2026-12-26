@@ -1191,3 +1191,41 @@ TEST_CASE("vmap -del, vdir and vdel work on real libraries") {
     std::ifstream ini(sb.dir / "lvdsim.ini", std::ios::binary);
     CHECK(std::string(std::istreambuf_iterator<char>(ini), {}) == "[Library]\nother = elsewhere\n");
 }
+
+TEST_CASE("several do options are one script after the other") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    sb.write("first.do", "set a 1\nrun 12 ns\n");
+    sb.write("stops.do", "puts second\nquit -code 3\n");
+    sb.write("wrong.do", "puts second\nnosuch\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
+    const auto sim = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "-c");
+        ProcessResult r = sb.run("vsim", args);
+        r.output = withoutCr(r.output);
+        return r;
+    };
+    auto r =
+        sim({"-do", "first.do", "t", "-do", "puts \"a=$a now=$now\"; run 3 ns", "-do", "puts \"end $now\""});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    const auto a = r.output.find("a=1 now=12000000\n");
+    REQUIRE(a != std::string::npos);
+    CHECK(r.output.find("end 15000000\n", a) != std::string::npos);
+
+    r = sim({"-do", "first.do", "-do", "stops.do", "-do", "puts never", "t"}); // quit ends all of them
+    CHECK(r.exitCode == 3);
+    CHECK(r.output.find("second\n") != std::string::npos);
+    CHECK(r.output.find("never\n") == std::string::npos);
+
+    r = sim({"-do", "first.do", "-do", "wrong.do", "-do", "puts never", "t"}); // so does an error
+    INFO(r.output);
+    CHECK(r.exitCode == 1);
+    CHECK(r.output.find("nosuch") != std::string::npos);
+    CHECK(r.output.find("never\n") == std::string::npos);
+
+    r = sim({"-do", "abort", "-do", "puts never", "t"});
+    CHECK(r.output.find("never\n") == std::string::npos);
+}

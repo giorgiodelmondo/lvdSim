@@ -191,7 +191,7 @@ variables used as `$NAME` / `${NAME}`, `do other.do` (followed), `-f` argument f
 - `vcom [-work L] [-93|-2002|-2008|-2019] [-explicit] files` and `vlog [-work L] [-sv] [+define+..] [+incdir+..] files`; the most
   common VHDL standard becomes the project's, other files get `vhdl=`,
 - `vsim [-c] [-do script|"commands"] [-g/-G...] [-sv_seed N] [+plusargs] [lib.]top` as tests named after the top level (options of vsim such as
-  `+acc` and `+notimingchecks` are not plus arguments of the test).
+  `+acc` and `+notimingchecks` are not plus arguments of the test; several `-do` become `commands` that run them in order).
 
 `[Library]` mappings of `lvdsim.ini` next to the script (or `--ini`) give library directories and the external libraries. Commands it
 does not understand (`if`, `foreach`, procedures, `cd`) are listed as warnings and left out. Paths are written relative to the project

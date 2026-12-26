@@ -396,7 +396,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-c", 0, Use::Handled, nullptr, "batch mode; without it the GUI opens"},
         {"-batch", 0, Use::Handled, nullptr, "the same as -c"},
         {"-gui", 0, Use::Handled, nullptr, "open the GUI (the default)"},
-        {"-do", 1, Use::Handled, nullptr, "<file or commands>  run a script, or commands separated by ;"},
+        {"-do", 1, Use::Handled, nullptr,
+         "<file or commands>  run a script, or commands separated by ; (several: in the order given)"},
         {"-lib", 1, Use::Handled, nullptr, "<lib>  library of the design unit (default work)"},
         {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
         {"-l", 1, Use::Handled, nullptr,
@@ -591,9 +592,10 @@ bool mentionsTranscriptFile(const std::string& script, const Context& ctx, int d
 }
 
 /// The scripts nvc runs: the command compatibility layer, what it has to know from here, then the user's
-/// script (a file, or the commands given on the command line), which runs through the `do` command of the
-/// layer, so that each command's result is printed like at the prompt.
-void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Plan& plan,
+/// scripts (files, or the commands given on the command line). They run through the `do` command of the
+/// layer, so that each command's result is printed like at the prompt; several run in the order given, from
+/// one script, so that whatever ends that one (quit, abort, an error) ends the rest.
+void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan& plan,
                 std::vector<std::string>& scripts, bool gui = false) {
     if (ctx.compatTcl.empty())
         plan.warnings.push_back("(lvdsim) Command compatibility script not found: quit, run -all, add "
@@ -601,24 +603,34 @@ void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Pla
     else
         scripts.push_back(ctx.compatTcl);
 
-    std::string userScript;
-    if (doArg) {
-        userScript = *doArg;
-        const auto text = ctx.readFile(*doArg);
-        plan.transcriptRequests =
-            !gui && !ctx.compatTcl.empty() && mentionsTranscriptFile(text.value_or(*doArg), ctx);
-        if (!text) {
-            TempFile f;
-            f.path = ctx.tempDir + "/lvdsim_vsim_cmds.do";
-            f.contents = *doArg + "\n";
-            userScript = f.path;
-            plan.files.push_back(std::move(f));
+    std::vector<std::string> userScripts;
+    int commandFiles = 0;
+    for (const std::string& arg : doArgs) {
+        const auto text = ctx.readFile(arg);
+        if (!gui && !ctx.compatTcl.empty() && mentionsTranscriptFile(text.value_or(arg), ctx))
+            plan.transcriptRequests = true;
+        if (text) {
+            userScripts.push_back(arg);
+            continue;
         }
+        TempFile f;
+        f.path = ctx.tempDir + "/lvdsim_vsim_cmds" +
+                 (++commandFiles == 1 ? "" : "_" + std::to_string(commandFiles)) + ".do";
+        f.contents = arg + "\n";
+        userScripts.push_back(f.path);
+        plan.files.push_back(std::move(f));
     }
-    if (ctx.compatTcl.empty()) {
-        if (doArg)
-            scripts.push_back(userScript); // no `do` without the compatibility layer: sourced as it is
+    if (ctx.compatTcl.empty()) { // no `do` without the compatibility layer: sourced as they are
+        scripts.insert(scripts.end(), userScripts.begin(), userScripts.end());
         return;
+    }
+    if (userScripts.size() > 1) {
+        TempFile all;
+        all.path = ctx.tempDir + "/lvdsim_vsim_scripts.do";
+        for (const std::string& u : userScripts)
+            all.contents += "do " + text::tclAsciiWord(u) + "\n";
+        userScripts = {all.path};
+        plan.files.push_back(std::move(all));
     }
 
     TempFile w;
@@ -627,10 +639,12 @@ void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Pla
         w.contents += "namespace eval ::lvd {variable toolExe " + text::tclAsciiWord(ctx.toolExe) + "}\n";
     if (plan.transcriptRequests)
         w.contents += "namespace eval ::lvd {variable hostWritesTranscript 1}\n";
-    if (gui)
-        plan.startupDo = userScript; // the GUI sends `do <script>` itself (the transcript shows the name)
-    else
-        w.contents += "do " + text::tclAsciiWord(userScript) + "\n";
+    if (!userScripts.empty()) {
+        if (gui) // the GUI sends `do <script>` itself (the transcript shows the name)
+            plan.startupDo = userScripts.front();
+        else
+            w.contents += "do " + text::tclAsciiWord(userScripts.front()) + "\n";
+    }
     if (!w.contents.empty()) {
         scripts.push_back(w.path);
         plan.files.push_back(std::move(w));
@@ -1200,7 +1214,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         NvcCall call;
         call.args = ctx.nvcGlobalArgs;
         call.args.push_back("--do");
-        addScripts(p.value("-do"), ctx, plan, call.args);
+        addScripts(p.allValues("-do"), ctx, plan, call.args);
         plan.calls.push_back(std::move(call));
         return plan;
     }
@@ -1313,10 +1327,8 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
             "(lvdsim) -lvdarrays has no effect without a waveform (-wlf, -lvdwave or -lvdlive)");
 
     std::vector<std::string> scripts;
-    if (p.has("-do"))
-        addScripts(p.value("-do"), ctx, plan, scripts, gui);
-    else if (gui)
-        addScripts(std::nullopt, ctx, plan, scripts, gui);
+    if (gui || p.has("-do"))
+        addScripts(p.allValues("-do"), ctx, plan, scripts, gui);
 
     if (gui) {
         call.args.push_back("-i");

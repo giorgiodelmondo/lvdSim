@@ -752,6 +752,10 @@ private slots:
         w.sendCommand("run 1 ns");
         QVERIFY(w.waitUntilIdle());
         QVERIFY2(times("it is fast") == 3 && times("text [a b]") == 3, qPrintable(w.transcript()->text()));
+        // several -do: all of them, in order
+        QVERIFY(w.startSimulation({"-do", "run 1 ns", "-do", "puts \"second $now\"", "work.p", "+FAST"}));
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(w.transcript()->text().contains("second 1000000"), qPrintable(w.transcript()->text()));
         // and they are in the dialog again
         QCOMPARE(w.flow()->showStart("work.p")->plusargs()->lines(), QStringList({"+FAST", "+TEXT=a b"}));
     }

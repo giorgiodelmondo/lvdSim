@@ -36,6 +36,7 @@ All notable changes to this project are documented here. The format follows
   of the folder the program was started in no longer apply.
 
 ### Fixed
+- `vsim` runs every `-do` it is given, in that order, also in the GUI; before, it ran the first and ignored the others.
 - GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
 - A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
 - File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
