@@ -1835,13 +1835,14 @@ namespace eval ::lvd {
         if {!$hasWhen} { return -code error "$what: this nvc has no conditions; the nvc that comes with lvdsim does" }
     }
 
-    # The text with the value after every comparison written as the kernel wants it for the object before it.
+    # The text with the value after every comparison written as the kernel wants it for the object before it. A name
+    # after a backslash ends at the next backslash (VHDL) or at a blank (Verilog, no backslash before the operator).
     proc condition {text} {
         set tokens {
             space {\A\s+}
             operator {\A(?:==|/=|!=|<=|>=|=|<|>)}
             value {\A(?:[A-Za-z]?"[^"]*"|\d*'[sS]?[bodhBODH][\w?]+|'[^']'|\d+#-?[^#\s()]+#?|0[xXbBoO]\w+|-?\d+\.\d+|-\d+)}
-            name {\A(?:\\[^\\]+\\|[\w.$:#]|/(?!=))+}
+            name {\A(?:\\(?:(?!\s(?:==?|/=|!=|[<>]))[^\\])+\\|\\[^\\\s]+(?:\s|\Z)|[\w.$:#]|/(?!=))+}
             other {\A.}
         }
         set out {}

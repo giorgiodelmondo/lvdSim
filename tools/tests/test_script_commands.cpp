@@ -607,6 +607,30 @@ TEST_CASE("conditions on objects in generates, and values that never fit") {
     }
 }
 
+TEST_CASE("conditions on Verilog names with special characters") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("e.v", "module esc; reg [7:0] \\a+b ; reg [7:0] \\c-d ; reg [7:0] n, N;\n"
+                      "initial begin \\a+b = 0; \\c-d = 0; n = 0; N = 0;\n"
+                      "#10 \\a+b = 8'h1f; \\c-d = 8'h2e; n = 8'h30; N = 8'h31; end endmodule\n");
+    REQUIRE(s.sb.run("vlog", {"e.v"}).exitCode == 0);
+    for (const char* good : {"/\\a+b == 16#1F", "/\\a+b = 31", "/\\a+b == 16#1F and /\\c-d == 16#2E"}) {
+        const std::string text = good;
+        const auto r = s.run("when {" + text + "} {puts \"hit $now\"}; run 20 ns; quit -f", {"work.esc"});
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(count(r.output, "hit 10\n") == 1);
+    }
+    const auto r =
+        s.run("run 20 ns; puts \"[examine /n] [examine /N] [find signals /N]\"; quit -f", {"work.esc"});
+    INFO(r.output);
+    if (!has(r, "/N\n"))
+        SKIP("this nvc gives n and N one path: " + s.sb.nvc.exe);
+    CHECK(has(r, "00110000 00110001 /N\n"));
+}
+
 TEST_CASE("what the design prints is never a command") {
     Scripts s;
     REQUIRE_NVC(s.sb);

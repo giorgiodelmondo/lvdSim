@@ -32,6 +32,14 @@ QLabel* hint(const QString& text, QWidget* parent) {
     return l;
 }
 
+/// Without the blanks around it, but the one that ends a Verilog name such as "\a+b " stays.
+QString trimmedCondition(const QString& text) {
+    static const QRegularExpression name(QStringLiteral("\\\\[^\\\\\\s]+$"));
+    const QString trimmed = text.trimmed();
+    return text.endsWith(QLatin1Char(' ')) && name.match(trimmed).hasMatch() ? trimmed + QLatin1Char(' ')
+                                                                             : trimmed;
+}
+
 } // namespace
 
 LineBreakpointDialog::LineBreakpointDialog(const QString& place, const QString& condition, int stopHits,
@@ -65,7 +73,7 @@ LineBreakpointDialog::LineBreakpointDialog(const QString& place, const QString& 
 }
 
 QString LineBreakpointDialog::condition() const {
-    return condition_->text().trimmed();
+    return trimmedCondition(condition_->text());
 }
 
 int LineBreakpointDialog::stopHits() const {
@@ -98,7 +106,8 @@ ConditionDialog::ConditionDialog(const QString& condition, const QString& script
     form->addRow(tr("Condition:"), condition_);
     form->addRow(QString(),
                  hint(tr("Paths with ==, !=, <, <=, >, >=, joined by and, or, not. <signal>'event is true "
-                         "when the signal changed."),
+                         "when the signal changed. A Verilog name with special characters is written as in "
+                         "the source, with the space after it: /\\a+b == 1."),
                       this));
     form->addRow(tr("Commands:"), command_);
     form->addRow(QString(), stop_);
@@ -124,7 +133,7 @@ void ConditionDialog::check() {
 }
 
 QString ConditionDialog::condition() const {
-    return condition_->text().trimmed();
+    return trimmedCondition(condition_->text());
 }
 
 QString ConditionDialog::script() const {
