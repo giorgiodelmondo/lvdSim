@@ -267,6 +267,8 @@ private slots:
         QVERIFY(SimWindow::lineBreakpointKey({"work.t"}) != SimWindow::lineBreakpointKey({"work.other"}));
         QCOMPARE(SimWindow::lineBreakpointKey({"-do", "run", "work.t"}),
                  SimWindow::lineBreakpointKey({"work.t"}));
+        QCOMPARE(SimWindow::lineBreakpointKey({"work.t", "+SEED=4", "+TEXT=a b"}),
+                 SimWindow::lineBreakpointKey({"work.t"}));
     }
 
     void aRefusedBreakpointLooksUnverified() {

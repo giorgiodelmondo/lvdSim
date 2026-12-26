@@ -146,8 +146,10 @@ void addOnce(std::vector<std::string>& list, const std::string& text) {
         list.push_back(text);
 }
 
+// Plus arguments that are not in the table are not supported, or, when `plusargs` is given (vsim), arguments
+// for the design, which are collected there as they are.
 Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>& specs, const Context& ctx,
-                 bool strict, Plan& plan) {
+                 bool strict, Plan& plan, std::vector<std::string>* plusargs = nullptr) {
     Parsed out;
     std::vector<std::string> noEffect;
     for (std::size_t i = 0; i < in.size() && plan.error.empty(); ++i) {
@@ -155,7 +157,9 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
 
         const bool plus = a.size() > 1 && a[0] == '+';
         if (plus && findSpec(specs, a) == nullptr) { // '+' options of the table go through the code below
-            if (startsWith(a, "+define+"))
+            if (plusargs != nullptr)
+                plusargs->push_back(a);
+            else if (startsWith(a, "+define+"))
                 out.options.push_back({"+define", splitOn(a.substr(8), '+')});
             else if (startsWith(a, "+incdir+"))
                 out.options.push_back({"+incdir", splitOn(a.substr(8), '+')});
@@ -402,7 +406,12 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-voptargs=*", 0, Use::AlreadySo},
         {"-nolog", 0, Use::AlreadySo},
         {"-nowlf", 0, Use::AlreadySo},
-        {"+acc*", 0, Use::AlreadySo},
+        // Every other plus argument goes to the design ($test$plusargs, $value$plusargs), so the names are
+        // written out here as far as possible: +accuracy=3 belongs to the design.
+        {"+acc", 0, Use::AlreadySo},
+        {"+acc=*", 0, Use::AlreadySo},
+        {"+access", 0, Use::AlreadySo},
+        {"+access+*", 0, Use::AlreadySo},
         {"-t", 1, Use::NoEffect},
         {"-sv_seed", 1, Use::NoEffect},
         {"-sv_lib", 1, Use::NoEffect},
@@ -413,8 +422,34 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-wlfdeleteonquit", 0, Use::NoEffect},
         {"-displaymsgmode", 1, Use::NoEffect},
         {"-suppress", 1, Use::NoEffect},
+        {"+cover", 0, Use::NoEffect},
+        {"+cover=*", 0, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
         {"+nospecify", 0, Use::NoEffect},
+        {"+delay_mode_path", 0, Use::NoEffect},
+        {"+delay_mode_distributed", 0, Use::NoEffect},
+        {"+delay_mode_unit", 0, Use::NoEffect},
+        {"+delay_mode_zero", 0, Use::NoEffect},
+        {"+mindelays", 0, Use::NoEffect},
+        {"+typdelays", 0, Use::NoEffect},
+        {"+maxdelays", 0, Use::NoEffect},
+        {"+transport_int_delays", 0, Use::NoEffect},
+        {"+transport_path_delays", 0, Use::NoEffect},
+        {"+pulse_e/*", 0, Use::NoEffect},
+        {"+pulse_r/*", 0, Use::NoEffect},
+        {"+pulse_int_e/*", 0, Use::NoEffect},
+        {"+pulse_int_r/*", 0, Use::NoEffect},
+        {"+sdf_verbose", 0, Use::NoEffect},
+        {"+sdf_nocheck_celltype", 0, Use::NoEffect},
+        {"+nosdferror", 0, Use::NoEffect},
+        {"+nosdfwarn", 0, Use::NoEffect},
+        {"+no_notifier", 0, Use::NoEffect},
+        {"+no_neg_tchk", 0, Use::NoEffect},
+        {"+no_tchk_msg", 0, Use::NoEffect},
+        // Compile options, given to vsim by mistake or from a shared list of options.
+        {"+define+*", 0, Use::NoEffect},
+        {"+incdir+*", 0, Use::NoEffect},
+        {"+libext+*", 0, Use::NoEffect},
     };
     return t;
 }
@@ -439,8 +474,9 @@ const std::vector<ToolSpec>& toolSpecs() {
         {"vcom", planVcom, vcomOptions, "vcom [options] <file>...", "Compiles VHDL files."},
         {"vlog", planVlog, vlogOptions, "vlog [options] [+define+<name>=<value>] [+incdir+<dir>] <file>...",
          "Compiles Verilog and SystemVerilog files."},
-        {"vsim", planVsim, vsimOptions, "vsim [options] [<library>.]<top> [<top>...]",
-         "Loads a design and simulates it, in the GUI or in batch mode (-c)."},
+        {"vsim", planVsim, vsimOptions, "vsim [options] [<library>.]<top> [<top>...] [+<name>[=<value>]...]",
+         "Loads a design and simulates it, in the GUI or in batch mode (-c). Plus arguments that are not in "
+         "the list\nbelow go to the design ($test$plusargs, $value$plusargs)."},
     };
     return t;
 }
@@ -672,6 +708,10 @@ expandArgFiles(const std::vector<std::string>& args,
     if (!expand(args, out, 0))
         return args;
     return out;
+}
+
+bool isDesignPlusarg(const std::string& arg) {
+    return arg.size() > 1 && arg[0] == '+' && findSpec(vsimOptions(), arg) == nullptr;
 }
 
 DesignUnitName parseDesignUnit(const std::string& text) {
@@ -922,7 +962,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
 
-    const Parsed p = parseArgs(args, vsimOptions(), ctx, strict, plan);
+    const Parsed p = parseArgs(args, vsimOptions(), ctx, strict, plan, &plan.plusargs);
     if (!plan.ok())
         return plan;
 
@@ -957,6 +997,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
             plan.warnings.push_back("(lvdsim) architecture selection '(" + u.architecture +
                                     ")' is ignored, the last analysed one is used");
         units.push_back(u);
+        plan.designUnits.push_back(text);
     }
     const DesignUnitName& first = units.front();
     const std::string lib = !first.library.empty() ? first.library : p.value("-lib", "work");
@@ -1103,6 +1144,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     if (gui) {
         call.args.push_back("-i");
         addWave();
+        call.args.insert(call.args.end(), plan.plusargs.begin(), plan.plusargs.end());
         plan.gui = true;
         plan.guiArgs = args;
         if (!ctx.guiWaveFile.empty()) {
@@ -1122,6 +1164,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         addWave();
         call.args.insert(call.args.end(), scripts.begin(), scripts.end());
     }
+    call.args.insert(call.args.end(), plan.plusargs.begin(), plan.plusargs.end());
     plan.calls.push_back(std::move(call));
     return plan;
 }

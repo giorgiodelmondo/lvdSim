@@ -52,6 +52,11 @@ struct Plan {
     /// vsim -coverage: the coverage database the elaboration writes (relative to the working directory unless
     /// -lvdcoverfile gave an absolute path); empty without coverage.
     std::string coverageFile;
+    /// vsim: the plus arguments for the design (+NAME, +NAME=value), in the order given and without vsim's own
+    /// (+notimingchecks, +acc ...). They are in the arguments of the nvc call already.
+    std::vector<std::string> plusargs;
+    /// vsim: the top levels as they were written ("work.top", "glbl").
+    std::vector<std::string> designUnits;
 
     /// vsim without -c. A plan with gui set carries no calls when produced for the command line tools:
     /// they start the GUI with guiArgs. The GUI itself asks for a plan with Context::guiWaveFile set and
@@ -78,9 +83,12 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx);
 /// vlog [-work lib] [-sv] [+define+X=1] [+incdir+dir] [-L lib] [-f file] files...
 Plan planVlog(std::vector<std::string> args, const Context& ctx);
 /// vsim [-c] [-do script|"cmds"] [-lib lib] [-L lib] [-g<name>=<value>] [-G<name>=<value>] [-wlf
-/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top. Generic names may be
+/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top [+NAME[=value]...]. Generic names may be
 /// hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
+
+/// True for a plus argument that vsim hands to the design, false for one of its own and any other word.
+bool isDesignPlusarg(const std::string& arg);
 
 /// The planner of a tool (vlib, vmap, vdir, vdel, vcom, vlog, vsim), nullptr for any other name.
 using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);

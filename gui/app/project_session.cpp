@@ -558,6 +558,8 @@ QStringList ProjectSession::vsimArgsFor(const QString& name) const {
         a << "-g" + q(g);
     if (!t->seeds.empty() && !t->seedGeneric.empty())
         a << QStringLiteral("-g%1=%2").arg(q(t->seedGeneric)).arg(t->seeds.front());
+    for (const std::string& p : t->plusargs)
+        a << q(p);
     if (!t->doScript.empty())
         a << QStringLiteral("-do") << absolute(q(t->doScript));
     else if (!t->commands.empty())

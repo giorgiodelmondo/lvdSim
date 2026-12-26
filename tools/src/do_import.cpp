@@ -480,7 +480,8 @@ private:
                 if (std::from_chars(v.data(), v.data() + v.size(), n).ec == std::errc())
                     t.seeds.push_back(n);
             } else if (a.size() > 1 && a[0] == '+') {
-                t.plusargs.push_back(a);
+                if (isDesignPlusarg(a)) // not vsim's own (+notimingchecks, +acc)
+                    t.plusargs.push_back(a);
             } else if (a.size() > 1 && a[0] == '-') {
                 if (withValue.count(a) != 0)
                     ++i;

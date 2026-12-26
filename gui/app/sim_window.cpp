@@ -84,6 +84,14 @@ QStringList toQt(const std::vector<std::string>& v) {
     return l;
 }
 
+/// The design among vsim arguments: the last word that is not a plus argument.
+QString designOf(const QStringList& vsimArgs) {
+    for (auto it = vsimArgs.crbegin(); it != vsimArgs.crend(); ++it)
+        if (!it->startsWith(QLatin1Char('+')))
+            return *it;
+    return {};
+}
+
 } // namespace
 
 SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, QWidget* parent)
@@ -706,7 +714,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     }
     lineBreakpointsChanged();
 
-    setWindowTitle(tr("lvdsim - %1").arg(vsimArgs.isEmpty() ? QString() : vsimArgs.last()));
+    setWindowTitle(tr("lvdsim - %1").arg(designOf(vsimArgs)));
     pollTimer_.start();
     previousArgs_ = vsimArgs;
     saveSession();
@@ -1225,9 +1233,8 @@ void SimWindow::stepStatement(StepKind kind) {
 // ---- line breakpoints ------------------------------------------------------------------------------
 
 QString SimWindow::lineBreakpointKey(const QStringList& vsimArgs) {
-    // A design is the working directory and the unit it simulates (the last argument).
-    const QString id =
-        QDir::currentPath() + QLatin1Char('|') + (vsimArgs.isEmpty() ? QString() : vsimArgs.last());
+    // A design is the working directory and the unit it simulates (the last argument but for plus arguments).
+    const QString id = QDir::currentPath() + QLatin1Char('|') + designOf(vsimArgs);
     return QStringLiteral("debug/lineBreakpoints/") +
            QString::fromLatin1(
                QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));

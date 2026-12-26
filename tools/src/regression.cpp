@@ -148,10 +148,6 @@ PlanResult planJobs(const proj::Project& p, const PlanOptions& o) {
             if (seed)
                 a.push_back("--seed=" + std::to_string(*seed));
             const bool script = !t.doScript.empty() || !t.commands.empty();
-            // nvc hands plus arguments to VHPI and VPI plug-ins: after -r for a plain run, among the global
-            // options for a scripted one (--do would read them as a design unit).
-            if (script)
-                a.insert(a.end(), t.plusargs.begin(), t.plusargs.end());
             a.push_back("-e");
             a.push_back("--jit");
             a.push_back("--no-save");
@@ -184,6 +180,7 @@ PlanResult planJobs(const proj::Project& p, const PlanOptions& o) {
                     j.scriptContents = t.commands + "\n";
                     a.push_back(j.scriptFile);
                 }
+                a.insert(a.end(), t.plusargs.begin(), t.plusargs.end());
             } else {
                 a.push_back("-r");
                 if (!t.stopTime.empty()) {
