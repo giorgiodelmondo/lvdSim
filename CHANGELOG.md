@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 ### Added
 - SystemVerilog: packages (`import`, `p::x`, `export`, across files and libraries), `'0 '1 'x 'z`, `unique`, `unique0` and `priority`, `inside`, `==?`, `!=?`,
   casts of type, sign and size, `$bits` of types, packed arrays, `[N]` dimensions, typed and nested assignment patterns, `foreach`, `break`,
