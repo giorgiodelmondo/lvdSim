@@ -610,10 +610,9 @@ TEST_CASE("quit -sim unloads the design and the script goes on") {
         CHECK(sim("quit -sim; exit -code 5").exitCode == 5);
     }
     SECTION("commands that need the design fail") {
-        for (const char* command :
-             {"run 1 ns", "step", "restart -f", "examine /cnt", "exa /cnt", "force /cnt 1", "noforce /cnt",
-              "deposit /cnt 1", "describe /cnt", "find signals *", "bp t.vhd 8", "bd all", "add wave /*",
-              "log -r /*", "when {/clk = 1}", "nowhen *"}) {
+        for (const char* command : {"run 1 ns", "step", "restart -f", "examine /cnt", "exa /cnt",
+                                    "force /cnt 1", "noforce /cnt", "deposit /cnt 1", "describe /cnt",
+                                    "find signals *", "bp t.vhd 8", "bd all", "add wave /*", "log -r /*"}) {
             const auto r = sim("run 5 ns; quit -sim; " + std::string(command) + "; puts not_reached");
             INFO(command << "\n" << r.output);
             CHECK(r.exitCode != 0);
@@ -677,7 +676,8 @@ TEST_CASE("bp and bd set, list and delete source line breakpoints") {
 
     CHECK(o.find("bd 9 => error:") != std::string::npos);
     CHECK(o.find("bd t.vhd 8 => error:") != std::string::npos);
-    CHECK(o.find("bp -cond {a} t.vhd 8 => error: cannot find name 'a'") != std::string::npos); // not a condition
+    CHECK(o.find("bp -cond {a} t.vhd 8 => error: cannot find name 'a'") !=
+          std::string::npos); // not a condition
 }
 
 TEST_CASE("commands without effect say so once") {

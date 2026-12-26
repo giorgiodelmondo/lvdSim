@@ -780,7 +780,7 @@ TEST_CASE("a script without a design") {
     bool told = false;
     for (const TempFile& f : p.files)
         told =
-            told || f.contents.find("set ::lvd::toolExe {C:/my tools/lvdsim-cli.exe}") != std::string::npos;
+            told || f.contents.find("variable toolExe {C:/my tools/lvdsim-cli.exe}") != std::string::npos;
     CHECK(told);
     CHECK_FALSE(planVsim({"-c"}, c).ok());                                    // nothing to do
     CHECK(planVsim({"-c", "-do", "vsim top", "+X"}, c).warnings.size() == 1); // belongs to a design

@@ -624,9 +624,9 @@ void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Pla
     TempFile w;
     w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
     if (!ctx.toolExe.empty())
-        w.contents += "set ::lvd::toolExe " + text::tclAsciiWord(ctx.toolExe) + "\n";
+        w.contents += "namespace eval ::lvd {variable toolExe " + text::tclAsciiWord(ctx.toolExe) + "}\n";
     if (plan.transcriptRequests)
-        w.contents += "set ::lvd::hostWritesTranscript 1\n";
+        w.contents += "namespace eval ::lvd {variable hostWritesTranscript 1}\n";
     if (gui)
         plan.startupDo = userScript; // the GUI sends `do <script>` itself (the transcript shows the name)
     else

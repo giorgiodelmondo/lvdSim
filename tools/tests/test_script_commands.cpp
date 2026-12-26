@@ -353,16 +353,18 @@ TEST_CASE("the tools in a script") {
     REQUIRE_CONDITIONS(s);
     s.sb.write("bad.vhd", "entity x is broken\n");
     // no design on the command line
-    const auto r = s.run("vlib work2; vcom -2008 -work work2 t.vhd; vmap w2 work2; "
-                         "foreach c {{vcom bad.vhd} {vcom gone.vhd} {examine /q}} "
-                         "{if {[catch $c m]} {puts \"E: $m\"}}; "
-                         "vsim -t ps work2.tb; run 42 ns; puts \"state $now [examine /state]\"; quit -code 5",
-                         {});
+    const auto r =
+        s.run("vlib work2; vcom -2008 -work work2 t.vhd; vmap w2 work2; "
+              "foreach c {{vcom bad.vhd} {vcom gone.vhd} {examine /q} {when {/q = 1}} {nowhen all}} "
+              "{if {[catch $c m]} {puts \"E: $m\"}}; "
+              "vsim -t ps work2.tb; run 42 ns; puts \"state $now [examine /state]\"; quit -code 5",
+              {});
     INFO(r.output);
     CHECK(r.exitCode == 5);
     CHECK(fs::is_directory(s.sb.dir / "work2"));
     CHECK(count(r.output, "E: vcom failed (exit code 1)\n") == 2);
-    CHECK(has(r, "E: examine: no design is loaded"));
+    for (const char* c : {"examine", "when", "nowhen"})
+        CHECK(has(r, std::string("E: ") + c + ": no design is loaded"));
     CHECK(has(r, "state 42000000 "));
     // an error that is not caught ends the script
     const auto bad = s.run("vcom bad.vhd; puts never", {});

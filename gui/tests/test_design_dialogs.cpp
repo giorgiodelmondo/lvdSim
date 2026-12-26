@@ -535,9 +535,21 @@ private slots:
         const auto times = [&w](const char* what) { return w.transcript()->text().count(what); };
         QVERIFY2(times("it is fast") == 1 && times("text [a b]") == 1, qPrintable(w.transcript()->text()));
         QVERIFY2(w.windowTitle().endsWith("work.p"), qPrintable(w.windowTitle()));
-        w.restartSimulation();
+        QSignalSpy restarted(&w, &SimWindow::restarted);
+        w.restartSimulation(); // in the same process
+        QTRY_COMPARE_WITH_TIMEOUT(restarted.count(), 1, 20000);
+        w.sendCommand("run 1 ns");
         QVERIFY(w.waitUntilIdle());
         QVERIFY2(times("it is fast") == 2 && times("text [a b]") == 2, qPrintable(w.transcript()->text()));
+        // after a compilation in a new one
+        QSignalSpy started(&w, &SimWindow::simulationStarted);
+        w.flow()->showCompile({"p.sv"})->compileButton()->click();
+        QVERIFY(w.flow()->job()->wait());
+        w.restartSimulation();
+        QTRY_COMPARE_WITH_TIMEOUT(started.count(), 1, 20000);
+        w.sendCommand("run 1 ns");
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(times("it is fast") == 3 && times("text [a b]") == 3, qPrintable(w.transcript()->text()));
         // and they are in the dialog again
         QCOMPARE(w.flow()->showStart("work.p")->plusargs()->lines(), QStringList({"+FAST", "+TEXT=a b"}));
     }
