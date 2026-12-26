@@ -132,6 +132,7 @@ void ObjectsPane::rebuild() {
     regionItems_.clear();
     regionRows_.clear();
     byShellPath_.clear();
+    ambiguous_.clear();
     nextOrder_ = 0;
     if (store_ == nullptr)
         return;

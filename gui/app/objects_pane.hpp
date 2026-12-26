@@ -243,7 +243,8 @@ private:
     QHash<QString, Region> regions_;               ///< by region path, "/dut/"
     QHash<QString, QTreeWidgetItem*> regionItems_; ///< rows of the scopes shown; nullptr for the selected one
     QHash<QString, QVector<QTreeWidgetItem*>> regionRows_; ///< one per object of the region
-    QHash<QString, QTreeWidgetItem*> byShellPath_;
+    QHash<QString, QTreeWidgetItem*> byShellPath_;         ///< the first row of each path
+    QSet<QString> ambiguous_;                              ///< paths of several objects of one region
     QToolButton* kindButton_ = nullptr;
     QToolButton* radixButton_ = nullptr;
     QTimer askTimer_;

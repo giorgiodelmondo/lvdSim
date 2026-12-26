@@ -357,7 +357,8 @@ void ObjectsPane::attachRegion(const QString& region) {
     if (regionRows_.contains(region)) { // asked again: the rows made for it before go
         for (QTreeWidgetItem* row : regionRows_.take(region))
             if (row != nullptr && row->data(0, kObjectRole).isValid()) {
-                byShellPath_.remove(row->data(0, kShellRole).toString());
+                if (const QString path = row->data(0, kShellRole).toString(); byShellPath_.value(path) == row)
+                    byShellPath_.remove(path);
                 delete row;
             }
     }
@@ -365,8 +366,18 @@ void ObjectsPane::attachRegion(const QString& region) {
     QVector<QTreeWidgetItem*> rows;
     QList<QTreeWidgetItem*> added;
     const Region& r = regions_[region];
+    // Every object has a row of its own. One of the waveform takes the first object of its path; the next one
+    // with the same path (elements of an array of records, Verilog names that differ in case) gets another
+    // row.
+    QSet<const QTreeWidgetItem*> taken;
     for (const SimObject& o : r.objects) {
-        QTreeWidgetItem* item = byShellPath_.value(o.path);
+        QTreeWidgetItem* known = byShellPath_.value(o.path);
+        QTreeWidgetItem* item = known;
+        if (item != nullptr && (item->data(0, kObjectRole).isValid() || taken.contains(item))) {
+            if (taken.contains(item))
+                ambiguous_.insert(o.path);
+            item = nullptr;
+        }
         if (item == nullptr) {
             item = new ObjectsItem;
             item->setText(kNameColumn, nameText(o));
@@ -376,7 +387,8 @@ void ObjectsPane::attachRegion(const QString& region) {
             item->setData(0, kModeRole, static_cast<int>(o.mode));
             item->setData(0, kOrderRole, nextOrder_++);
             item->setIcon(0, o.isSignal() ? portModeIcon(o.mode) : objectKindIcon(o.kind));
-            byShellPath_.insert(o.path, item);
+            if (known == nullptr)
+                byShellPath_.insert(o.path, item);
             added << item;
         } else if (item->data(0, kIsSignalRole).toBool() && o.mode != PortMode::Unknown) {
             applyMode(item, o.mode);
@@ -391,6 +403,7 @@ void ObjectsPane::attachRegion(const QString& region) {
             tip += tr("\nnot recorded in the waveform");
         item->setData(0, kTipRole, tip);
         rows << item;
+        taken.insert(item);
     }
     if (parent != nullptr)
         parent->addChildren(added);
@@ -426,8 +439,10 @@ bool ObjectsPane::setRegionValues(const QString& region, const QVector<std::opti
 }
 
 void ObjectsPane::showValues(const QString& region) {
-    const Region& r = regions_[region];
+    const Region r = regions_.value(region);
     const QVector<QTreeWidgetItem*> rows = regionRows_.value(region);
+    if (rows.size() != r.objects.size())
+        return; // forgotten: the objects are asked for again
     tree_->setUpdatesEnabled(false);
     for (int i = 0; i < rows.size(); ++i)
         showValue(rows[i], r.objects[i], r.changed.contains(i));
@@ -561,15 +576,9 @@ QString ObjectsPane::shellPathOf(const QTreeWidgetItem* item) const {
     const QString stored = declarationPathOf(item);
     if (stored.isEmpty())
         return {};
-    QString path = shellPathOfStoreSignal(stored);
-    if (item->parent() != nullptr && item->parent()->data(0, kMemoryRole).isValid()) {
-        // A word of a memory: "/dut/mem" loses its index in the call above.
-        const qsizetype at = stored.lastIndexOf(QLatin1Char('.'));
-        const QString last = stored.mid(at + 1);
-        const qsizetype open = last.indexOf(QLatin1Char('[')), close = last.indexOf(QLatin1Char(']'));
-        path += QLatin1Char('(') + last.mid(open + 1, close - open - 1) + QLatin1Char(')');
-    }
-    return path;
+    // A word of a memory keeps its index.
+    const bool word = item->parent() != nullptr && item->parent()->data(0, kMemoryRole).isValid();
+    return word ? shellElementOfStoreSignal(stored).path : shellPathOfStoreSignal(stored);
 }
 
 QStringList ObjectsPane::selectedShellPaths(bool signalsOnly) const {
@@ -605,6 +614,11 @@ QMenu* ObjectsPane::createContextMenu() {
     const QString declPath = declarationPathOf(current);
     const QString objectPath = shellPathOf(current);
     const QStringList objects = selectedShellPaths(false);
+    const auto shared = [this](const QStringList& paths) {
+        return std::any_of(paths.begin(), paths.end(),
+                           [this](const QString& p) { return ambiguous_.contains(p); });
+    };
+    const QString several = tr("Several objects have this path in the simulator: it cannot tell them apart");
 
     QString why = declarationGate_ ? declarationGate_() : QString();
     if (declPath.isEmpty() && objectPath.isEmpty())
@@ -639,7 +653,10 @@ QMenu* ObjectsPane::createContextMenu() {
     if (!mem.isEmpty())
         open->setToolTip(tr("Show %1 in the Memory window").arg(mem));
     connect(open, &QAction::triggered, this, [this, mem] { emit openMemory(mem); });
-    connect(add(tr("Add to Watch"), "addToWatch", objects.isEmpty() ? tr("Select an object") : QString()),
+    connect(add(tr("Add to Watch"), "addToWatch",
+                objects.isEmpty() ? tr("Select an object")
+                : shared(objects) ? several
+                                  : QString()),
             &QAction::triggered, this, [this, objects] { emit addToWatch(objects); });
     menu->addSeparator();
 
@@ -647,6 +664,7 @@ QMenu* ObjectsPane::createContextMenu() {
     const QString gate = forceGate_ ? forceGate_() : tr("Needs a running simulation");
     const QString one = forced.size() == 1 ? forced.first() : QString();
     const QString noForce = forced.isEmpty() ? tr("Only signals can be forced")
+                            : shared(forced) ? several
                             : one.isEmpty()  ? tr("Select one signal")
                                              : gate;
     connect(add(tr("Force..."), "force", noForce), &QAction::triggered, this,
@@ -657,7 +675,10 @@ QMenu* ObjectsPane::createContextMenu() {
     connect(
         add(tr("Clock..."), "clock", noForce.isEmpty() && wide ? tr("Only for signals of one bit") : noForce),
         &QAction::triggered, this, [this, one] { emit clockRequested(one); });
-    connect(add(tr("Release"), "release", forced.isEmpty() ? tr("Only signals can be forced") : gate),
+    connect(add(tr("Release"), "release",
+                forced.isEmpty() ? tr("Only signals can be forced")
+                : shared(forced) ? several
+                                 : gate),
             &QAction::triggered, this, [this, forced] { emit releaseRequested(forced); });
     menu->addSeparator();
 
