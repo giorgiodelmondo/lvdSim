@@ -1231,3 +1231,38 @@ TEST_CASE("several do options are one script after the other") {
     r = sim({"-do", "abort", "-do", "puts never", "t"});
     CHECK(r.output.find("never\n") == std::string::npos);
 }
+
+TEST_CASE("the exit status tells whether a failure ended the simulation") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.sv", "module bad; initial #1 $fatal(1, \"wanted\"); endmodule\n"
+                     "module good; initial #1 $finish(2); endmodule\n"
+                     "module err; initial begin #1 $error(\"e\"); $finish; end endmodule\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vlog", {"-sv", "t.sv"}).exitCode == 0);
+    struct Case {
+        const char* top;
+        const char* script;
+        int status;
+    };
+    const Case cases[] = {
+        {"bad", "run -all; quit -f", 1},
+        {"bad", "run -all", 1},
+        {"bad", "run -all; quit -code 0", 0},
+        {"bad", "run -all; quit -code 5", 5},
+        {"bad", "quit -f", 0},
+        {"bad", "run -all; restart -f; quit -f", 0},
+        {"good", "run -all; quit -f", 0},
+        {"err", "run -all; quit -f", 0},
+        // Designs which the script loads
+        {"good", "vsim bad; run -all; quit -f", 1},
+        {"good", "vsim bad; run -all", 1},
+        {"good", "vsim bad; run -all; quit -code 0", 0},
+        {"good", "vsim err; run -all; quit -f", 0},
+    };
+    for (const Case& c : cases) {
+        const ProcessResult r = sb.run("vsim", {"-c", "-do", c.script, c.top});
+        INFO(c.top << ": " << c.script << "\n" << r.output);
+        CHECK(r.exitCode == c.status);
+    }
+}

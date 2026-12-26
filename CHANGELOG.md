@@ -62,6 +62,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - **Libraries compiled with an earlier version must be compiled again.** The simulator says so when it finds an old one.
+- **`vsim -c` gives exit status 1 when a failure ended the simulation** (`$fatal`, VHDL `severity failure`, the limit of delta cycles), also with `quit -f`;
+  before, it was 0. `quit -code N` still gives N. The number in `$finish(N)` is not a status any more.
+- SystemVerilog designs with many `always_comb` blocks and wide vectors run faster, 3.6 times on a processor core with a pipeline.
+- A Verilog port connected to a variable follows it in the next delta cycle: after a `force` while the simulation is stopped, it shows the value
+  after the next `run`.
 - Operations on whole unpacked arrays that are not supported are errors; before, some of them used only the first element.
 - Ctrl-C while a script waits or computes raises the Tcl error `interrupted` instead of ending the simulator.
 - GUI: the transcript shows only the commands of the user and of the buttons, in the form a script would use (`run 100 ns`, not `run -json 100 ns`).
@@ -90,6 +95,13 @@ All notable changes to this project are documented here. The format follows
     elements, `{8'sb10000000}`, powers with a negative exponent, unsigned division of 64 bit vectors, division by zero of two-state values.
   - Vectors wider than 64 bits: `>>>`, writing a part of a local variable, unknown bits in `|w`, `&w`, `!w` and in conditions, two-state variables.
   - Variables of a named block lost their value between two activations.
+  - An index that is an expression of genvars or parameters (`assign y[8*c +: 8] = ...` in a generate loop, `y[W-1]`) drove the whole variable:
+    the other bits were `x`, or the simulation stopped with "multiple sources".
+  - A range with the name of an enum as a bound (`y[7:SECOND]`) lost bits.
+  - An output port that is a variable was `z` instead of `x` until it was written, and two of them on one net overwrote each other.
+  - `final` procedures did not run after `$finish`, with a stop time or at the end of a script.
+- An input port connected to a variable saw values that an `always_comb` assigns on the way to the final one: extra events, and an endless loop
+  of delta cycles between two modules that answer each other.
 - Verilog system tasks in a second instance of a module printed the values of the first.
 - Output of the design and of a script comes in the order it was produced, also in a file or a pipe.
 - Breakpoints and steps stop at `if rising_edge(clk) then` when it is the only statement of a process, and at assignments of one signal to another. A

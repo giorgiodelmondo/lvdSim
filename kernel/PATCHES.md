@@ -231,10 +231,23 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 170 | `5d99fb12c` (2026-12-26) | Raise an error in Tcl on Ctrl-C outside of a run | src/tcl/{tcl-shell.c,tcl-structs.h} | `shellbreak2` | local |
 | 171 | `5b9762802` (2026-12-26) | Print ports of Verilog modules instantiated from VHDL as bits | src/tcl/tcl-shell.c | `mixtcl1` | local |
 | 172 | `15a7cf266` (2026-12-26) | Find objects in the shell by the path of the component instance (`/filt/d1` for `/filt/avg_filter/d1`) | src/tcl/tcl-shell.c, test/run_regr.c | `mixtcl1` | local |
+| 173 | `c00cb32ce` (2026-12-26) | Allow names of an enum as the bounds of a range in Verilog | src/vlog/vlog-util.c | `erange1` | branch `verilog-static-index`, not sent |
+| 174 | `a86ba7bbc` (2026-12-26) | Drive only the selected bits if a Verilog index is a constant expression (`y[8*c +: 8]` in a generate loop) | src/vlog/vlog-util.c | `vindex1` | branch `verilog-static-index`, not sent |
+| 175 | `8b3459270` (2026-12-26) | Run Verilog `final` procedures at the end of the simulation, also after `$finish` and with a stop time | src/{nvc.c,rt/model.c,tcl/tcl-shell.c,vlog/vlog-lower.c} | `vfinal2` | branch `verilog-final`, not sent |
+| 176 | `77262a46d` (2026-12-26) | Keep the net type of a port which has a data type (`output wire logic q`) | src/vlog/{vlog-parse.c,vlog-sem.c} | `voutvar1` | branch `verilog-port-variables`, not sent |
+| 177 | `36059db6a` (2026-12-26) | Drive the net connected to an output variable from its port: x until written, resolved with other drivers | src/vlog/vlog-lower.c | `voutvar1`, `struct2`, `mixtcl1` | branch `verilog-port-variables`, not sent |
+| 178 | `7970ffcff` (2026-12-26) | Give an input port its own signal if it is connected to a variable: no pulses within a time step | src/vlog/vlog-lower.c | `vinport1`, `strobe1` | branch `verilog-port-variables`, not sent |
+| 179 | `186d6a551` (2026-12-26) | Find a Verilog port whose process has the same name in the shell | src/tcl/tcl-shell.c | `tclobj2` | local |
+| 180 | `358d56989` (2026-12-26) | Pack and unpack Verilog vectors eight bits at a time | src/jit/jit-exits.c | `vpack1` | branch `verilog-trigger-speed`, not sent |
+| 181 | `c6b34bf09` (2026-12-26) | Grow the hash table of triggers with their number | src/rt/{model.c,structs.h} | suite | branch `verilog-trigger-speed`, not sent |
+| 182 | `63cee309c` (2026-12-26) | Create the trigger of `always_comb` and `always_latch` once | src/vlog/vlog-lower.c | suite | branch `verilog-trigger-speed`, not sent |
+| 183 | `04cf645a5` (2026-12-26) | Do not evaluate triggers which are always true | src/rt/{model.c,structs.h} | suite | branch `verilog-trigger-speed`, not sent |
+| 184 | `37f19ad40` (2026-12-26) | The argument of `$finish` is not the exit status (test renamed in `5ff28ad75`) | src/vpi/vpi-systf.c | `vfinish9` | branch `verilog-final`, not sent |
+| 185 | `d5d46bcf8` (2026-12-26) | A failure that ended the simulation gives the exit status of the shell | src/{nvc.c,rt/model.c,tcl/} | `tclexit1` | local |
 
-Rows 66 to 172 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 185 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
-compiled with an earlier version must be compiled again. No pull request has been made of them; commits that correct an earlier row of this list should be
+compiled with an earlier version must be compiled again. No pull request has been made of them (branches for mainline are ready where the last column says so); commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
 
 Rows 4 to 42 are not commits yet: they are changes in the working tree of `kernel/nvc` on top of `53d41eeae`, left for the owner to commit.

@@ -929,13 +929,25 @@ proc quit {args} {
     exit
 }
 
-# exit: ends the simulator of a design the script loaded first. Without a code the status tells whether the
-# commands of a condition failed, which ended only the run.
-if {!$::lvd::gui} {
-    rename exit ::lvd::leaveProcess
+# exit: ends the simulator of a design the script loaded first. Without a code the status tells whether a failure
+# ended the simulation (the kernel knows it for its own design) or the commands of a condition failed, which ended
+# only the run. In the GUI the user asked for the end, and that is never a failure.
+rename exit ::lvd::leaveProcess
+if {$::lvd::gui} {
+    proc exit {args} {
+        if {[llength $args] == 0} { set args {-code 0} }
+        ::lvd::leaveProcess {*}$args
+    }
+} else {
     proc exit {args} {
         ::lvd::closeRemote
-        if {[llength $args] == 0 && $::lvd::whenFailed} { set args {-code 1} }
+        if {[llength $args] == 0} {
+            if {$::lvd::remoteStatus != 0} {
+                set args [list -code $::lvd::remoteStatus]
+            } elseif {$::lvd::whenFailed} {
+                set args {-code 1}
+            }
+        }
         ::lvd::leaveProcess {*}$args
     }
 }
@@ -964,6 +976,8 @@ namespace eval ::lvd {
     variable remoteKnocks {}   ;# connections that have not shown the key yet
     variable whenDepth 0       ;# commands of a condition are running
     variable whenFailed 0      ;# such commands have ended with an error
+    variable remoteReported 0  ;# such a failure has been told at the end of a script
+    variable remoteStatus 0    ;# exit status of a design the script loaded which a failure ended
     variable whenReported 0    ;# ... and a script has ended with it
     variable remoteStop 0      ;# the last line shown was the message of a stopped process
 
@@ -1014,7 +1028,7 @@ namespace eval ::lvd {
         puts "@@lvd${remoteKey}ready"
         flush stdout
         serveLoop
-        return
+        exit   ;# with the status of a failure, as quit without a code
     }
 
     # Answers commands until RET (returns its code and result) or the end of the input (returns {}).
@@ -1225,7 +1239,13 @@ namespace eval ::lvd {
         set rest [withoutEcho $remoteBuffer]
         if {$rest ni {{} "% "} && ![string match "@@lvd*" $rest]} { puts -nonewline $rest; flush stdout }
         set remoteBuffer {}
-        catch {close $channel}
+        # A failure that ended the simulation is the exit status of its process
+        if {[catch {close $channel} message options]} {
+            set code [dict get $options -errorcode]
+            if {[lindex $code 0] eq "CHILDSTATUS"} {
+                variable remoteStatus [lindex $code 2]
+            }
+        }
         return
     }
 
@@ -1466,6 +1486,8 @@ namespace eval ::lvd {
         variable gui
         variable whenFailed
         variable whenReported
+        variable remoteStatus
+        variable remoteReported
         if {$file ne {}} { set text [readScript $file] }
         set id [incr lastFrame]
         set outer $current
@@ -1490,6 +1512,10 @@ namespace eval ::lvd {
         if {[llength $frames] == 0 && $whenFailed && !$whenReported} {
             set whenReported 1
             return -code error "the commands of a condition ended with an error (see above)"
+        }
+        if {[llength $frames] == 0 && $remoteStatus != 0 && !$remoteReported} {
+            set remoteReported 1
+            return -code error "a failure ended the simulation of a design of the script (see above)"
         }
         return
     }

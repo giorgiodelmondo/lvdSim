@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 170), measured with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 185); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -221,6 +221,11 @@ What works: `logic`, `always_ff`, `always_comb`, `always_latch`, typedefs, enums
 `continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types.
 
 What does not work:
+- `$error`, `$fatal` and the others as elaboration tasks outside of a procedure, `parameter type`, `case` in generate without the word `generate`, arrays of
+  instances, streaming (`{<<{a}}`), enum methods, `string` variables, `$onehot` and `$onehot0`.
+- Assignment patterns with member names in functions of packages, and patterns in `?:`. A branch of a generate that is not chosen is still checked.
+- An open `input logic` port is `x`; the standard gives `z`.
+- Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Operations on whole unpacked arrays (`arr = '{1, 2, 3, 4}`, copies, comparisons) and their initial values; `force` with `'{default: v}` works.
 - `const'` and `string'` casts, replication in assignment patterns, `localparam string`, `$countones`, `$size`, `%p`, `$dumpports`, `$system`.

@@ -179,9 +179,20 @@ What the kernel does with a name:
 | `vsim -G<name>=<value>` without a path | every instance and the top level | fork (10) | `-g*.NAME` |
 | `vsim -g/-G` with a path through generate or block statements | that instance | fork (10) | generate (`gen(1)`) and block labels are part of the kernel path; one override serves every match |
 
-The exit status of `vsim -c` is the status of the script: `quit -code N` exits with N. A script that ends
-without `quit` ends the session (other simulators stay at their prompt). When the commands of a `when` failed, `quit` and `exit` without
-`-code`, and a script that ends by itself, give 1.
+The exit status of `vsim -c` tells whether the simulation failed. `quit -code N` and `exit -code N` always give N. Without `-code`:
+
+| The simulation | `quit`, `quit -f`, `exit` | the script ends by itself |
+|---|---|---|
+| ended with `$finish`, or did not end | 0 | 0 |
+| was ended by a failure: `$fatal`, VHDL `severity failure`, the limit of delta cycles, several drivers of a variable | 1 | 1 |
+| reported VHDL `severity error` or a failed `assert (..);` without an `else`, and went on | 0 | 1 |
+| reported `$error` and went on | 0 | 0 |
+| ended with `finish(N)` of `std.env` | N | N |
+
+The number in `$finish(N)` selects what is printed and is not a status. `restart` forgets a failure. A failure in a design that the script loaded with
+`vsim` counts, too. In the GUI `quit` always gives 0. A script that ends without `quit` ends the session (other simulators stay at their prompt).
+When the commands of a `when` failed, `quit` and `exit` without `-code`, and a script that ends by itself, give 1. **Before 0.3.0 `quit -f` gave 0
+after a failure, too**: a script that relies on it needs `quit -code 0`.
 
 When `vsim -c` is ended from outside (its process killed, the terminal closed), the simulators it started end with it, those of a `vsim` in a
 script too. Ctrl-C ends the run of the design on the command line and the script goes on; while a design runs that the script loaded, it ends
@@ -225,7 +236,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `find objects ...`, `-json` forms of `find`, `examine -all` | native (kernel fork) | see [nvc-tcl-commands.md](nvc-tcl-commands.md) |
 | `describe`, `echo` | native | `describe -location` (fork, kernel PR 10) adds the source location of declarations, units and instantiations (protocol.md, "Source locations") |
 | `quit [-f] [-force] [-code n]` | wrapped | `exit -code n`; without `-code` the status is 0, or 1 when the commands of a `when` have failed. In the commands of a condition it ends the run and the program |
-| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on; `vsim <design unit>` can load another one. Until then the commands that need a design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `when`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors, `no design is loaded; vsim <design unit> loads one`, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint, and in the commands of a `when`, it also ends that run. Waveform and coverage files of the design from the command line are complete when `vsim` has ended, those of a design the script loaded at once. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
+| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on; `vsim <design unit>` can load another one. Until then the commands that need a design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `when`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors, `no design is loaded; vsim <design unit> loads one`, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0 unless a failure ended a simulation, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint, and in the commands of a `when`, it also ends that run. Waveform and coverage files of the design from the command line are complete when `vsim` has ended, those of a design the script loaded at once. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
 | `vsim [options] design` in a script | wrapped (batch) | loads a design, or another one in place of the present; see "vsim in a script" below. In the GUI: error, use Simulation > Start |
 | `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` in a script | wrapped | run the tools with the same options as on the command line and print their output. A failure is a Tcl error (`vcom failed (exit code 1)`), so it ends the script unless `catch` or `onerror` deals with it. Also in scripts of the GUI. They need `lvdsim-cli` next to `vsim`, as installed. Words that start with `<`, `>` or `\|` are arguments like any other |
 | `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way; a script is read as UTF-8 when it is valid UTF-8, otherwise in the encoding of the system |
@@ -297,7 +308,7 @@ line. A design that ends itself (`$finish`, `std.env.stop`, a failure) is not a 
 | `onbreak {commands}` without `resume` | runs the commands, then ends, the scripts around it too |
 | no `onbreak` | goes on after the `run`. At a source line without commands it reads commands from standard input first |
 | `onerror {commands}` with `resume` | prints the error, runs the commands, goes on with the next command |
-| `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error, exit status 1, also after `abort`. `quit -code n` in them gives the exit code; `quit -f` gives 0 |
+| `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error, exit status 1, also after `abort`. `quit -code n` in them gives the exit code; `quit -f` gives 0 unless a failure ended the simulation |
 | no `onerror` | ends with the error, exit status 1 |
 
 - A script started with `do` takes over the `onbreak` and `onerror` of the script that runs it and can set its own. Commands taken over run once for an error, not once in each script.
