@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -39,6 +40,10 @@ class OutputFilter {
 public:
     FilteredOutput feed(const QByteArray& chunk);
 
+    /// The shell repeats command number `index` (0 for the first) as `sent`; the text shows `shown` instead:
+    /// the form a script would use, without the options the GUI added. Call it before the command is sent.
+    void showCommandAs(int index, const QByteArray& sent, const QByteArray& shown);
+
     static constexpr const char* kNoticePrefix = "@@lvd ";
     static constexpr const char* kReplyPrefix = "{\"v\":";
     /// The prompt as the shell writes it (percent sign between readline markers).
@@ -50,6 +55,10 @@ private:
 
     QByteArray pending_; ///< a partial line that might still turn out to be a notice or a reply
     LineState lineState_ = LineState::Start;
+    struct Echo {
+        QByteArray sent, shown;
+    };
+    QMap<int, Echo> echoes_; ///< repeated commands still to come that are shown in another form
     int promptsTotal_ = 0; ///< prompts seen since the start
     int hiddenPrompts_ = 0; ///< prompts still to come that are not shown: they follow a quiet command
 };

@@ -17,6 +17,9 @@ inline constexpr char kQuietPrefix[] = "set ::lvdsim_quiet 1;";
 /// when it succeeds with another result, {"v":1,"error":"text"} when it fails (quietError() reads it).
 QString quietCommand(const QString& command);
 
+/// `command` without a trace of the line itself: its output and its errors are shown as always.
+QString unseenCommand(const QString& command);
+
 /// Asks which of the commands the docks need the simulator has; reply: parseShellFeatures.
 QString shellFeaturesQuery();
 /// What is declared in a region ("/", "/dut/", or a record signal), with the present values; reply:
@@ -29,8 +32,15 @@ QString objectValuesQuery(const QString& region);
 QString namedValuesQuery(const QStringList& paths, const QVector<bool>& types);
 /// "/dut/mem" of "/dut/mem(3)", "/dut/r" of "/dut/r.a"; other paths unchanged.
 QString objectOfElement(const QString& path);
-/// The value of the first of these names that can be read; reply: parseExamineReply.
-QString firstValueQuery(const QStringList& paths);
+/// Where a name may be declared: a process or region of the design and the paths the name has there.
+struct NamePlace {
+    QString region; ///< ends in "/"; empty for a process
+    QStringList paths;
+    bool operator==(const NamePlace&) const = default;
+};
+/// The value of the first of these names that can be read; reply: parseExamineReply. The search ends at the
+/// first place that is a design unit (an entity or module): what is around an instance is not visible inside.
+QString firstValueQuery(const QVector<NamePlace>& places);
 /// Does the command layer take this value for the signal? {"v":1,"ok":true} or the error it would give.
 /// Nothing is changed. Only the size and form of the value are checked, names of enumeration values are not.
 QString checkForceValueQuery(const QString& signal, const QString& value);

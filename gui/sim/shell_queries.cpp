@@ -14,6 +14,10 @@ QString quietCommand(const QString& command) {
                R"(} ::lvdsim_quiet]} {set ::lvdsim_quiet "{\"v\":1,\"error\":\"[string map {\\ \\\\ \" \\\" \n { } \r { } \t { }} $::lvdsim_quiet]\"}"} elseif {![string match "?\"v\":*" $::lvdsim_quiet]} {set ::lvdsim_quiet "{\"v\":1,\"ok\":true}"} else {set ::lvdsim_quiet})");
 }
 
+QString unseenCommand(const QString& command) {
+    return QLatin1String(kQuietPrefix) + QLatin1Char(' ') + command;
+}
+
 QString shellFeaturesQuery() {
     // Asked by trying them: the command layer has a `when` of its own that only explains that there is none.
     return quietCommand(QStringLiteral(
@@ -45,13 +49,20 @@ QString namedValuesQuery(const QStringList& paths, const QVector<bool>& types) {
         QLatin1Char('{') + list + QLatin1Char('}'));
 }
 
-QString firstValueQuery(const QStringList& paths) {
-    QStringList words;
-    for (const QString& p : paths)
-        words << tclWord(p);
-    return quietCommand(QStringLiteral("apply {{l} {foreach p $l {if {![catch {examine -json $p} r]} {return "
-                                       "$r}}; error {no value}}} {") +
-                        words.join(QLatin1Char(' ')) + QLatin1Char('}'));
+QString firstValueQuery(const QVector<NamePlace>& places) {
+    QStringList list;
+    for (const NamePlace& place : places) {
+        QStringList words;
+        for (const QString& p : place.paths)
+            words << tclWord(p);
+        list << tclWord(place.region) + QStringLiteral(" {") + words.join(QLatin1Char(' ')) +
+                    QLatin1Char('}');
+    }
+    // The unit of an instance is "lib.unit", that of a block or generate statement its label. A region the
+    // simulator cannot describe ends the search, too.
+    const QString search = QStringLiteral(
+        R"tcl(apply {{l} {foreach {region paths} $l {foreach p $paths {if {![catch {examine -json $p} r]} {return $r}}; if {$region ne {} && ([catch {describe -json -location $region} d] || ![regexp {"unit":"([^"]*)"} $d - unit] || [string first . $unit] >= 0)} {break}}; error {no value}}} )tcl");
+    return quietCommand(search + QLatin1Char('{') + list.join(QLatin1Char(' ')) + QLatin1Char('}'));
 }
 
 QString checkForceValueQuery(const QString& signal, const QString& value) {

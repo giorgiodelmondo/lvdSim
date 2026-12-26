@@ -214,6 +214,35 @@ private slots:
         }
     }
 
+    void aCommandIsShownInTheFormOfAScript_data() {
+        QTest::addColumn<QByteArray>("raw");
+        QTest::addColumn<QString>("text");
+        const QByteArray sent = "run -json 10 ns", reply = "{\"v\":1,\"now\":1}\r\n";
+        QTest::newRow("new kernel") << kPrompt + sent + "\r\nhello\r\n" + reply + kPrompt
+                                    << "% run 10 ns\nhello\n% ";
+        QTest::newRow("older kernel, output first")
+            << kPrompt + "hello\r\n" + sent + "\r\n" + reply + kPrompt << "% hello\nrun 10 ns\n% ";
+        QTest::newRow("older kernel, open line")
+            << kPrompt + "hello" + sent + "\r\n" + reply + kPrompt << "% hellorun 10 ns\n% ";
+        QTest::newRow("twice, the second as typed")
+            << kPrompt + sent + "\r\n" + reply + kPrompt + sent + "\r\n" + reply + kPrompt
+            << "% run 10 ns\n% run -json 10 ns\n% ";
+        QTest::newRow("another command") << kPrompt + "run -json 1\r\n" + kPrompt << "% run -json 1\n% ";
+    }
+    void aCommandIsShownInTheFormOfAScript() {
+        QFETCH(QByteArray, raw);
+        QFETCH(QString, text);
+        const bool open = raw.contains("hellorun"); // there the beginning cannot be told from output
+        for (int cut = 0; cut <= raw.size(); ++cut) {
+            if (open && cut > raw.indexOf("hello") && cut <= raw.indexOf("ns\r") + 3)
+                continue;
+            OutputFilter f;
+            f.showCommandAs(0, "run -json 10 ns", "run 10 ns");
+            const QString a = f.feed(raw.left(cut)).text;
+            QCOMPARE(a + f.feed(raw.mid(cut)).text, text);
+        }
+    }
+
     void jsonLookalikesStayInTheText() {
         OutputFilter f;
         const auto o = f.feed("{\"x\":1}\r\n{ \"v\":1}\r\n");

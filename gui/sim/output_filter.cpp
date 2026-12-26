@@ -13,6 +13,11 @@ const QByteArray& OutputFilter::rawPrompt() {
     return p;
 }
 
+void OutputFilter::showCommandAs(int index, const QByteArray& sent, const QByteArray& shown) {
+    if (sent != shown)
+        echoes_.insert(index, {sent, shown});
+}
+
 FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     FilteredOutput out;
 
@@ -117,6 +122,19 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         }
     };
 
+    // The repeated command at the end of a line (kernels before 0.3 write it after the output of the command,
+    // so text may stand in front of it) in the form to show.
+    int promptsBefore = promptsTotal_ - out.prompts; // the line starts after this many prompts
+    auto asShown = [&](QByteArray line) {
+        const auto echo = echoes_.constFind(promptsBefore + static_cast<int>(line.count(marker)) - 1);
+        if (echo != echoes_.constEnd() && line.endsWith(echo->sent)) {
+            line.chop(echo->sent.size());
+            line += echo->shown;
+            echoes_.erase(echo);
+        }
+        return line;
+    };
+
     int start = 0;
     for (;;) {
         const int nl = data.indexOf('\n', start);
@@ -125,7 +143,8 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         const QByteArray line = data.mid(start, nl - start);
         const qsizetype at = findSpecial(line, true);
         if (at < 0) {
-            out.text += show(line) + '\n';
+            out.text += show(asShown(line)) + '\n';
+            promptsBefore += static_cast<int>(line.count(marker));
             lineState_ = LineState::Start;
             start = nl + 1;
             continue;
@@ -134,6 +153,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         // command whose prompt was the last one before it, so the prompts that are still ahead in this data
         // do not count.
         const QByteArray rest = line.mid(at);
+        promptsBefore += static_cast<int>(line.count(marker));
         if (rest.startsWith(quiet)) {
             // Its prompt is on this line, or was shown before the command came: then the next one replaces
             // it.
@@ -172,6 +192,14 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         // leave the session busy for ever.
         pending_ = tail.mid(at) + pending_;
         tail.truncate(at);
+    } else if (const qsizetype after = tail.lastIndexOf(marker) + 1;
+               after < tail.size() && (after > 0 || lineState_ != LineState::Text)) {
+        // The beginning of a repeated command that is shown in another form.
+        const auto echo = echoes_.constFind(promptsBefore + static_cast<int>(tail.count(marker)) - 1);
+        if (echo != echoes_.constEnd() && echo->sent.startsWith(tail.mid(after))) {
+            pending_ = tail.mid(after) + pending_;
+            tail.truncate(after);
+        }
     }
     out.text += show(tail);
     advance(tail);

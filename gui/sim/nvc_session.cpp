@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/nvc_session.hpp"
 
+#include "sim/shell_queries.hpp"
+
 #include <QDir>
 #include <QProcessEnvironment>
 
@@ -159,23 +161,26 @@ bool NvcSession::start(const Config& config) {
     // end with an error is one nobody asked for.
     startupIndices_.clear();
     if (!config.startupScripts.isEmpty())
-        send("namespace eval ::lvd { variable gui 1 }; namespace eval :: { variable auto_noexec 1 }; "
-             "trace add execution ::exit enter {apply {args {catch {::lvd::notify exit}}}}");
+        send(unseenCommand(
+            "namespace eval ::lvd { variable gui 1 }; namespace eval :: { variable auto_noexec 1 }; "
+            "trace add execution ::exit enter {apply {args {catch {::lvd::notify exit}}}}"));
     for (const QString& c : config.commands)
         startupIndices_.push_back(send(c));
     for (const QString& s : config.startupScripts)
-        send("source " + tclPath(s));
+        send(unseenCommand("source " + tclPath(s)));
     for (const QString& c : config.commandsBeforeDo)
         startupIndices_.push_back(send(c));
     if (!config.startupDo.isEmpty())
-        send("do " + tclPath(config.startupDo));
+        send("do " + tclPath(config.startupDo), config.startupDoShown);
     emit busyChanged(true);
     return true;
 }
 
-int NvcSession::send(const QString& command) {
+int NvcSession::send(const QString& command, const QString& shownAs) {
     if (!running())
         return -1;
+    if (!shownAs.isEmpty())
+        filter_.showCommandAs(sent_, command.toUtf8(), shownAs.toUtf8());
     const QByteArray line = command.toUtf8() + "\n";
     trace(">>", line);
     process_.write(line);
@@ -198,7 +203,7 @@ void NvcSession::stop(int timeoutMs) {
         interrupt();
     exitAsked_ = true;
     trace(">>", "exit\n");
-    process_.write("exit\n");
+    process_.write(unseenCommand("exit").toUtf8() + "\n");
     QElapsedTimer waited;
     waited.start();
     while (!process_.waitForFinished(timeoutMs) && running()) {

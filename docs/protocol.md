@@ -383,6 +383,11 @@ transcript, not even when they fail. They have this form (`gui/sim/shell_queries
     set ::lvdsim_quiet 1; if {[catch {<command>} ::lvdsim_quiet]} {<error as JSON>} ...
 
 - `OutputFilter` drops the echo of a line that starts with `set ::lvdsim_quiet 1;` and the prompt after it.
+- All questions of the GUI are sent this way (`SimWindow::ask`): processes, breakpoint list, stack, locals, source locations. The start lines, the
+  question for the command names and `exit` only have the prefix (`unseenCommand`): their errors stay visible.
+- Commands of the user that need `-json` (`run`, `step`, `restart`, `coverage save`, time breakpoints) keep their echo, but in the form without
+  it: `NvcSession::send(command, shownAs)`, `OutputFilter::showCommandAs`. The filter knows the number of the command from the prompts, so
+  that a typed `run -json` stays as it was typed.
 - The line always answers with one JSON object: the reply of the command when it is JSON, `{"v":1,"ok":true}` when it succeeds with another
   result, `{"v":1,"error":"text"}` when it fails.
 - At the first prompt the GUI tries `find objects` and `when -json` to learn what the simulator has. Without them the Objects dock shows what

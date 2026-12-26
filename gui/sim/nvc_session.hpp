@@ -49,8 +49,9 @@ public:
         QStringList args;        ///< arguments, normally ending in -i --format=live --wave=...
         QStringList pathPrepend; ///< directories put in front of PATH (runtime DLLs)
         QString workingDir;
-        QStringList startupScripts; ///< sourced once the shell is up, after the GUI hooks are enabled
+        QStringList startupScripts; ///< sourced once the shell is up, without a trace in the output
         QString startupDo;          ///< then run with `do` (the user's -do script: results are printed)
+        QString startupDoShown;     ///< how that command is shown; empty: as it is sent
         /// Commands sent before the startup scripts (for example the breakpoints the GUI keeps), so that they
         /// are in force when a script runs. Their numbers are in startupCommandIndices().
         QStringList commands;
@@ -79,7 +80,8 @@ public:
     /// Send one command line. Several may be sent in a row; the shell executes them in order. Returns the
     /// number of the command (0 for the first one sent, startup commands included), which identifies its
     /// JSON reply in `reply`; -1 if no shell is running.
-    int send(const QString& command);
+    /// The transcript shows the command as sent, or as `shownAs`: without the options the GUI added.
+    int send(const QString& command, const QString& shownAs = {});
 
     /// What the simulator did not do in time: exit after `exit` (stop()), or end its run after interrupt().
     enum class Unresponsive { Exit, Break };
