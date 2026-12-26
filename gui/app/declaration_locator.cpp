@@ -56,6 +56,20 @@ ShellElement shellElementOfStoreSignal(const QString& dotted, int bit) {
     return e;
 }
 
+QString comparablePath(const QString& shellPath) {
+    QString key = shellPath;
+    return key.replace(QLatin1Char('['), QLatin1Char('(')).replace(QLatin1Char(']'), QLatin1Char(')'));
+}
+
+qsizetype indexOfPath(const QStringList& paths, const QString& path) {
+    const QString wanted = comparablePath(path);
+    for (const Qt::CaseSensitivity cs : {Qt::CaseSensitive, Qt::CaseInsensitive})
+        for (qsizetype i = 0; i < paths.size(); ++i)
+            if (comparablePath(paths[i]).compare(wanted, cs) == 0)
+                return i;
+    return -1;
+}
+
 QString shellPathOfStoreScope(const QString& dotted) {
     QStringList parts = dotted.split(QLatin1Char('.'), Qt::SkipEmptyParts);
     if (parts.isEmpty())

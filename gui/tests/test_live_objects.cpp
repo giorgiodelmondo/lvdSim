@@ -356,6 +356,15 @@ private slots:
         }
     }
 
+    void pathsAreComparedExactlyFirst() {
+        const QStringList paths{"/a", "/A", "/ra(0)/x", "/g[1]/s"};
+        QCOMPARE(indexOfPath(paths, "/a"), 0);
+        QCOMPARE(indexOfPath(paths, "/A"), 1);
+        QCOMPARE(indexOfPath(paths, "/ra[0]/x"), 2);
+        QCOMPARE(indexOfPath(paths, "/G[1]/S"), 3);
+        QCOMPARE(indexOfPath(paths, "/ra(1)/x"), -1);
+    }
+
     void objectsWithOnePathKeepRowsOfTheirOwn() {
         ObjectsPane pane;
         pane.setLiveObjects(true);

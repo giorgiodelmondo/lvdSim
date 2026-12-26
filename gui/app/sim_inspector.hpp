@@ -70,8 +70,12 @@ public:
     void release(const QStringList& shellPaths);
     void addToWatch(const QStringList& shellPaths);
     ForceDialogBase* forceDialog() const; ///< the one on view, or nullptr
-    /// Where a name in the Source dock may be found, best first (see namePlaces).
+    /// Where a name in the Source dock may be found, best first (see namePlaces), from what is known about
+    /// the processes: those of the stop, or of the instances that use the file on view.
     QVector<NamePlace> placesOf(const QString& name) const;
+    /// The same, after a question about the selected instance if it has no process in that file. `then` is
+    /// always called, perhaps later, with an empty list when no instance can be told.
+    void findPlaces(const QString& name, std::function<void(const QVector<NamePlace>&)> then);
     /// The value of a name of the source at the present stop, as "count = 5"; `done` is not called without
     /// one.
     void valueOfName(const QString& name, std::function<void(const QString&)> done);

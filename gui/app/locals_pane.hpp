@@ -37,6 +37,8 @@ public:
     int variableCount() const noexcept { return static_cast<int>(variables_.size()); }
     /// Value shown for a variable or an element: "total", "both.a", "ints#2" (2nd positional element).
     QString valueOf(const QString& path) const;
+    /// The name of a variable as the last part of its path in the simulator.
+    QString pathName(const QString& variable) const;
     /// Paths of the highlighted (changed) values.
     QStringList changedPaths() const;
     /// The item of a path, nullptr if none.

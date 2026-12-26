@@ -357,8 +357,11 @@ void ObjectsPane::attachRegion(const QString& region) {
     if (regionRows_.contains(region)) { // asked again: the rows made for it before go
         for (QTreeWidgetItem* row : regionRows_.take(region))
             if (row != nullptr && row->data(0, kObjectRole).isValid()) {
-                if (const QString path = row->data(0, kShellRole).toString(); byShellPath_.value(path) == row)
+                const QString path = comparablePath(row->data(0, kShellRole).toString());
+                if (byShellPath_.value(path) == row)
                     byShellPath_.remove(path);
+                if (byFoldedPath_.value(path.toLower()) == row)
+                    byFoldedPath_.remove(path.toLower());
                 delete row;
             }
     }
@@ -370,14 +373,23 @@ void ObjectsPane::attachRegion(const QString& region) {
     // with the same path (elements of an array of records, Verilog names that differ in case) gets another
     // row.
     QSet<const QTreeWidgetItem*> taken;
+    QSet<QString> all, seen;
+    for (const SimObject& o : r.objects)
+        all.insert(comparablePath(o.path));
     for (const SimObject& o : r.objects) {
-        QTreeWidgetItem* known = byShellPath_.value(o.path);
-        QTreeWidgetItem* item = known;
-        if (item != nullptr && (item->data(0, kObjectRole).isValid() || taken.contains(item))) {
-            if (taken.contains(item))
-                ambiguous_.insert(o.path);
-            item = nullptr;
+        const QString key = comparablePath(o.path);
+        QTreeWidgetItem* known = byShellPath_.value(key);
+        if (known == nullptr) { // the row of a name that differs in case, unless that is another object
+            known = byFoldedPath_.value(key.toLower());
+            if (known != nullptr && all.contains(comparablePath(shellPathOf(known))))
+                known = nullptr;
         }
+        if (seen.contains(key))
+            ambiguous_.insert(o.path);
+        seen.insert(key);
+        QTreeWidgetItem* item = known;
+        if (item != nullptr && (item->data(0, kObjectRole).isValid() || taken.contains(item)))
+            item = nullptr;
         if (item == nullptr) {
             item = new ObjectsItem;
             item->setText(kNameColumn, nameText(o));
@@ -388,9 +400,12 @@ void ObjectsPane::attachRegion(const QString& region) {
             item->setData(0, kOrderRole, nextOrder_++);
             item->setIcon(0, o.isSignal() ? portModeIcon(o.mode) : objectKindIcon(o.kind));
             if (known == nullptr)
-                byShellPath_.insert(o.path, item);
+                insertRow(o.path, item);
             added << item;
-        } else if (item->data(0, kIsSignalRole).toBool() && o.mode != PortMode::Unknown) {
+        } else {
+            item->setData(0, kShellRole, o.path); // as the simulator spells it
+        }
+        if (known == item && item->data(0, kIsSignalRole).toBool() && o.mode != PortMode::Unknown) {
             applyMode(item, o.mode);
         }
         item->setText(kTypeColumn, typeText(o));
@@ -550,8 +565,22 @@ void ObjectsPane::applyViewSettings(const QVariantMap& s) {
         setRadix(r);
 }
 
+void ObjectsPane::insertRow(const QString& shellPath, QTreeWidgetItem* item) {
+    const QString key = comparablePath(shellPath);
+    byShellPath_.insert(key, item);
+    if (const QString folded = key.toLower(); !byFoldedPath_.contains(folded))
+        byFoldedPath_.insert(folded, item);
+}
+
+QTreeWidgetItem* ObjectsPane::rowOf(const QString& shellPath) const {
+    const QString key = comparablePath(shellPath);
+    if (QTreeWidgetItem* row = byShellPath_.value(key))
+        return row;
+    return byFoldedPath_.value(key.toLower());
+}
+
 QTreeWidgetItem* ObjectsPane::itemOfObject(const QString& shellPath) const {
-    return byShellPath_.value(shellPath);
+    return rowOf(shellPath);
 }
 
 QString ObjectsPane::valueOf(const QString& shellPath) const {

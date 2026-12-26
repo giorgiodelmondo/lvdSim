@@ -134,6 +134,13 @@ QString LocalsPane::valueOf(const QString& path) const {
     return it == nullptr ? QString() : it->text(2);
 }
 
+QString LocalsPane::pathName(const QString& variable) const {
+    // VHDL names come in upper case here and in lower case in paths. Where two names differ only in case
+    // (Verilog) the spelling counts.
+    const QString lower = variable.toLower();
+    return lower == variable || items_.contains(lower) ? variable : lower;
+}
+
 QStringList LocalsPane::changedPaths() const {
     QStringList l(changed_.begin(), changed_.end());
     l.sort();

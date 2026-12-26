@@ -132,6 +132,7 @@ void ObjectsPane::rebuild() {
     regionItems_.clear();
     regionRows_.clear();
     byShellPath_.clear();
+    byFoldedPath_.clear();
     ambiguous_.clear();
     nextOrder_ = 0;
     if (store_ == nullptr)
@@ -195,7 +196,7 @@ void ObjectsPane::populate(QTreeWidgetItem* parent, ScopeId scope, bool ownSigna
                 group->setIcon(0, portModeIcon(mode));
                 group->setData(0, kModeRole, static_cast<int>(mode));
                 group->setData(0, kOrderRole, nextOrder_++);
-                byShellPath_.insert(shellPathOfStoreSignal(mem.value()), group);
+                insertRow(shellPathOfStoreSignal(mem.value()), group);
             }
             under = group;
         }
@@ -207,7 +208,7 @@ void ObjectsPane::populate(QTreeWidgetItem* parent, ScopeId scope, bool ownSigna
         item->setData(0, kIsSignalRole, true);
         item->setData(0, kOrderRole, nextOrder_++);
         if (under == parent) // not a word of a memory
-            byShellPath_.insert(shellPathOfStoreSignal(item->data(0, kPathRole).toString()), item);
+            insertRow(shellPathOfStoreSignal(item->data(0, kPathRole).toString()), item);
         applyMode(item, portModeOf(item->data(0, kPathRole).toString()));
         ++signals_;
     }

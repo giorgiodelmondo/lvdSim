@@ -108,7 +108,7 @@ void SimWindow::connectSourceNavigation() {
             [this](const QString& path) { viewRegion(shellPathOfStoreScope(path), true); });
     connect(locals_, &LocalsPane::viewDeclarationRequested, this, [this](const QString& variable) {
         const SourceFrame f = frames_.value(selectedFrame_);
-        viewDeclaration(f.name + QLatin1Char('/') + variable.toLower());
+        viewDeclaration(f.name + QLatin1Char('/') + locals_->pathName(variable));
     });
     connect(library_, &LibraryPane::viewSourceRequested, this,
             [this](const QString& unit, const QString& arch) { viewLibraryUnit(unit, arch); });

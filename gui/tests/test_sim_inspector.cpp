@@ -632,6 +632,129 @@ private slots:
         QVERIFY2(w.transcript()->text().contains("HELLO"), qPrintable(w.transcript()->text()));
     }
 
+    void elementsOfArraysOfRecords() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY(d.prepare("entity t is end;\n"
+                          "architecture a of t is\n"
+                          "  type r_t is record x : integer; y : bit; end record;\n"
+                          "  type ra_t is array (integer range <>) of r_t;\n"
+                          "  type n_t is record a : ra_t(1 to 2); k : bit; end record;\n"
+                          "  type na_t is array (integer range <>) of n_t;\n"
+                          "  type m_t is array (0 to 1, 0 to 1) of r_t;\n"
+                          "  signal ra : ra_t(0 to 1) := ((11, '0'), (22, '0'));\n"
+                          "  signal na : na_t(-1 to 0);\n"
+                          "  signal m : m_t;\n"
+                          "begin\n"
+                          "  na(-1).a(1).x <= 7 after 10 ns;\n"
+                          "  m(0, 1).x <= 8 after 10 ns;\n"
+                          "end;\n"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.findChild<QAction*>("recordMemories")->setChecked(true);
+        QVERIFY(start(w));
+        NEED(objects);
+        w.objects()->setScope("t");
+        QVERIFY(settle(w));
+        if (w.objects()->itemOfObject("/ra(0)/x") == nullptr || w.objects()->valueOf("/ra(1)/x").isEmpty())
+            QSKIP("this nvc gives the elements of an array of records one path");
+        w.sendCommand("run 15 ns");
+        QVERIFY(settle(w));
+        const auto rowsWith = [&w](const QString& value) {
+            return w.objects()
+                ->tree()
+                ->findItems(value, Qt::MatchExactly | Qt::MatchRecursive, ObjectsPane::kValueColumn)
+                .size();
+        };
+        for (const char* scope : {"", "t"}) {
+            w.objects()->setScope(QString(scope));
+            QVERIFY(settle(w));
+            QCOMPARE(w.objects()->valueOf("/ra(0)/x"), QString("11"));
+            QCOMPARE(w.objects()->valueOf("/ra(1)/x"), QString("22"));
+            QCOMPARE(w.objects()->valueOf("/na(-1)/a(1)/x"), QString("7"));
+            QCOMPARE(w.objects()->valueOf("/m(0,1)/x"), QString("8")); // not in the waveform
+            for (const char* v : {"11", "22", "7", "8"})
+                QCOMPARE(rowsWith(v), 1); // the row of the waveform and that of the simulator are one
+        }
+        // The rows of the waveform and of Objects lead to the same element.
+        emit w.objects()->addToWave({"t.ra[1].x"});
+        QVERIFY(settle(w));
+        QCOMPARE(w.wave()->rowCount(), 1);
+        std::unique_ptr<QMenu> m(w.wave()->createContextMenu(0));
+        QVERIFY(entry(m.get(), "force")->isEnabled());
+        entry(m.get(), "force")->trigger();
+        auto* f = qobject_cast<ForceDialog*>(w.inspector()->forceDialog());
+        f->valueEdit()->setText("55");
+        f->okButton()->click();
+        QVERIFY(settle(w));
+        QVERIFY(w.inspector()->forceDialog() == nullptr);
+        QCOMPARE(w.objects()->valueOf("/ra(1)/x"), QString("55"));
+        QCOMPARE(w.objects()->valueOf("/ra(0)/x"), QString("11"));
+        w.objects()->tree()->setCurrentItem(w.objects()->itemOfObject("/ra(1)/x"));
+        std::unique_ptr<QMenu> o(w.objects()->createContextMenu());
+        QVERIFY(entry(o.get(), "release")->isEnabled());
+        entry(o.get(), "release")->trigger();
+        QVERIFY(settle(w));
+        QVERIFY(w.inspector()->forces()->forces().isEmpty());
+    }
+
+    void verilogNamesThatDifferOnlyInCase() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY(d.prepare("`timescale 1ns/1ns\nmodule sub(input [3:0] a, input [3:0] A);\n"
+                          "  reg [3:0] Only; initial Only = 4'd9;\n"
+                          "endmodule\n"
+                          "module v;\n"
+                          "  reg [3:0] a, A, Clk; reg [3:0] \\a+b ;\n"
+                          "  sub u(.a(a), .A(A)); sub U(.a(A), .A(a));\n"
+                          "  initial begin a = 1; A = 2; Clk = 3; \\a+b = 0; #10 \\a+b = 4; end\n"
+                          "endmodule\n",
+                          "v.v"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.setDialogsEnabled(false);
+        w.resize(1500, 900);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w) && w.startSimulation({"work.v"}) && settle(w));
+        NEED(objects);
+        w.sendCommand("run 5 ns");
+        QVERIFY(settle(w));
+        w.objects()->setScope("v");
+        QVERIFY(settle(w));
+        // A name of its own: lower case in the simulator, one row in Objects.
+        QTreeWidgetItem* clk = w.objects()->itemOfObject("/clk");
+        QVERIFY(clk != nullptr);
+        QCOMPARE(clk->text(0).left(3), QString("Clk"));
+        QCOMPARE(w.objects()->shellPathOf(clk), QString("/clk"));
+        QCOMPARE(w.objects()->tree()->findItems("clk", Qt::MatchStartsWith | Qt::MatchRecursive).size(), 1);
+        QTreeWidgetItem* upper = w.objects()->itemOfObject("/A");
+        QTreeWidgetItem* lower = w.objects()->itemOfObject("/a");
+        QVERIFY(upper != nullptr && lower != nullptr);
+        if (w.objects()->shellPathOf(upper) != "/A" || w.objects()->valueOf("/A").isEmpty())
+            QSKIP("this nvc gives a and A one path");
+        QVERIFY(upper != lower);
+        QCOMPARE(w.objects()->valueOf("/a"), QString("0001"));
+        QCOMPARE(w.objects()->valueOf("/A"), QString("0010"));
+        w.inspector()->openForce("/A");
+        auto* f = qobject_cast<ForceDialog*>(w.inspector()->forceDialog());
+        f->valueEdit()->setText("4'd12");
+        f->okButton()->click();
+        QVERIFY(settle(w));
+        QCOMPARE(w.objects()->valueOf("/A"), QString("1100"));
+        QCOMPARE(w.objects()->valueOf("/a"), QString("0001"));
+        // The instances u and U, too.
+        w.objects()->setScope("v.U");
+        QVERIFY(settle(w));
+        QCOMPARE(w.objects()->valueOf("/U/A"), QString("0001"));
+        QCOMPARE(w.objects()->valueOf("/U/a"), QString("1100"));
+        QCOMPARE(w.objects()->valueOf("/U/only"), QString("1001"));
+        // A condition on a name with special characters.
+        w.sendCommand("when {/\\a+b == 4} {puts \"plus at $now\"}");
+        w.sendCommand("run 10 ns");
+        QVERIFY(settle(w));
+        QVERIFY2(w.transcript()->text().contains("plus at 10000000\n"), qPrintable(w.transcript()->text()));
+    }
+
     void waveRowsOfElements() {
         AnalysedDesign d;
         PREPARE(d);
@@ -728,7 +851,13 @@ private slots:
                           "  signal n : integer := 5;\n"
                           "begin\n"
                           "  reg: process (clk) variable total : integer := 4; begin\n"
+                          "    if clk = '1' then total := total + 1; end if;\n"
                           "  end process;\n"
+                          "end;\n"
+                          "entity idle is end;\n" // no process at all
+                          "architecture rtl of idle is\n"
+                          "  signal own : integer := 6;\n"
+                          "begin\n"
                           "end;\n"
                           "entity t is end;\n"
                           "architecture sim of t is\n"
@@ -737,6 +866,7 @@ private slots:
                           "begin\n"
                           "  clk <= not clk after 5 ns when now < 100 ns;\n"
                           "  dut: entity work.cnt port map (clk);\n"
+                          "  quiet: entity work.idle;\n"
                           "end;\n"));
         SimWindow w(d.environment(), d.file("s.ini"));
         QVERIFY(start(w));
@@ -751,12 +881,19 @@ private slots:
             return w.waitUntilIdle() ? tip : QString("busy");
         };
         w.objects()->setScope("t.dut");
+        QVERIFY(settle(w));
         QCOMPARE(value("n"), QString("n = 5"));
         QCOMPARE(value("total"),
                  QString()); // a variable of a process below, and never that of the test bench
+        w.objects()->setScope("t.quiet");
+        QVERIFY(settle(w));
+        QCOMPARE(value("own"), QString("own = 6"));
+        QCOMPARE(value("total"), QString());
         w.objects()->setScope("t");
+        QVERIFY(settle(w));
         QCOMPARE(value("total"), QString("total = 777"));
         w.objects()->setScope(QString()); // two instances with that file: a value would be a guess
+        QVERIFY(settle(w));
         QCOMPARE(value("total"), QString());
     }
 

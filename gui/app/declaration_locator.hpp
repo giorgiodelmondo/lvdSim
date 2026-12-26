@@ -21,6 +21,14 @@ struct SourceLocation {
     QString name; ///< identifier at the column; empty to select nothing
 };
 
+/// A form of a shell path for comparing only, never to be sent: the waveform writes the index of an element
+/// of an array of records as ra[0], the simulator as ra(0).
+QString comparablePath(const QString& shellPath);
+/// The index in `paths` of the same object: with the same spelling, else without regard to case (the
+/// simulator prints Verilog names in lower case unless two differ only in case, the waveform as in the
+/// source). -1: none.
+qsizetype indexOfPath(const QStringList& paths, const QString& path);
+
 /// The `describe` path of a signal of the waveform store: "top.uut.clk" -> "/uut/clk". The store names the
 /// top-level region, the shell does not. A trailing index range of the last name ("mem[3]", "d[3:0]") is
 /// dropped: the declaration is the one of the whole signal.

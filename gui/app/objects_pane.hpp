@@ -243,7 +243,11 @@ private:
     QHash<QString, Region> regions_;               ///< by region path, "/dut/"
     QHash<QString, QTreeWidgetItem*> regionItems_; ///< rows of the scopes shown; nullptr for the selected one
     QHash<QString, QVector<QTreeWidgetItem*>> regionRows_; ///< one per object of the region
-    QHash<QString, QTreeWidgetItem*> byShellPath_;         ///< the first row of each path
+    /// Remembers the first row of a path, and finds it: with this spelling, else without regard to case.
+    void insertRow(const QString& shellPath, QTreeWidgetItem* item);
+    QTreeWidgetItem* rowOf(const QString& shellPath) const;
+    QHash<QString, QTreeWidgetItem*> byShellPath_;         ///< the first row of each path (comparablePath)
+    QHash<QString, QTreeWidgetItem*> byFoldedPath_;        ///< the same by the path in lower case
     QSet<QString> ambiguous_;                              ///< paths of several objects of one region
     QToolButton* kindButton_ = nullptr;
     QToolButton* radixButton_ = nullptr;

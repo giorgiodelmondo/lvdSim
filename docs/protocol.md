@@ -372,6 +372,10 @@ How the GUI uses it (`gui/app/declaration_locator.*`, `gui/app/sim_window_source
   session or a restart clears the cache.
 - Store paths map to shell paths by dropping the top-level name (`t.uut.clk` -> `/uut/clk`, scope `t.uut.g(0)` -> `/uut/g(0)/`, `t` -> `/`) and
   a trailing index range (`t.mem[3]` -> `/mem`).
+- An element of an array of records is the scope `ra[0]` in the waveform and `/ra(0)/` in the shell, which also takes `/ra[0]/`; arrays with two
+  dimensions are not in the waveform. Verilog names have the spelling of the source there and lower case in the shell, unless two names differ
+  only in case. To find the same object the GUI compares exactly first, then without case (`indexOfPath`, `comparablePath`); it sends paths as
+  the shell printed them.
 - Relative file names are looked up in the folder the simulation started in, the project folder, the library folders (`--work`/`--map` of the
   session, the libraries of the Library pane, the library folders setting) and their parents, the coverage folders and the current folder; a file
   found nowhere is reported in the transcript with the folders searched.

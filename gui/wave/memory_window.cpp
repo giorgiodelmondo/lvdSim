@@ -272,14 +272,14 @@ bool MemoryWindow::showMemory(const QString& path) {
     while (p.startsWith('/'))
         p.remove(0, 1);
     p.replace('/', '.');
-    for (int i = 0; i < static_cast<int>(memories_.size()); ++i) {
-        if (QString::fromStdString(memories_[static_cast<std::size_t>(i)].path)
-                .compare(p, Qt::CaseInsensitive) == 0) {
-            if (list_->currentItem() != list_->topLevelItem(i))
-                list_->setCurrentItem(list_->topLevelItem(i));
-            return true;
-        }
-    }
+    // Verilog names can differ only in case: the one with this spelling first.
+    for (const Qt::CaseSensitivity cs : {Qt::CaseSensitive, Qt::CaseInsensitive})
+        for (int i = 0; i < static_cast<int>(memories_.size()); ++i)
+            if (QString::fromStdString(memories_[static_cast<std::size_t>(i)].path).compare(p, cs) == 0) {
+                if (list_->currentItem() != list_->topLevelItem(i))
+                    list_->setCurrentItem(list_->topLevelItem(i));
+                return true;
+            }
     return false;
 }
 

@@ -137,7 +137,8 @@ void SimInspector::connectPanes() {
         return {};
     });
     connect(w_.locals_, &LocalsPane::addToWatchRequested, this, [this](const QString& variable) {
-        addToWatch({w_.frames_.value(w_.selectedFrame_).name + QLatin1Char('/') + variable.toLower()});
+        addToWatch(
+            {w_.frames_.value(w_.selectedFrame_).name + QLatin1Char('/') + w_.locals_->pathName(variable)});
     });
 
     SourceView* view = w_.source_->view();
@@ -349,16 +350,33 @@ QVector<NamePlace> SimInspector::placesOf(const QString& name) const {
         const QString region = p.path.left(p.path.lastIndexOf(QLatin1Char('/')) + 1);
         if (regions.contains(region))
             continue;
-        if (region == selected)
-            regions.prepend(region);
-        else
-            regions << region;
+        regions << region;
     }
+    if (const qsizetype at = selected.isEmpty() ? -1 : indexOfPath(regions, selected); at >= 0)
+        return namePlaces(name, regions[at]);
     if (regions.isEmpty() && !selected.isEmpty())
         regions << selected;
-    if (regions.size() > 1 && regions.first() != selected)
+    if (regions.size() > 1)
         return {}; // several instances and none chosen: a value would be a guess
     return regions.isEmpty() ? QVector<NamePlace>{} : namePlaces(name, regions.first());
+}
+
+void SimInspector::findPlaces(const QString& name, std::function<void(const QVector<NamePlace>&)> then) {
+    const QString scope = w_.objects_->scope();
+    const QString selected = scope.isEmpty() ? QString() : shellPathOfStoreScope(scope);
+    const QVector<NamePlace> known = placesOf(name);
+    if (w_.stoppedAtSource_ || selected.isEmpty() ||
+        (!known.isEmpty() && indexOfPath({known.first().region}, selected) == 0)) {
+        then(known);
+        return;
+    }
+    // An instance without processes in this file: it counts all the same when its unit is there.
+    w_.locator_.describe(selected, [this, name, selected, known,
+                                    then](const lvd::Result<DescribedObject>& r) {
+        const bool here = r.ok() && !r.value().unitFile.isEmpty() &&
+                          sameSourceFile(w_.resolveSourceFile(r.value().unitFile), w_.source_->filePath());
+        then(here ? namePlaces(name, selected) : known);
+    });
 }
 
 void SimInspector::valueOfName(const QString& name, std::function<void(const QString&)> done) {
@@ -373,14 +391,15 @@ void SimInspector::valueOfName(const QString& name, std::function<void(const QSt
                 return;
             }
     }
-    const QVector<NamePlace> places = placesOf(name);
-    if (places.isEmpty())
-        return;
-    quiet(firstValueQuery(places), [name, done = std::move(done)](const QString& json) {
-        if (quietError(json))
+    findPlaces(name, [this, name, done = std::move(done)](const QVector<NamePlace>& places) {
+        if (places.isEmpty())
             return;
-        if (const auto v = parseExamineReply(json); v.ok())
-            done(QStringLiteral("%1 = %2").arg(name, v.value().value.left(kTipLength)));
+        quiet(firstValueQuery(places), [name, done](const QString& json) {
+            if (quietError(json))
+                return;
+            if (const auto v = parseExamineReply(json); v.ok())
+                done(QStringLiteral("%1 = %2").arg(name, v.value().value.left(kTipLength)));
+        });
     });
 }
 
@@ -389,7 +408,9 @@ void SimInspector::extendSourceMenu(QMenu* menu, const QString& name) {
     menu->addSeparator();
     QAction* a = menu->addAction(name.isEmpty() ? tr("Add to Watch") : tr("Add \"%1\" to Watch").arg(name));
     a->setObjectName("addToWatch");
-    const QVector<NamePlace> places = name.isEmpty() || !ready_ ? QVector<NamePlace>{} : placesOf(name);
+    const bool noPlace =
+        name.isEmpty() || !ready_ ||
+        (placesOf(name).isEmpty() && (w_.stoppedAtSource_ || w_.objects_->scope().isEmpty()));
     QString why;
     if (name.isEmpty())
         why = tr("Click on a name");
@@ -397,18 +418,27 @@ void SimInspector::extendSourceMenu(QMenu* menu, const QString& name) {
         why = tr("Needs a running simulation");
     else if (w_.session_.busy())
         why = tr("Not while a run is going");
-    else if (places.isEmpty())
+    else if (noPlace)
         why = tr("Several instances use this file, or none: select one in Sim");
     a->setEnabled(why.isEmpty());
     a->setToolTip(why);
-    connect(a, &QAction::triggered, this, [this, name, places] {
-        // The first of them that has a value.
-        quiet(firstValueQuery(places), [this, name](const QString& json) {
-            const auto v = parseExamineReply(json);
-            if (quietError(json) || !v.ok() || v.value().name.isEmpty())
+    connect(a, &QAction::triggered, this, [this, name] {
+        findPlaces(name, [this, name](const QVector<NamePlace>& places) {
+            const auto nothing = [this, name] {
                 w_.statusBar()->showMessage(tr("%1 has no value to watch").arg(name), 8000);
-            else
-                addToWatch({v.value().name});
+            };
+            if (places.isEmpty()) {
+                nothing();
+                return;
+            }
+            // The first of them that has a value.
+            quiet(firstValueQuery(places), [this, nothing](const QString& json) {
+                const auto v = parseExamineReply(json);
+                if (quietError(json) || !v.ok() || v.value().name.isEmpty())
+                    nothing();
+                else
+                    addToWatch({v.value().name});
+            });
         });
     });
 }

@@ -54,6 +54,8 @@ All notable changes to this project are documented here. The format follows
 - GUI: the transcript shows only the commands of the user and of the buttons, in the form a script would use (`run 100 ns`, not `run -json 100 ns`).
   The questions of the GUI itself and its start lines no longer appear.
 - GUI: line breakpoints set by a script are no longer stored with the design, the script sets them again.
+- GUI: Objects shows every element of an array of records in the row of the waveform, and one row for a Verilog name with capitals; names that differ
+  only in case are told apart. Conditions take Verilog names with special characters (`when {/\a+b == 1}`).
 - GUI: a saved window layout of an earlier version is replaced by the default layout once, because of the new docks.
 - A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
 - `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
