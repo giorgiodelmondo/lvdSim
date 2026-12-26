@@ -244,8 +244,11 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 183 | `04cf645a5` (2026-12-26) | Do not evaluate triggers which are always true | src/rt/{model.c,structs.h} | suite | PR #1813 |
 | 184 | `37f19ad40` (2026-12-26) | The argument of `$finish` is not the exit status (test renamed in `5ff28ad75`) | src/vpi/vpi-systf.c | `vfinish9` | PR #1811 |
 | 185 | `d5d46bcf8` (2026-12-26) | A failure that ended the simulation gives the exit status of the shell | src/{nvc.c,rt/model.c,tcl/} | `tclexit1` | local |
+| 186 | `09017cdc2` (2026-12-26) | The member names of an assignment pattern are not references to variables: such functions are constant and work in packages; members of constant structures in constant expressions | src/vlog/{vlog-sem.c,vlog-fold.c} | `constpat1`, `constmem1` | branch `verilog-pattern-members` ready, not sent |
+| 187 | `8f9bbf5d2` (2026-12-26) | Choose the branch of a conditional generate before its contents are folded; `case` generate without the word `generate` | src/vlog/{vlog-fold.c,vlog-node.c,vlog-node.h,vlog-parse.c} | `genif1` | branch `verilog-case-generate` (only `case`) ready, not sent |
+| 188 | `4680b7307`, `a355ad93f` (2026-12-26) | Elaboration system tasks `$fatal`, `$error`, `$warning`, `$info` | src/{elab.c,vlog/vlog-fold.c,vlog/vlog-parse.c,vlog/vlog-phase.h} | `elabmsg1`, `elabmsg2`, `elabmsg3` | branch `verilog-elab-tasks` ready, not sent |
 
-Rows 66 to 185 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 188 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

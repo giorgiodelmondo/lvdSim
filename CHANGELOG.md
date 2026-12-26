@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - SystemVerilog: packages (`import`, `p::x`, `export`, across files and libraries), `'0 '1 'x 'z`, `unique`, `unique0` and `priority`, `inside`, `==?`, `!=?`,
   casts of type, sign and size, `$bits` of types, packed arrays, `[N]` dimensions, typed and nested assignment patterns, `foreach`, `break`,
   `continue`, `++` and `--` in expressions, `const`, `static` and `automatic` variables, void functions, output and named function arguments.
+- `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
+  loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
   `$value$plusargs`, `$urandom`, `$urandom_range`, `$dist_*`, `$dumpfile` and `$dumpvars` (a VCD file), `$printtimescale` and the missing file functions.
   `$readmemh` and `$readmemb` take addresses, ranges and comments; the formats of `$display` follow the standard, `%m` included.
@@ -100,6 +102,9 @@ All notable changes to this project are documented here. The format follows
   - A range with the name of an enum as a bound (`y[7:SECOND]`) lost bits.
   - An output port that is a variable was `z` instead of `x` until it was written, and two of them on one net overwrote each other.
   - `final` procedures did not run after `$finish`, with a stop time or at the end of a script.
+- Verilog code that was refused: functions of packages with an assignment pattern with member names (`'{valid: 1'b1, data: v}`), the same functions
+  in constant expressions, members of constant structures as constants (`logic [K.width:0]`), `case` generate without the word `generate`, and
+  generate branches that are not chosen but are not valid with the parameters of the instance.
 - An input port connected to a variable saw values that an `always_comb` assigns on the way to the final one: extra events, and an endless loop
   of delta cycles between two modules that answer each other.
 - Verilog system tasks in a second instance of a module printed the values of the first.
