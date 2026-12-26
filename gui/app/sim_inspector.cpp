@@ -203,8 +203,9 @@ void SimInspector::addStartCommands(QStringList& commands) {
             continue;
         // Quiet: a kernel without conditions says so in the list, not with an error in the transcript.
         commands << quietCommand(whenCommand(c.condition, c.script, c.label));
-        startKeys_ << c.key;
-        conditions_.find(c.key)->state = LineBreakpoint::State::Pending;
+        WhenCondition* own = conditions_.find(c.key);
+        own->state = LineBreakpoint::State::Pending;
+        startKeys_.push_back({own->key, ++own->sent});
     }
     w_.objects_->setLiveObjects(false);
     w_.objects_->setPaused(true);
@@ -214,8 +215,9 @@ void SimInspector::addStartCommands(QStringList& commands) {
 
 void SimInspector::started(const QVector<int>& indices) {
     for (int i = 0; i < indices.size() && i < startKeys_.size(); ++i) {
-        const int key = startKeys_[i];
-        w_.pending_.insert(indices[i], [this, key](const QString& json) { conditionAnswered(key, json); });
+        const int key = startKeys_[i].first, serial = startKeys_[i].second;
+        w_.pending_.insert(
+            indices[i], [this, key, serial](const QString& json) { conditionAnswered(key, serial, json); });
     }
     dirty_ = true;
     conditionsChanged();
@@ -566,10 +568,11 @@ void SimInspector::sendCondition(int key) {
     c->state = LineBreakpoint::State::Pending;
     c->note.clear();
     const QString command = whenCommand(c->condition, c->script, c->label);
-    quiet(command, [this, key](const QString& json) {
-        conditionAnswered(key, json);
+    const int serial = ++c->sent;
+    quiet(command, [this, key, serial](const QString& json) {
+        conditionAnswered(key, serial, json);
         const WhenCondition* now = conditions_.find(key);
-        if (now == nullptr)
+        if (now == nullptr || now->sent != serial)
             return;
         // Without -json it is the command a script would use.
         if (now->state == LineBreakpoint::State::Verified)
@@ -580,12 +583,12 @@ void SimInspector::sendCondition(int key) {
     });
 }
 
-void SimInspector::conditionAnswered(int key, const QString& json) {
+void SimInspector::conditionAnswered(int key, int serial, const QString& json) {
     WhenCondition* c = conditions_.find(key);
     const auto error = quietError(json);
     const auto r = parseWhenAdded(json);
-    if (c == nullptr || !c->enabled) {
-        if (!error && r.ok()) // deleted or disabled meanwhile
+    if (c == nullptr || !c->enabled || c->sent != serial) {
+        if (!error && r.ok()) // deleted, disabled or changed meanwhile
             deleteKernelCondition(r.value().id);
         return;
     }

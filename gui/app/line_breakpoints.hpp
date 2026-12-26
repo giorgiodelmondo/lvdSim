@@ -35,6 +35,7 @@ struct LineBreakpoint {
     QString condition; ///< stops only when it is true; empty: always
     int stopHits = 0;  ///< stops from this hit on; 0: at every one
     QString command;   ///< commands run at a stop
+    int sent = 0;      ///< times it was sent: tells the answer to the last one from those to earlier forms
     bool plain() const noexcept { return condition.isEmpty() && stopHits == 0 && command.isEmpty(); }
     /// "if total > 5, from hit 3, runs commands"; empty for a plain breakpoint.
     QString propertiesText() const;

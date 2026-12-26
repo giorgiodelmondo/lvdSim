@@ -95,7 +95,7 @@ private:
     void extendWaveMenu(QMenu* menu, const QString& storePath);
     void extendSourceMenu(QMenu* menu, const QString& name);
     void sendCondition(int key);
-    void conditionAnswered(int key, const QString& json);
+    void conditionAnswered(int key, int serial, const QString& json);
     void deleteKernelCondition(int id);
     void conditionsChanged(); ///< show and store
     void runNotPossible(const QString& why);
@@ -110,7 +110,7 @@ private:
     QPointer<ForceDialogBase> forceDialog_;
     ConditionList conditions_;
     QSet<int> deletedIds_; ///< ids the GUI deleted in this simulation
-    QVector<int> startKeys_;
+    QVector<QPair<int, int>> startKeys_; ///< key and WhenCondition::sent of the start commands
     QString designKey_;
     QStringList savedConditions_;
     int hoverSerial_ = 0;

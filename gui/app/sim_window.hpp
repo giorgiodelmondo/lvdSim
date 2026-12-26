@@ -429,7 +429,7 @@ private:
     void sendLineBreakpoint(const QString& file, int line);
     QString addBreakpointCommand(const LineBreakpoint& b) const;
     void deleteKernelBreakpoint(int id);
-    void lineBreakpointAdded(const QString& file, int line, const QString& json);
+    void lineBreakpointAdded(const QString& file, int line, int serial, const QString& json);
     void lineBreakpointsChanged(); ///< show and store the list
     void loadLineBreakpoints(const QStringList& vsimArgs);
     QString kernelFileName(const QString& absolutePath) const;

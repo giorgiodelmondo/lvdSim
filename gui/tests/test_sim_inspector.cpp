@@ -440,6 +440,36 @@ private slots:
         QCOMPARE(w.locals()->valueOf("total"), QString("4"));
     }
 
+    void changesDuringARunCountOnce() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(conditions);
+        // While the shell is busy the answers come late: only the last form may stay in the simulator.
+        const QString f = d.file("t.vhd");
+        w.sendCommand("run 1 ns");
+        w.toggleLineBreakpoint(f, 19);
+        w.setLineBreakpointProperties(f, 19, "total = 2", 0, {});
+        w.setLineBreakpointProperties(f, 19, "total = 3", 0, {});
+        const int key = w.inspector()->addCondition("/dut/count == 1", {});
+        w.inspector()->editCondition(key, "/dut/count == 5", {});
+        QVERIFY(settle(w));
+        w.refreshBreakpoints();
+        QVERIFY(settle(w));
+        QCOMPARE(w.lineBreakpoints().size(), 1);
+        QCOMPARE(w.lineBreakpoints()[0].ids.size(), 1);
+        QCOMPARE(w.inspector()->conditions().size(), 1);
+        w.sendCommand("run -all");
+        QVERIFY(settle(w));
+        QVERIFY(w.stoppedAtSource());
+        QCOMPARE(w.locals()->valueOf("total"), QString("3"));
+        w.sendCommand("run");
+        QVERIFY(settle(w));
+        QVERIFY2(w.stopText().startsWith("Condition"), qPrintable(w.stopText()));
+        QCOMPARE(w.objects()->valueOf("/dut/count"), QString("\"00000101\""));
+    }
+
     void runToCursor() {
         AnalysedDesign d;
         PREPARE(d);

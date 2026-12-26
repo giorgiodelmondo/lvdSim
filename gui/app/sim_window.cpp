@@ -686,13 +686,17 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     // The line breakpoints of this design are in force before the startup script runs (it may run).
     loadLineBreakpoints(vsimArgs);
     lineBps_.resetKernelState();
-    QVector<QPair<QString, int>> sent;
+    struct Sent {
+        QString file;
+        int line, serial;
+    };
+    QVector<Sent> sent;
     for (int i = 0; i < lineBps_.size(); ++i) {
         LineBreakpoint& b = lineBps_[i];
         if (!b.enabled)
             continue;
         cfg.commands << addBreakpointCommand(b);
-        sent.push_back({b.file, b.line});
+        sent.push_back({b.file, b.line, ++b.sent});
         b.state = LineBreakpoint::State::Pending;
     }
     inspector_->loadDesign(vsimArgs);
@@ -706,11 +710,11 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     }
     const QVector<int> indices = session_.startupCommandIndices();
     for (int i = 0; i < indices.size() && i < sent.size(); ++i) {
-        const QString file = sent[i].first;
-        const int line = sent[i].second;
-        pending_.insert(indices[i],
-                        [this, file, line](const QString& json) { lineBreakpointAdded(file, line, json); });
-        failures_.insert(indices[i], [this, file, line](const QString& error) {
+        const auto [file, line, serial] = sent[i];
+        pending_.insert(indices[i], [this, file = file, line = line, serial = serial](const QString& json) {
+            lineBreakpointAdded(file, line, serial, json);
+        });
+        failures_.insert(indices[i], [this, file = file, line = line](const QString& error) {
             if (const int k = lineBps_.indexOf(file, line); k >= 0) {
                 lineBps_[k].state = LineBreakpoint::State::Rejected;
                 lineBps_[k].note = error;
@@ -1391,9 +1395,10 @@ void SimWindow::sendLineBreakpoint(const QString& file, int line) {
     }
     lineBps_[i].state = LineBreakpoint::State::Pending;
     const QString abs = lineBps_[i].file;
+    const int serial = ++lineBps_[i].sent;
     request(
         addBreakpointCommand(lineBps_[i]),
-        [this, abs, line](const QString& json) { lineBreakpointAdded(abs, line, json); },
+        [this, abs, line, serial](const QString& json) { lineBreakpointAdded(abs, line, serial, json); },
         [this, abs, line](const QString& error) {
             if (const int k = lineBps_.indexOf(abs, line); k >= 0) {
                 lineBps_[k].state = LineBreakpoint::State::Rejected;
@@ -1403,9 +1408,9 @@ void SimWindow::sendLineBreakpoint(const QString& file, int line) {
         });
 }
 
-void SimWindow::lineBreakpointAdded(const QString& file, int line, const QString& json) {
+void SimWindow::lineBreakpointAdded(const QString& file, int line, int serial, const QString& json) {
     if (const auto error = quietError(json)) {
-        if (const int k = lineBps_.indexOf(file, line); k >= 0) {
+        if (const int k = lineBps_.indexOf(file, line); k >= 0 && lineBps_[k].sent == serial) {
             lineBps_[k].state = LineBreakpoint::State::Rejected;
             lineBps_[k].note = inspector_->features().conditions || !inspector_->features().objects
                                    ? *error
@@ -1424,8 +1429,8 @@ void SimWindow::lineBreakpointAdded(const QString& file, int line, const QString
         return;
     }
     const int k = lineBps_.indexOf(file, line);
-    if (k < 0 || !lineBps_[k].enabled) {
-        // Removed or disabled while the add was on its way: take it back out of the kernel.
+    if (k < 0 || !lineBps_[k].enabled || lineBps_[k].sent != serial) {
+        // Removed, disabled or changed while the add was on its way: take it back out of the kernel.
         deleteKernelBreakpoint(r.value().id);
         return;
     }

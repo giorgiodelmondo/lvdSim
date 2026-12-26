@@ -19,6 +19,7 @@ struct WhenCondition {
     int id = 0; ///< kernel id, 0 when the kernel does not have it
     int hits = 0;
     QString note; ///< reason of a rejection
+    int sent = 0; ///< times it was sent: tells the answer to the last one from those to earlier forms
     int key = 0;  ///< identity in the GUI, never reused
 };
 
