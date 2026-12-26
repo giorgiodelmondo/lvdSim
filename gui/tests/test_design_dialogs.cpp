@@ -176,11 +176,14 @@ private slots:
                                "-g/tb/dut/N=-3",
                                "-lvdlive",
                                "x.lvw",
+                               "+FAST",
+                               "+TEXT=a b",
                                "-do",
                                "add wave *; run 1 us",
                                "work.tb"};
         d.setWords(w);
         QCOMPARE(d.words(), w);
+        QCOMPARE(d.plusargs()->lines(), QStringList({"+FAST", "+TEXT=a b"}));
         QCOMPARE(d.problem(), QString());
         QFile::remove(sdf);
         QVERIFY(d.problem().contains("lvd_dlg.sdf"));
@@ -506,6 +509,37 @@ private slots:
         QTRY_VERIFY(w.simulationRunning());
         QVERIFY(w.waitUntilIdle());
         QVERIFY2(w.transcript()->text().contains("W=4 S=12 D=9"), qPrintable(w.transcript()->text()));
+    }
+
+    void plusArgumentsReachTheDesign() {
+        Folder f;
+        NEED_NVC(f);
+        put("p.sv",
+            "module p;\n  reg [8*20:1] s;\n  initial begin\n"
+            "    if ($test$plusargs(\"FAST\")) $display(\"it is fast\");\n"
+            "    if ($value$plusargs(\"TEXT=%s\", s)) $display(\"text [%0s]\", s);\n  end\nendmodule\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        CompileDialog* c = w.flow()->showCompile({"p.sv"});
+        c->compileButton()->click();
+        QVERIFY(w.flow()->job()->wait());
+        if (!w.flow()->job()->succeeded())
+            QSKIP("this nvc does not know $test$plusargs");
+        StartSimDialog* s = w.flow()->showStart("work.p");
+        QVERIFY(s->settle());
+        s->plusargs()->setLines({"FAST", "+TEXT=a b"}); // the plus sign may be left out
+        s->startupEdit()->setText("run 1 ns");
+        s->startButton()->click();
+        QTRY_VERIFY(w.simulationRunning());
+        QVERIFY(w.waitUntilIdle());
+        const auto times = [&w](const char* what) { return w.transcript()->text().count(what); };
+        QVERIFY2(times("it is fast") == 1 && times("text [a b]") == 1, qPrintable(w.transcript()->text()));
+        QVERIFY2(w.windowTitle().endsWith("work.p"), qPrintable(w.windowTitle()));
+        w.restartSimulation();
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY2(times("it is fast") == 2 && times("text [a b]") == 2, qPrintable(w.transcript()->text()));
+        // and they are in the dialog again
+        QCOMPARE(w.flow()->showStart("work.p")->plusargs()->lines(), QStringList({"+FAST", "+TEXT=a b"}));
     }
 
     void aProjectUnitIsCompiledWithTheProject() {

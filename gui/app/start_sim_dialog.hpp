@@ -27,6 +27,7 @@ namespace lvd::gui {
 
 class CheckList;
 class GenericsTable;
+class LinesEdit;
 class PathEdit;
 
 /// Simulation > Start simulation: the design units, their generics and the other choices of a start, with the
@@ -72,6 +73,7 @@ public:
     QPushButton* startButton() const noexcept { return start_; }
     QPlainTextEdit* command() const noexcept { return command_; }
     QLineEdit* startupEdit() const;
+    LinesEdit* plusargs() const noexcept { return plusargs_; }
     QLineEdit* extraEdit() const noexcept { return extra_; }
 
 signals:
@@ -109,6 +111,7 @@ private:
     PathEdit* coverageFile_ = nullptr;
     QCheckBox* memories_ = nullptr;
     PathEdit* startup_ = nullptr;
+    LinesEdit* plusargs_ = nullptr;
     QLineEdit* extra_ = nullptr;
     QPlainTextEdit* command_ = nullptr;
     QLabel* problem_ = nullptr;

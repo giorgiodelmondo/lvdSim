@@ -320,6 +320,9 @@ QWidget* StartSimDialog::scriptPage() {
     auto* help = new QLabel(tr("Runs once the design is loaded. Commands are separated by semicolons."));
     help->setWordWrap(true);
     form->addRow(help);
+    plusargs_ = new LinesEdit(false);
+    plusargs_->edit()->setPlaceholderText(tr("+name or +name=value, one per line"));
+    form->addRow(tr("Pl&us arguments:"), plusargs_);
     extra_ = new QLineEdit;
     extra_->setObjectName("extra");
     form->addRow(tr("Other &vsim options:"), extra_);
@@ -328,6 +331,7 @@ QWidget* StartSimDialog::scriptPage() {
     help2->setWordWrap(true);
     form->addRow(help2);
     connect(startup_, &PathEdit::changed, this, [this] { refresh(); });
+    connect(plusargs_, &LinesEdit::changed, this, [this] { refresh(); });
     connect(extra_, &QLineEdit::textChanged, this, [this] { refresh(); });
     return page;
 }
@@ -534,6 +538,7 @@ void StartSimDialog::setWords(const QStringList& vsimWords) {
     coverageFile_->setText(QString::fromStdString(c.coverageFile));
     memories_->setChecked(c.recordMemories);
     startup_->setText(QString::fromStdString(c.startup));
+    plusargs_->setLines(toQtList(c.plusargs));
     extra_->setText(QString::fromStdString(lvd::tools::text::tclCommand("", c.extra)).trimmed());
     filling_ = was;
     units_->setCurrentItem(nullptr);
@@ -604,6 +609,8 @@ SimChoices StartSimDialog::choices() const {
     }
     c.recordMemories = memories_->isChecked();
     c.startup = startup_->text().toStdString();
+    for (const QString& a : plusargs_->lines())
+        c.plusargs.push_back((a.startsWith(QLatin1Char('+')) ? a : QLatin1Char('+') + a).toStdString());
     c.extra = lvd::wave::parseTclList(extra_->text().toStdString());
     return c;
 }

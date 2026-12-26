@@ -33,8 +33,9 @@ struct SimChoices {
     std::vector<std::string> searchLibraries;
     bool noTimingChecks = false;
     bool recordMemories = false;
-    std::string startup;            ///< a script file, or commands separated by ;
-    std::vector<std::string> extra; ///< other vsim options, as typed
+    std::string startup;               ///< a script file, or commands separated by ;
+    std::vector<std::string> plusargs; ///< +name or +name=value for the design, not vsim's own such as +acc
+    std::vector<std::string> extra;    ///< other vsim options, as typed
     bool operator==(const SimChoices&) const = default;
 };
 

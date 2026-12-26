@@ -50,6 +50,7 @@ std::vector<std::string> vsimWords(const SimChoices& c) {
     for (const auto& [name, value] : c.generics)
         add(out, {"-g" + name + "=" + value});
     addAll(out, c.extra);
+    addAll(out, c.plusargs);
     if (!c.startup.empty())
         add(out, {"-do", c.startup});
     for (const std::string& t : c.tops)
@@ -95,6 +96,8 @@ SimChoices simChoices(const std::vector<std::string>& words) {
             const std::string text = joinedGeneric ? name.substr(2) : g[1];
             const std::size_t eq = text.find('=');
             c.generics.emplace_back(text.substr(0, eq), text.substr(eq + 1));
+        } else if (isDesignPlusarg(name)) {
+            c.plusargs.push_back(name);
         } else if (g.size() == 1 && name.front() != '-' && name.front() != '+') {
             const DesignUnitName u = parseDesignUnit(name);
             if (!u.library.empty())
