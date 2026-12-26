@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 199); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 201); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -242,7 +242,7 @@ must agree; when a size depends on a parameter this is checked when the design i
 replication (`'{4{v}}`), and need a type: that of the target or of the argument, or a type name in front. With an unknown condition `?:` merges the arrays bit
 by bit.
 
-**Unpacked structures.** Members may be vectors, enumerations, two-state types, structures and arrays of these; members of type `real`, `string`, `event` or class
+**Unpacked structures.** Members may be vectors, enumerations, two-state types, structures and arrays of these; members of type `real`, `event` or class
 are refused when the design is loaded. Two variables are compatible only when they have the same type. A structure is one object of the design, with
 the first member at the left.
 
@@ -259,20 +259,29 @@ runs; an `automatic` variable declared in the fork gets its value when the fork 
 end with `join`; through `join_any` and `join_none` it is refused. `disable fork` and `wait fork` act on the processes started by the calling one. At
 most 50 local variables can be shared with a statement, and the result of a function cannot be assigned in its fork.
 
+**Strings.** A `string` can be a variable, parameter, port, argument, result, element of an array or member of an unpacked structure. A value of another type needs a
+cast (`string'(v)`), a literal does not; zero characters are dropped. `compare` and `icompare` return -1, 0 or 1. Methods with a result need a variable, parameter,
+element, member or function call in front, not a hierarchical name. `s[i] = c` works in blocking assignments only. Every different string is kept until the simulation ends:
+about 50 bytes each besides the text. Strings are not written to wave files.
+
+**Streaming.** `{<<n{...}}` and `{>>n{...}}` can be the source or target of an assignment and the operand of a cast, not of other operators. The source goes to
+the left of a wider target; a narrower target is an error when the simulation starts. As a target, `<<` is the exact inverse of `<<` as a source, also when the width is not a
+multiple of the slice, as in the standard; other simulators may differ there. `with [...]` is refused.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- Streaming (`{<<{a}}`), `string` variables, arrays of `real`.
+- Arrays of `real`, streaming with `with`, `foreach` over the characters of an element of an array of strings.
 - An open `input logic` port is `x`; the standard gives `z`.
 - Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
-- `const'` and `string'` casts, `localparam string`, `%p`, `$dumpports`, `$system`.
+- `const'` casts, `%p`, `$dumpports`, `$system`.
 - Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
-- `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
+- `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
   and two-state types are not written.
 
 **Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an

@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `fae36b0ee` (2026-12-26, change sets 171 to 201, version 0.3)
+
+Strings and streaming operators; 1755 entries in `testlist.txt`. The library format changed.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1644 ok, 111 skipped (`disabled on windows`), 0 failed (run at `bf38ad239`; the next commit only changes a unit test) | 1755 ok, 0 failed |
+| unit tests | not run (no fork support) | 1208 checks, 0 failures |
+
 ### Commit `a6a483407` (2026-12-26, change sets 171 to 199, version 0.3)
 
 Event controls with expressions; 1749 entries in `testlist.txt`.

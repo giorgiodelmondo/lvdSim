@@ -28,6 +28,10 @@ All notable changes to this project are documented here. The format follows
 - Named events: `->`, `->>`, `->> #5`, `@e`, `wait (e.triggered)`, arrays of events, events connected to ports and events of other instances.
 - `fork` with `join`, `join_any` and `join_none`, also nested, in tasks and (`join_none`) in functions; `wait fork`, `disable fork`, and `disable` of a
   block or a task from inside its fork. Libraries must be compiled again.
+- `string`: variables, parameters, ports, arguments and results, arrays and members of structures; comparison, concatenation, `s[i]`, all methods (`len`,
+  `substr`, `toupper`, `atoi`, `itoa`...), `string'(v)`, `foreach`, `case` and `inside`. `$sformatf` gives a string and is no longer cut at 512 characters.
+  `examine` shows the text and `force` takes it.
+- Streaming operators: `y = {<<8{a}}`, `{>>{a, b}} = c`, also with arrays, in `assign`, in constants and in casts. Libraries must be compiled again.
 - `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
   loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
