@@ -43,6 +43,8 @@ bool CompileJob::start(const lvd::tools::Environment& env, const lvd::tools::Com
     if (const std::string p = compileProblem(c); !p.empty())
         return refuse(p);
     env_ = env;
+    dir_ = QDir::currentPath();
+    env_.iniPath = path(env.iniPath).toStdString();
     std::string created;
     if (!lvd::tools::resolveLibrary(c.library, env_.ctx.libs, env_.ctx.dirExists)) {
         const Plan plan = lvd::tools::planVlib({c.library}, env_.ctx);
@@ -52,13 +54,18 @@ bool CompileJob::start(const lvd::tools::Environment& env, const lvd::tools::Com
             return refuse(problem);
         created = "> " + lvd::tools::text::tclCommand("vlib", {c.library}) + "\n" + created;
     }
-    const auto commands = compileCommands(c);
-    for (const lvd::tools::ToolCommand& cmd : commands) { // nothing starts when one of them is wrong
-        const Plan plan = lvd::tools::plannerFor(cmd.tool)(cmd.words, env_.ctx);
-        if (!plan.ok())
+    std::deque<Step> steps;
+    for (const lvd::tools::ToolCommand& cmd : compileCommands(c)) {
+        Plan plan = lvd::tools::plannerFor(cmd.tool)(cmd.words, env_.ctx);
+        if (!plan.ok()) // nothing starts when one of them is wrong
             return refuse(plan.error);
+        for (std::string& d : plan.directories)
+            d = path(d).toStdString();
+        for (lvd::tools::TempFile& f : plan.keepFiles)
+            f.path = path(f.path).toStdString();
+        steps.push_back({cmd, std::move(plan)});
     }
-    commands_.assign(commands.begin(), commands.end());
+    steps_ = std::move(steps);
     problems_.clear();
     running_ = true;
     ok_ = false;
@@ -68,13 +75,16 @@ bool CompileJob::start(const lvd::tools::Environment& env, const lvd::tools::Com
     return true;
 }
 
+QString CompileJob::path(const std::string& file) const {
+    return QDir::cleanPath(QDir(dir_).absoluteFilePath(QString::fromStdString(file)));
+}
+
 void CompileJob::nextCommand() {
-    if (commands_.empty())
+    if (steps_.empty())
         return end(true);
-    const lvd::tools::ToolCommand cmd = commands_.front();
-    commands_.pop_front();
+    const auto [cmd, plan] = std::move(steps_.front());
+    steps_.pop_front();
     emit output("> " + QString::fromStdString(lvd::tools::text::tclCommand(cmd.tool, cmd.words)) + "\n");
-    const Plan plan = lvd::tools::plannerFor(cmd.tool)(cmd.words, env_.ctx);
     for (const std::string& w : plan.warnings)
         emit output("** Warning: " + QString::fromStdString(w) + "\n");
     const std::string problem = lvd::tools::applyPlanFiles(
@@ -84,7 +94,7 @@ void CompileJob::nextCommand() {
         return end(false);
     }
     calls_.assign(plan.calls.begin(), plan.calls.end());
-    logFile_ = QString::fromStdString(plan.logFile);
+    logFile_ = plan.logFile.empty() ? QString() : path(plan.logFile);
     log_.clear();
     nextCall();
 }
@@ -111,6 +121,7 @@ void CompileJob::nextCall() {
         e.insert(QStringLiteral("PATH"), QString::fromStdString(env_.nvcDllDir) + QDir::listSeparator() +
                                              e.value(QStringLiteral("PATH")));
     p->setProcessEnvironment(e);
+    p->setWorkingDirectory(dir_);
     text_.clear();
     pending_.clear();
     connect(p, &QProcess::readyRead, this, [this] { read(false); });
@@ -127,7 +138,7 @@ void CompileJob::nextCall() {
             pr.severity = d.severity;
             pr.message = QString::fromStdString(d.message);
             if (!d.file.empty())
-                pr.file = QDir::cleanPath(QDir::current().absoluteFilePath(QString::fromStdString(d.file)));
+                pr.file = path(d.file);
             pr.line = d.line;
             pr.column = d.column;
             pr.detail = QString::fromStdString(d.detail);
@@ -167,7 +178,7 @@ void CompileJob::read(bool atEnd) {
 }
 
 void CompileJob::end(bool ok) {
-    commands_.clear();
+    steps_.clear();
     calls_.clear();
     running_ = false;
     ok_ = ok;
