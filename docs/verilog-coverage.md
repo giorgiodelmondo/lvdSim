@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 189); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 191); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -218,7 +218,8 @@ Besides, expressions of random widths (1 to 200 bits), signs and unknown bits ar
 
 What works: `logic`, `always_ff`, `always_comb`, `always_latch`, typedefs, enums with ranges, packed structs and arrays, packages with `import`, `p::x` and
 `export`, `'0 '1 'x 'z`, casts, `inside`, `==?`, assignment patterns, `unique` and `priority` (accepted, not checked at run time), `foreach`, `break`,
-`continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types.
+`continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types,
+`$countones`, `$countbits`, `$onehot`, `$onehot0`, `$size` and the other array query functions (the dimension must be a constant).
 
 **Type parameters.** A module may have `parameter type` and `localparam type`, in the header or in the body, with values by name, by position or from the
 default. `vlog` reports errors of syntax and undeclared names; what depends on the type (members, widths, patterns) is checked when the design is loaded,
@@ -230,13 +231,12 @@ evaluated when the design is loaded, only in the branches that are chosen, and p
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- Arrays of instances, streaming (`{<<{a}}`), enum methods, `string` variables, `$onehot` and `$onehot0`.
-- Assignment patterns in `?:`.
+- Arrays of instances, streaming (`{<<{a}}`), enum methods, `string` variables.
 - An open `input logic` port is `x`; the standard gives `z`.
 - Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Operations on whole unpacked arrays (`arr = '{1, 2, 3, 4}`, copies, comparisons) and their initial values; `force` with `'{default: v}` works.
-- `const'` and `string'` casts, replication in assignment patterns, `localparam string`, `$countones`, `$size`, `%p`, `$dumpports`, `$system`.
+- `const'` and `string'` casts, replication in assignment patterns, `localparam string`, `%p`, `$dumpports`, `$system`.
 - Unpacked structs, dynamic and associative arrays, queues, classes, interfaces and modports, events, `fork`/`join`, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
 - `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories.

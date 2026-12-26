@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - SystemVerilog: packages (`import`, `p::x`, `export`, across files and libraries), `'0 '1 'x 'z`, `unique`, `unique0` and `priority`, `inside`, `==?`, `!=?`,
   casts of type, sign and size, `$bits` of types, packed arrays, `[N]` dimensions, typed and nested assignment patterns, `foreach`, `break`,
   `continue`, `++` and `--` in expressions, `const`, `static` and `automatic` variables, void functions, output and named function arguments.
+- `$countones`, `$countbits`, `$onehot`, `$onehot0` and the array query functions `$size`, `$left`, `$right`, `$low`, `$high`, `$increment`, `$dimensions` and
+  `$unpacked_dimensions`, also in constant expressions. Assignment patterns as operands of `?:` (`y = s ? '{pg: 9, ty: 6} : b`).
 - `parameter type` and `localparam type` in modules: ports, variables, structures, functions, `$bits` and assignment patterns may depend on the type, and
   the type can be passed on to instances. A module compiled with these is checked in full when the design is loaded, with the types of each instance.
   Libraries compiled with an earlier build of 0.3.0 must be compiled again; the simulator says so.

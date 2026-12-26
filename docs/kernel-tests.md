@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `4a2accf33` (2026-12-26, change sets 171 to 191, version 0.3)
+
+Bit vector and array query functions, assignment patterns in `?:`; 1727 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1622 ok, 105 skipped (`disabled on windows`), 0 failed | 1727 ok, 0 failed |
+| unit tests | not run (no fork support) | 1208 checks, 0 failures |
+
 ### Commit `e8c4e9c91` (2026-12-26, change sets 171 to 189, version 0.3)
 
 Type parameters of modules; 1723 entries in `testlist.txt`. The library format changed.
