@@ -20,6 +20,9 @@ using lvd::gui::testing::AnalysedDesign;
 
 namespace {
 
+/// Busy for 20 s, also when a break ends one of the waits: the shell raises "interrupted" there.
+constexpr const char* kSurvivesABreak = "for {set i 0} {$i < 20} {incr i} {catch {after 1000}}";
+
 // A clock that never stops: run -all only ends by a break.
 const char* kClock = "entity t is end;\n"
                      "architecture a of t is\n"
@@ -147,8 +150,7 @@ private slots:
         Started s;
         START(s, kClock);
         SimWindow& w = *s.w;
-        // A Tcl command that takes 20 s: the shell reads `exit` after it, and a break does not end it.
-        w.sendCommand("after 20000");
+        w.sendCommand(kSurvivesABreak); // the shell reads `exit` only after it
         QVERIFY(w.session().busy());
         QVector<int> waited;
         w.session().setWaitPolicy([&](NvcSession::Unresponsive what, int ms) {
@@ -170,7 +172,7 @@ private slots:
         Started s;
         START(s, kClock);
         SimWindow& w = *s.w;
-        w.sendCommand("after 20000");
+        w.sendCommand(kSurvivesABreak);
         int asked = 0;
         w.session().setWaitPolicy([&](NvcSession::Unresponsive, int) {
             ++asked;
@@ -188,7 +190,7 @@ private slots:
         Started s;
         START(s, kClock);
         SimWindow& w = *s.w;
-        w.sendCommand("after 20000");
+        w.sendCommand(kSurvivesABreak);
         w.session().setWaitPolicy({});
         QElapsedTimer t;
         t.start();
