@@ -65,7 +65,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         return b;
     };
 
-    const QByteArray prefix(kNoticePrefix);
+    const QByteArray& prefix = noticePrefix_;
     const QByteArray json(kReplyPrefix);
     int start = 0;
     for (;;) {

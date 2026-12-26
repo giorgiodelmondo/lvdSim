@@ -2558,7 +2558,7 @@ void SimWindow::setDialogsEnabled(bool enabled) {
 }
 
 QString SimWindow::shellCommandsQuery() {
-    return QStringLiteral("puts \"@@lvd [list commands {*}[lsort [info commands]]]\"");
+    return QStringLiteral("puts \"@@lvd$::lvd::hostKey [list commands {*}[lsort [info commands]]]\"");
 }
 
 void SimWindow::buildTranscriptMenu() {

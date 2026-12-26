@@ -9,7 +9,7 @@
 namespace eval ::lvd {
     variable version 1
     # The GUI sets this to 1 before sourcing this file; commands that only make sense in a GUI then tell
-    # it about themselves with a "@@lvd ..." line on stdout, which the GUI removes from the transcript.
+    # it about themselves with a "@@lvd<key> ..." line on stdout, which the GUI removes from the transcript.
     if {![info exists gui]} { variable gui 0 }
     variable defaultRunFs 100000000   ;# 100 ns, the usual default run length
 
@@ -48,7 +48,8 @@ namespace eval ::lvd {
     proc notify {args} {
         variable gui
         if {$gui} {
-            puts "@@lvd [list {*}$args]"
+            variable hostKey
+            puts "@@lvd$hostKey [list {*}$args]"
             flush stdout
         }
     }

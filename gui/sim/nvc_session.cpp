@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/nvc_session.hpp"
 
+#include "transcript_filter.hpp"
+
 #include <QDir>
 #include <QProcessEnvironment>
 
@@ -113,6 +115,10 @@ bool NvcSession::start(const Config& config) {
         const QString path = env.value("PATH");
         env.insert("PATH", config.pathPrepend.join(QDir::listSeparator()) + QDir::listSeparator() + path);
     }
+    const lvd::tools::SessionKeys keys = lvd::tools::newSessionKeys();
+    const auto [keyName, keyValue] = keys.environment();
+    env.insert(QString::fromStdString(keyName), QString::fromStdString(keyValue));
+    filter_.setKey(QByteArray::fromStdString(keys.output));
     process_.setProcessEnvironment(env);
     // LVDSIM_SHELL_TRACE=<file>: every byte written to and read from the shell, with times (for protocol
     // bugs).
