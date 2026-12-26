@@ -281,6 +281,12 @@ int main(int argc, char** argv) {
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
             w.settleLayout();
         }
+        // The Objects pane asks for its values a moment after a command: have them in the picture.
+        if (w.objects()->liveObjects()) {
+            w.objects()->askNow();
+            w.waitUntilIdle();
+            w.settleLayout();
+        }
         QImage img = w.grab().toImage();
         if (w.wave()->renderBackend() == lvd::gui::WaveWidget::Backend::Gpu) {
             QPainter p(&img);
