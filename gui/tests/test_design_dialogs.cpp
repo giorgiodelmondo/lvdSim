@@ -734,6 +734,9 @@ private slots:
         s->startButton()->click();
         QTRY_VERIFY(w.simulationRunning());
         QVERIFY(w.waitUntilIdle());
+        if (w.transcript()->text().contains("$test$plusargs not registered") ||
+            w.transcript()->text().contains("excess positional argument '+"))
+            QSKIP("this nvc has no plus arguments for the design");
         const auto times = [&w](const char* what) { return w.transcript()->text().count(what); };
         QVERIFY2(times("it is fast") == 1 && times("text [a b]") == 1, qPrintable(w.transcript()->text()));
         QVERIFY2(w.windowTitle().endsWith("work.p"), qPrintable(w.windowTitle()));

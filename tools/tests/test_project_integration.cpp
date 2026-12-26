@@ -230,6 +230,8 @@ TEST_CASE("project regress: plus arguments of plain and scripted tests", "[proje
     REQUIRE(r.exitCode == 0);
     r = s.cli({"regress", "p.lvdproj", "--no-compile"});
     INFO(r.output);
+    if (s.read("lvdsim_regression/plain/run.log").find("$test$plusargs not registered") != std::string::npos)
+        SKIP("this nvc has no plus arguments for the design");
     CHECK(r.exitCode == 1); // the test without the argument fails
     CHECK(s.read("lvdsim_regression/plain/run.log").find("it is fast") != std::string::npos);
     CHECK(s.read("lvdsim_regression/plain/run.log").find("text [a b]") != std::string::npos);

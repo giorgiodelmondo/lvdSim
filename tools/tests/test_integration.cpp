@@ -676,6 +676,8 @@ TEST_CASE("bp and bd set, list and delete source line breakpoints") {
 
     CHECK(o.find("bd 9 => error:") != std::string::npos);
     CHECK(o.find("bd t.vhd 8 => error:") != std::string::npos);
+    if (o.find("this nvc has no conditions") != std::string::npos)
+        SKIP("this nvc has no conditions: bp -cond cannot be tested");
     CHECK(o.find("bp -cond {a} t.vhd 8 => error: cannot find name 'a'") !=
           std::string::npos); // not a condition
 }
