@@ -57,6 +57,7 @@ public:
     bool reload();
     /// The changes on disk are to be overwritten by the next save.
     void keepMine();
+    /// Relative paths are rewritten for the folder of the new file. When it fails nothing has changed.
     bool saveAs(const QString& path);
     void close();
     bool isOpen() const noexcept { return open_; }
@@ -119,6 +120,8 @@ public:
     bool rerunFailed();
     void cancelRegression();
     bool regressionRunning() const noexcept { return regressing_; }
+    /// Runs, or waits for the analysis it needs.
+    bool regressionPending() const noexcept { return regressing_ || regressionQueued_; }
     bool waitForRegression(int timeoutMs = 300000);
     const lvd::tools::regress::Runner* regression() const noexcept { return regression_.get(); }
     QStringList failedIds() const;
@@ -153,6 +156,8 @@ signals:
 
 private:
     void setError(const QString& e);
+    bool write(const QString& path, const lvd::tools::proj::Project& project);
+    void written();
     void watch();
     void touched();
     void compileTick();

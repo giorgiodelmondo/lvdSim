@@ -83,7 +83,9 @@ StartSimDialog::StartSimDialog(Services services, QWidget* parent)
     connect(defaults, &QPushButton::clicked, this, [this] {
         QStringList units;
         for (const QString& t : topNames())
-            units << library_->currentText() + QLatin1Char('.') + t;
+            units << (lvd::tools::parseDesignUnit(t.toStdString()).library.empty()
+                          ? library_->currentText() + QLatin1Char('.') + t
+                          : t);
         const QStringList all = searched_->allNames();
         generics_->setAssignments({});
         setWords(units);
@@ -398,12 +400,26 @@ void StartSimDialog::filterUnits() {
     }
 }
 
+lvd::tools::DesignUnitName StartSimDialog::topUnit(const QString& top) const {
+    lvd::tools::DesignUnitName u = lvd::tools::parseDesignUnit(top.toStdString());
+    if (u.library.empty())
+        u.library = library_->currentText().toStdString();
+    return u;
+}
+
+bool StartSimDialog::isUnit(const QString& top, const QString& unit) const {
+    const lvd::tools::DesignUnitName u = topUnit(top);
+    return QString::fromStdString(u.unit).compare(unit, Qt::CaseInsensitive) == 0 &&
+           QString::fromStdString(u.library).compare(library_->currentText(), Qt::CaseInsensitive) == 0;
+}
+
 void StartSimDialog::markTops() {
     const QStringList tops = topNames();
     const bool was = std::exchange(filling_, true);
     for (int i = 0; i < units_->topLevelItemCount(); ++i) {
         QTreeWidgetItem* it = units_->topLevelItem(i);
-        const bool on = tops.contains(it->text(0), Qt::CaseInsensitive);
+        const bool on =
+            std::any_of(tops.begin(), tops.end(), [&](const QString& t) { return isUnit(t, it->text(0)); });
         it->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
         if (on && units_->currentItem() == nullptr) {
             units_->setCurrentItem(it);
@@ -415,7 +431,7 @@ void StartSimDialog::markTops() {
 
 void StartSimDialog::toggleTop(const QString& unit, bool on) {
     QStringList tops = topNames();
-    tops.removeIf([&](const QString& t) { return t.compare(unit, Qt::CaseInsensitive) == 0; });
+    tops.removeIf([&](const QString& t) { return isUnit(t, unit); });
     if (on)
         tops << unit;
     tops_->setText(tops.join(QLatin1Char(' ')));
@@ -449,9 +465,10 @@ void StartSimDialog::readGenerics() {
     auto answers = std::make_shared<Answers>();
     answers->all.resize(static_cast<std::size_t>(tops.size()));
     answers->missing = answers->all.size();
-    for (std::size_t i = 0; i < answers->all.size(); ++i)
+    for (std::size_t i = 0; i < answers->all.size(); ++i) {
+        const lvd::tools::DesignUnitName unit = topUnit(tops[static_cast<int>(i)]);
         services_.finder->findGenerics(
-            library_->currentText(), tops[static_cast<int>(i)],
+            QString::fromStdString(unit.library), QString::fromStdString(unit.unit),
             [self = QPointer(this), asked, answers, i, tops](const UnitGenerics& g) {
                 answers->all[i] = g;
                 if (--answers->missing > 0 || self == nullptr || asked != self->genericsAsked_)
@@ -485,6 +502,7 @@ void StartSimDialog::readGenerics() {
                 self->genericsNote_->setText(notes.join(QLatin1Char(' ')));
                 self->refresh();
             });
+    }
 }
 
 bool StartSimDialog::settle(int timeoutMs) {
@@ -519,11 +537,11 @@ void StartSimDialog::setWords(const QStringList& vsimWords) {
     for (const SdfChoice& s : c.sdf)
         addSdfRow(s);
     noTimingChecks_->setChecked(c.noTimingChecks);
-    if (!vsimWords.isEmpty() && (vsimWords.contains(QStringLiteral("-L")) || vsimWords.size() > 1))
+    if (!vsimWords.isEmpty())
         searched_->setChecked(toQtList(c.searchLibraries));
     coverage_->setChecked(c.coverage);
     QStringList kinds;
-    if (c.coverageKinds.empty()) {
+    if (cov::parseKinds(c.coverageKinds).empty()) { // also for a word vsim does not know
         for (const cov::Kind k : cov::kAllKinds)
             kinds << QString::fromLatin1(cov::kindOption(k));
     } else {
@@ -572,6 +590,8 @@ void StartSimDialog::chooseUnit(const QString& designUnit) {
     const QString unit = designUnit.section(QLatin1Char('.'), 1);
     const QStringList last = services_.remembered ? services_.remembered(lib, {unit}) : QStringList();
     setWords(last.isEmpty() ? QStringList{designUnit} : last);
+    if (last.isEmpty()) // nothing was chosen yet: most designs use all their libraries
+        searched_->setChecked(searched_->allNames());
 }
 
 SimChoices StartSimDialog::choices() const {
@@ -617,15 +637,16 @@ QString StartSimDialog::problem() const {
         return tr("There is no library yet: compile the sources first (Tools > Compile files).");
     if (topNames().isEmpty())
         return tr("Choose the design unit to simulate.");
-    for (const lvd::tools::LibraryInfo& l : services_.libraries)
-        if (QString::fromStdString(l.name).compare(library_->currentText(), Qt::CaseInsensitive) == 0)
-            for (const QString& t : topNames()) {
-                const std::string unit =
-                    lvd::tools::text::lower(lvd::tools::parseDesignUnit(t.toStdString()).unit);
-                if (std::none_of(l.units.begin(), l.units.end(),
-                                 [&](const auto& u) { return lvd::tools::text::lower(u.name) == unit; }))
-                    return tr("Library %1 has no design unit %2.").arg(library_->currentText(), t);
-            }
+    for (const QString& t : topNames()) {
+        const lvd::tools::DesignUnitName top = topUnit(t);
+        const QString lib = QString::fromStdString(top.library);
+        for (const lvd::tools::LibraryInfo& l : services_.libraries)
+            if (QString::fromStdString(l.name).compare(lib, Qt::CaseInsensitive) == 0 &&
+                std::none_of(l.units.begin(), l.units.end(), [&](const auto& u) {
+                    return lvd::tools::text::lower(u.name) == lvd::tools::text::lower(top.unit);
+                }))
+                return tr("Library %1 has no design unit %2.").arg(lib, QString::fromStdString(top.unit));
+    }
     if (const QString g = generics_->problem(); !g.isEmpty())
         return g;
     if (coverage_->isChecked() && coverageKinds_->checkedNames().isEmpty())

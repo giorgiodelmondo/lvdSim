@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
+- GUI: opening a project in another folder reads the library mappings of `lvdsim.ini` in that folder, as the tools do there; the mappings
+  of the folder the program was started in no longer apply.
 
 ### Fixed
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.

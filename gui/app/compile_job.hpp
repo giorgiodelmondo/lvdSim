@@ -18,7 +18,9 @@ namespace lvd::gui {
 
 /// Carries out the vcom and vlog commands of a set of choices, one after the other, through the planners of
 /// the command line tools. The library is created first when it does not exist. Stops at the first command
-/// that fails. The commands and all output come out of output(), the messages of nvc also as problems().
+/// that fails. Everything is relative to the folder that was current at start(), whatever happens to the
+/// current folder while it runs. The commands and all output come out of output(), the messages of nvc also
+/// as problems().
 class CompileJob : public QObject {
     Q_OBJECT
 public:
@@ -44,13 +46,20 @@ private:
     void end(bool ok);
 
     lvd::tools::Environment env_;
-    std::deque<lvd::tools::ToolCommand> commands_;
+    struct Step {
+        lvd::tools::ToolCommand command;
+        lvd::tools::Plan plan;
+    };
+    QString path(const std::string& file) const; ///< absolute, in the folder of the job
+
+    QString dir_;
+    std::deque<Step> steps_;
     std::deque<lvd::tools::NvcCall> calls_;
     QPointer<QProcess> process_;
     QByteArray pending_; ///< the start of a line
     QByteArray log_;     ///< what the command printed, for its -l file
     QString text_;       ///< the same decoded, for the problems
-    QString logFile_;
+    QString logFile_;    ///< absolute
     QVector<Problem> problems_;
     bool running_ = false, ok_ = false;
 };

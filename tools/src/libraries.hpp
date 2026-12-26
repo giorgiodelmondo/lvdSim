@@ -50,7 +50,8 @@ std::vector<std::string> searchPathArgs(const std::vector<std::string>& folders,
                                         std::vector<FolderLibrary>* libraries = nullptr);
 
 /// Deletes a library directory (vdel -all). Refused, with nothing deleted, unless the directory is an nvc library
-/// and nothing else: it has the marker file `_NVC_LIB`, and every other entry is a file nvc wrote. Returns an
+/// and nothing else: it has the marker file `_NVC_LIB`, every other entry is a file nvc wrote, and
+/// no other program uses it. Returns an
 /// empty string when the library is gone, else what went wrong.
 std::string deleteLibrary(const std::string& path);
 

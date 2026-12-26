@@ -2,6 +2,7 @@
 #include "hdl_generics.hpp"
 
 #include "text_util.hpp"
+#include "translate.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -501,6 +502,8 @@ std::string genericText(ValueKind kind, std::string_view word) {
         // A value that would be read differently when typed plain keeps its quotes.
         return isStringLiteral(trim(plain)) ? std::string(word) : plain;
     }
+    if (kind == ValueKind::String) // without quotes vsim reads 16#FF# as a number
+        return genericValue(std::string(word));
     return std::string(word);
 }
 

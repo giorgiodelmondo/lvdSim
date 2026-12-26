@@ -174,10 +174,10 @@ private slots:
                                "-lvdarrays",
                                "-gTITLE=a \"b\" c",
                                "-g/tb/dut/N=-3",
-                               "-lvdlive",
-                               "x.lvw",
                                "-do",
                                "add wave *; run 1 us",
+                               "-lvdlive",
+                               "x.lvw",
                                "work.tb"};
         d.setWords(w);
         QCOMPARE(d.words(), w);
@@ -189,9 +189,79 @@ private slots:
         QCOMPARE(d.words(), QStringList({"-L", "util", "nolib.top"}));
     }
 
+    void aCommandMeansTheSameAfterTheDialog() {
+        lvd::tools::Context ctx;
+        ctx.dirExists = [](const std::string&) { return true; };
+        ctx.readFile = [](const std::string&) { return std::nullopt; };
+        ctx.compatTcl = "compat.tcl";
+        ctx.guiWaveFile = "live.lvw";
+        const auto meaning = [&](const QStringList& words) {
+            lvd::tools::Plan p = lvd::tools::planVsim(toStdList(words), ctx);
+            if (!p.ok())
+                return QStringLiteral("refused");
+            QStringList generics, rest; // full names and maps: their order has no meaning
+            for (const std::string& a : p.calls.at(0).args)
+                (a.rfind("--map=", 0) == 0 || a.rfind("-g", 0) == 0 || a.rfind("--generic", 0) == 0 ? generics
+                                                                                                    : rest)
+                    << QString::fromStdString(a);
+            for (const auto& f : p.files)
+                rest << QString::fromStdString(f.contents);
+            generics.sort();
+            return (rest + generics).join('|') +
+                   QString::fromStdString("|" + p.startupDo + "|" + p.coverageFile);
+        };
+        const QVector<QStringList> commands = {
+            {"tb"},
+            {"-do", "a.do", "-do", "b.do", "tb"},
+            {"-do", "set x {a b}; puts \"$x \\t\"\nrun 1 us", "work.tb"},
+            {"work.tb", "other.cfg"},
+            {"-lib", "util", "util_pkg", "work.tb(sim)"},
+            {"-lib", "my.lib", "tb"},
+            {"-L", "zz", "-L", "util", "-L=yy", "work.tb"},
+            {"-coverage", "-lvdcover", "sb", "-lvdcover", "t", "-lvdcoverfile=x y.ncdb", "tb"},
+            {"-coverage", "-lvdcover", "nonsense", "tb"},
+            {"-lvdcover", "sb", "tb"},
+            {"-sdfmin", "/tb/u=a b.sdf", "-sdfmax", "c=d=e.sdf", "-sdftyp", "x.sdf", "tb"},
+            {"-gWIDTH=1", "-gwidth=2", "-g/tb/WIDTH=3", "-gu.WIDTH=4", "-GWIDTH=5", "tb"},
+            {"-gWIDTH=1", "-g/tb/WIDTH=3", "tb"},
+            {"-gWIDTH=16#1F#", "-gTITLE=16#1F#", "-gOFFSET=-3", "tb"},
+            {"-gTITLE=\"a \"\"b\"\" \"", "-gPERIOD=3 ns", "-gMODE=fast", "-gLEVEL='0'", "tb"},
+            {"-gTITLE=", "tb"},
+            {"-gTITLE=\"16#1F#\"", "-gINIT=x\"5A\"", "-gGAIN=2.5", "-gON_OFF=true", "tb"},
+            {"-t", "1ps", "-GNAME=\"x {y\"", "+notimingchecks", "-lvdarrays", "-sv_seed", "3", "-gui", "tb"},
+            {"-pli", "C:\\a b\\x.dll", "-title", "", "tb", "-voptargs=+acc", "tb_cfg"},
+        };
+        for (const bool declared : {false, true})
+            for (const QStringList& w : commands) {
+                StartSimDialog d(someLibraries());
+                if (declared)
+                    d.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
+                d.setWords(w);
+                const QString text = w.join('|') + "  ->  " + d.words().join('|');
+                QVERIFY2(meaning(d.words()) == meaning(w),
+                         qPrintable(text + "\n" + meaning(w) + "\n" + meaning(d.words())));
+                const QStringList once = d.words();
+                d.setLibraries({}, {}); // the dialog fills itself again
+                QCOMPARE(meaning(d.words()), meaning(once));
+                d.setWords(once);
+                QCOMPARE(d.words(), once);
+            }
+
+        // every -do is in the command, and every top keeps its library
+        StartSimDialog d(someLibraries());
+        d.setWords({"-do", "a.do", "-do", "b.do", "work.tb", "util.util_pkg"});
+        QCOMPARE(d.words(), QStringList({"-do", "a.do", "-do", "b.do", "work.tb", "util.util_pkg"}));
+        QCOMPARE(d.startupEdit()->text(), QStringLiteral("a.do"));
+        QCOMPARE(d.extraEdit()->text(), QStringLiteral("-do b.do"));
+        QCOMPARE(d.topsEdit()->text(), QStringLiteral("tb util.util_pkg"));
+        QCOMPARE(d.problem(), QString()); // no vsim to ask here
+        d.setWords({"work.tb", "util.nothing"});
+        QVERIFY2(d.problem().contains("util has no design unit nothing"), qPrintable(d.problem()));
+    }
+
     void valuesOfGenericsAreChecked() {
         StartSimDialog d(someLibraries());
-        d.setWords({"work.tb"});
+        d.chooseUnit("work.tb");
         d.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
         QVERIFY(d.generics()->setValue("WIDTH", "0"));
         QVERIFY2(d.problem().startsWith("WIDTH"), qPrintable(d.problem()));
@@ -480,6 +550,138 @@ private slots:
         put("mine/notes.txt", "keep");
         QVERIFY(!w.flow()->deleteLibrary("mine"));
         QVERIFY(QFileInfo::exists("mine/notes.txt"));
+    }
+
+    void librariesAreNotDeletedWhileSomethingUsesThem() {
+        Folder f;
+        NEED_NVC(f);
+        QByteArray files;
+        for (int i = 0; i < 12; ++i) {
+            const QString name = QStringLiteral("p%1.vhd").arg(i);
+            put(name, qPrintable(QStringLiteral("package p%1 is end package;\n").arg(i)));
+            files += "file = " + name.toUtf8() + "\n";
+        }
+        put("loop.vhd", "entity tb is end; architecture a of tb is begin process begin loop\n"
+                        "  wait for 1 ns; end loop; end process; end;\n");
+        put("demo.lvdproj",
+            "[project]\ntimeout = 60\n[library work]\n" + files + "file = loop.vhd\n[test t]\ntop = tb\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        QVERIFY(w.openProject("demo.lvdproj"));
+        ProjectSession* s = w.project();
+        int asked = 0;
+        std::function<void()> meanwhile;
+        w.flow()->setQuestion([&](const QString&) {
+            ++asked;
+            if (meanwhile)
+                meanwhile();
+            return true;
+        });
+        const auto units = [&] {
+            return QDir(s->dir() + "/lvdsim_libs/work").entryList({"WORK.*"}, QDir::Files).size();
+        };
+        const auto refused = [&](const char* why) {
+            const qsizetype before = units();
+            return w.flow()->libraryActionBlocker("deleteLibrary", "work", {}).contains(why) &&
+                   w.flow()->libraryActionBlocker("recompileUnit", "work", "tb").contains(why) &&
+                   !w.flow()->deleteLibrary("work") && units() >= before;
+        };
+        using lvd::tools::build::Mode;
+        QVERIFY(s->compile(Mode::All));
+        QVERIFY(refused("compilation"));
+        QVERIFY(s->waitForCompile());
+        const qsizetype all = units();
+        QVERIFY(all > 12);
+
+        QVERIFY(s->runRegression());
+        QVERIFY(refused("regression"));
+        s->cancelRegression();
+        QVERIFY(s->waitForRegression());
+
+        lvd::tools::CompileChoices c;
+        c.library = "other";
+        c.files = {"p1.vhd"};
+        QVERIFY(w.flow()->compile(c));
+        QVERIFY(refused("compilation"));
+        QVERIFY(w.flow()->job()->wait());
+        QCOMPARE(asked, 0);
+
+        // an analysis that starts while the question is open
+        meanwhile = [&] { s->compile(Mode::All); };
+        QVERIFY(!w.flow()->deleteLibrary("work"));
+        QCOMPARE(asked, 1);
+        QVERIFY(s->waitForCompile());
+        QCOMPARE(units(), all);
+        QCOMPARE(s->lastCompileFailures(), 0);
+        meanwhile = nullptr;
+        QVERIFY2(w.flow()->deleteLibrary("work"), qPrintable(w.transcript()->text()));
+        QCOMPARE(units(), 0);
+    }
+
+    void aCompilationKeepsItsFolder() {
+        Folder f;
+        NEED_NVC(f);
+        const QString first = QDir::currentPath();
+        QByteArray slow;
+        for (int i = 0; i < 1500; ++i) {
+            const QByteArray e = "e" + QByteArray::number(i);
+            slow += "entity " + e + " is end; architecture a of " + e + " is begin end;\n";
+        }
+        put("a.vhd", slow);
+        put("b.v", "module from_first; endmodule\n");
+        put("c.vhd", "entity c is end;\nnonsense\n");
+        put("second/b.v", "module from_second; endmodule\n");
+        put("second/p.lvdproj", "[project]\nname = e\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        QVERIFY(w.flow()->createLibrary("mine"));
+        QVERIFY(QDir().mkpath("second/mine"));
+        lvd::tools::CompileChoices c;
+        c.library = "mine";
+        c.files = {"a.vhd", "b.v", "c.vhd"};
+        QVERIFY(w.flow()->compile(c));
+        QVERIFY(w.openProject("second/p.lvdproj"));
+        QVERIFY(QDir::currentPath() != first);
+        QVERIFY(w.flow()->job()->wait());
+        QVERIFY(!w.flow()->job()->succeeded()); // c.vhd
+        QVERIFY2(QFileInfo::exists(first + "/mine/MINE.FROM_FIRST"), qPrintable(w.transcript()->text()));
+        QVERIFY(QDir(first + "/second/mine").isEmpty());
+        QVERIFY(!w.flow()->job()->problems().isEmpty());
+        QCOMPARE(w.flow()->job()->problems().front().file, first + "/c.vhd");
+    }
+
+    void librariesOfTheSameNameAndNamesWithDots() {
+        Folder f;
+        NEED_NVC(f);
+        put("elsewhere/_NVC_LIB", "lvdsim\n");
+        put("lvdsim.ini", "[Library]\nwork = elsewhere\n");
+        put("demo.lvdproj", "[project]\nname = d\n[library work]\nfile = src/other.vhd\n");
+        SimWindow w(f.environment(), QDir::current().absoluteFilePath("s.ini"));
+        w.setDialogsEnabled(false);
+        QVERIFY(w.openProject("demo.lvdproj"));
+        QVERIFY(w.project()->compile(lvd::tools::build::Mode::All) && w.project()->waitForCompile());
+        w.flow()->setQuestion([](const QString&) { return true; });
+        QVERIFY(w.flow()->deleteLibrary("work"));
+        QVERIFY(!QFileInfo::exists("lvdsim_libs/work"));
+        QVERIFY(QFileInfo::exists("elsewhere/_NVC_LIB")); // the mapping was about another folder
+        QVERIFY(lvd::tools::readTextFile("lvdsim.ini").value_or("").find("work = elsewhere") !=
+                std::string::npos);
+
+        LibraryPane pane;
+        lvd::tools::LibraryInfo l;
+        l.name = "my.lib";
+        l.units.push_back({});
+        l.units.back().name = "tb";
+        l.units.back().architectures = {"rtl"};
+        pane.setLibraries({l});
+        QSignalSpy spy(&pane, &LibraryPane::actionRequested);
+        QTreeWidgetItem* lib = pane.tree()->topLevelItem(0);
+        for (QTreeWidgetItem* it : {lib, lib->child(0), lib->child(0)->child(0)}) {
+            std::unique_ptr<QMenu> menu(pane.createContextMenu(it));
+            menu->findChild<QAction*>("deleteLibrary")->trigger();
+            QCOMPARE(spy.last().at(1).toString(), QStringLiteral("my.lib"));
+            QCOMPARE(spy.takeLast().at(2).toString(), it == lib ? QString() : QStringLiteral("tb"));
+        }
     }
 
     void verilogTopLevel() {

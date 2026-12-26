@@ -91,6 +91,10 @@ private:
     void addSdfRow(const lvd::tools::SdfChoice& c);
     void refresh();
     QStringList topNames() const;
+    /// A name of the list of top units with its library: the chosen one unless it names another.
+    lvd::tools::DesignUnitName topUnit(const QString& top) const;
+    /// The name stands for this unit of the chosen library.
+    bool isUnit(const QString& top, const QString& unit) const;
 
     Services services_;
     QTabWidget* pages_ = nullptr;

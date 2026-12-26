@@ -121,6 +121,7 @@ struct LoadedProject {
     Project project;
     std::string path; ///< absolute, forward slashes
     std::string dir;  ///< absolute directory of the file: project paths are relative to it
+    std::string text; ///< the file as it was read
     std::vector<ParseMessage> warnings;
     std::string error; ///< empty on success (all parse errors, one per line)
     bool ok() const noexcept { return error.empty(); }

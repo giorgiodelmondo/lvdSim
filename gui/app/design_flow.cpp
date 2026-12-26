@@ -3,6 +3,7 @@
 
 #include "app/compile_dialog.hpp"
 #include "app/compile_job.hpp"
+#include "app/compile_libs_dialog.hpp"
 #include "app/dialog_parts.hpp"
 #include "app/library_dialog.hpp"
 #include "app/library_pane.hpp"
@@ -259,7 +260,10 @@ bool DesignFlow::start(const QStringList& words) {
         return false;
     const lvd::tools::SimChoices c = lvd::tools::simChoices(toStdList(words));
     auto s = openGuiSettings(window_->settingsFile_);
-    s->setValue(choicesKey(QString::fromStdString(c.library), toQtList(c.tops)), words);
+    QStringList tops = toQtList(c.tops);
+    for (QString& t : tops)
+        t = t.section(QLatin1Char('('), 0, 0); // found again by the unit, whatever its architecture
+    s->setValue(choicesKey(QString::fromStdString(c.library), tops), words);
     s->sync();
     return true;
 }
@@ -351,6 +355,12 @@ bool DesignFlow::compileAgain() {
 
 bool DesignFlow::recompileUnit(const QString& library, const QString& unit) {
     finder_.findSource(library, unit, [this, library, unit](const UnitSource& s) {
+        // The answer of nvc comes later than the click.
+        if (const QString why = libraryActionBlocker(QStringLiteral("recompileUnit"), library, unit);
+            !why.isEmpty()) {
+            window_->report(why);
+            return;
+        }
         if (!s.known()) {
             window_->report(
                 tr("the source file of %1.%2 is not known: use Tools > Compile files").arg(library, unit));
@@ -474,30 +484,58 @@ QString DesignFlow::simulationUses(const QString& library) const {
     return {};
 }
 
-bool DesignFlow::deleteLibrary(const QString& name) {
-    if (const QString why = simulationUses(name); !why.isEmpty()) {
-        window_->report(why);
-        return false;
-    }
-    QString path;
-    std::size_t units = 0;
+QString DesignFlow::busyWithLibraries() const {
+    if (window_->project_->regressionPending())
+        return tr("A regression is running");
+    if (job_->running() || window_->project_->compiling() ||
+        (window_->compileDialog_ && window_->compileDialog_->running()))
+        return tr("A compilation is running");
+    return {};
+}
+
+QString DesignFlow::pathOfLibrary(const QString& name) const {
     for (const lvd::tools::LibraryInfo& l : window_->libraryInfos_)
-        if (QString::fromStdString(l.name).compare(name, Qt::CaseInsensitive) == 0) {
-            path = QFileInfo(QString::fromStdString(l.path)).absoluteFilePath();
-            units = l.units.size();
-        }
+        if (QString::fromStdString(l.name).compare(name, Qt::CaseInsensitive) == 0)
+            return QFileInfo(QString::fromStdString(l.path)).absoluteFilePath();
+    return {};
+}
+
+bool DesignFlow::deleteLibrary(const QString& name) {
+    const auto blocked = [this, &name] {
+        const QString why = libraryActionBlocker(QStringLiteral("deleteLibrary"), name, {});
+        if (!why.isEmpty())
+            window_->report(why);
+        return !why.isEmpty();
+    };
+    if (blocked())
+        return false;
+    const QString path = pathOfLibrary(name);
     if (path.isEmpty()) {
         window_->report(tr("there is no library %1").arg(name));
         return false;
     }
+    std::size_t units = 0;
+    for (const lvd::tools::LibraryInfo& l : window_->libraryInfos_)
+        if (QString::fromStdString(l.name).compare(name, Qt::CaseInsensitive) == 0)
+            units = l.units.size();
     if (!confirm(tr("Delete library %1 with %n unit(s)?\n\n%2\n\nThe source files are not touched.", "",
                     static_cast<int>(units))
                      .arg(name, shownPath(path)),
                  tr("&Delete")))
         return false;
+    if (blocked()) // something started while the question was open
+        return false;
+    if (pathOfLibrary(name) != path) {
+        window_->report(tr("library %1 is another one now; nothing was deleted").arg(name));
+        return false;
+    }
+    // lvdsim.ini may map the name to another folder than the open project does.
+    const auto mapped = window_->env_.ctx.libs.pathOf(name.toStdString());
+    const bool mapsHere = mapped && QFileInfo(QString::fromStdString(*mapped)).canonicalFilePath() ==
+                                        QFileInfo(path).canonicalFilePath();
     if (!runPlan(QStringLiteral("vdel"), {QStringLiteral("-lib"), name, QStringLiteral("-all")}))
         return false;
-    return !window_->env_.ctx.libs.pathOf(name.toStdString()) || unmapLibrary(name);
+    return !mapsHere || unmapLibrary(name);
 }
 
 QString DesignFlow::libraryActionBlocker(const QString& action, const QString& library,
@@ -505,9 +543,7 @@ QString DesignFlow::libraryActionBlocker(const QString& action, const QString& l
     if (action == QLatin1String("deleteUnit"))
         return tr("A single unit cannot be deleted: delete the library and compile again");
     if (action == QLatin1String("recompileUnit"))
-        return unit.isEmpty()                                      ? tr("Select a design unit")
-               : job_->running() || window_->project_->compiling() ? tr("A compilation is running")
-                                                                   : QString();
+        return unit.isEmpty() ? tr("Select a design unit") : busyWithLibraries();
     if (action == QLatin1String("simulateWith"))
         return unit.isEmpty() ? tr("Select a design unit") : QString();
     if (action == QLatin1String("unmapLibrary"))
@@ -516,7 +552,9 @@ QString DesignFlow::libraryActionBlocker(const QString& action, const QString& l
                    ? QString()
                    : tr("This library has no mapping in lvdsim.ini");
     if (action == QLatin1String("deleteLibrary"))
-        return library.isEmpty() ? tr("Select a library") : simulationUses(library);
+        return library.isEmpty()                ? tr("Select a library")
+               : !busyWithLibraries().isEmpty() ? busyWithLibraries()
+                                                : simulationUses(library);
     return {};
 }
 

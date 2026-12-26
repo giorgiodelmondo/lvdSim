@@ -94,6 +94,7 @@ add_library(lvdgui_app STATIC
     app/sim_window_wave_restore.cpp
     app/wave_file.cpp
     app/sim_window_help.cpp
+    app/file_writer.cpp
     app/project_session.cpp
     app/project_dialogs.cpp
     app/project_pane.cpp
