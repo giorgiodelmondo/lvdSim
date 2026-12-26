@@ -556,6 +556,27 @@ std::string joinWords(const std::vector<std::string>& words) {
     return out;
 }
 
+// The library a vopt name belongs to: what vopt -work named, else that of its first top level.
+std::string libraryOfOptimized(const std::vector<std::string>& words) {
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        if (words[i] == "-lib" && i + 1 < words.size())
+            return words[i + 1];
+        if (words[i] == "-L")
+            ++i;
+        else if (!words[i].starts_with("-"))
+            return parseDesignUnit(words[i]).library;
+    }
+    return "work";
+}
+
+bool sameLibrary(const std::string& a, const std::string& b, const Context& ctx) {
+    if (lower(a) == lower(b))
+        return true;
+    const auto pathA = resolveLibrary(a, ctx.libs, ctx.dirExists);
+    const auto pathB = resolveLibrary(b, ctx.libs, ctx.dirExists);
+    return pathA && pathB && *pathA == *pathB;
+}
+
 // The vsim arguments with every design unit that is a vopt name replaced by what the name stands for.
 std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args, const Context& ctx) {
     if (ctx.optimized.entries().empty())
@@ -565,10 +586,14 @@ std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args
     const Parsed p = parseArgs(args, vsimOptions(), ctx, false, ignored, &plusargs);
     std::vector<std::string> out = args;
     for (std::size_t k = p.positional.size(); k-- > 0;) {
-        const auto stands = ctx.optimized.pathOf(parseDesignUnit(p.positional[k]).unit);
+        const DesignUnitName given = parseDesignUnit(p.positional[k]);
+        const auto stands = ctx.optimized.pathOf(given.unit);
         if (!stands)
             continue;
         const std::vector<std::string> words = text::splitWords(*stands);
+        const std::string library = !given.library.empty() ? given.library : p.value("-lib");
+        if (!library.empty() && !sameLibrary(library, libraryOfOptimized(words), ctx))
+            continue; // a unit of that name in another library
         const auto at = out.erase(out.begin() + static_cast<std::ptrdiff_t>(p.positionalAt[k]));
         out.insert(at, words.begin(), words.end());
     }
@@ -1127,6 +1152,9 @@ Plan planVopt(std::vector<std::string> args, const Context& ctx) {
     plan.logFile = p.value("-l");
     const std::string work = p.value("-work", "work");
     std::vector<std::string> stands;
+    if (const std::string of = parseDesignUnit(p.positional.front()).library;
+        !of.empty() && p.has("-work") && lower(of) != lower(work))
+        stands.insert(stands.end(), {"-lib", work});
     for (const Option& o : p.options) {
         if (o.name == "-L")
             stands.insert(stands.end(), {"-L", o.values.front()});

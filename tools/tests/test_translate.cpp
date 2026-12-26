@@ -782,6 +782,19 @@ TEST_CASE("vopt names a design for vsim") {
     CHECK_FALSE(planVopt({"top", "-o"}, c).ok());
 }
 
+TEST_CASE("a vopt name belongs to its library") {
+    Context c = makeCtx({"work", "other"});
+    c.optimized.set("tb", planVopt({"work.tb_top", "-o", "tb"}, c).optimized.at(0).second);
+    CHECK(planVsim({"-c", "tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "work.tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "other.tb"}, c).designUnits == Args{"other.tb"});
+    CHECK(planVsim({"-c", "-lib", "other", "tb"}, c).designUnits == Args{"tb"});
+
+    c.optimized.set("tb", planVopt({"-work", "other", "work.tb_top", "-o", "tb"}, c).optimized.at(0).second);
+    CHECK(planVsim({"-c", "other.tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "work.tb"}, c).designUnits == Args{"work.tb"});
+}
+
 TEST_CASE("a script without a design") {
     Context c = makeCtx();
     c.toolExe = "C:/my tools/lvdsim-cli.exe";
