@@ -1011,7 +1011,7 @@ namespace eval ::lvd {
         variable commands [socket 127.0.0.1 $port]
         fconfigure $commands -buffering line -translation lf -encoding utf-8
         puts $commands $remoteKey
-        puts "\n@@lvd${remoteKey}ready"
+        puts "@@lvd${remoteKey}ready"
         flush stdout
         serveLoop
         return
@@ -1029,7 +1029,7 @@ namespace eval ::lvd {
             set resumed 0
             set broke 0
             set code [catch {uplevel #0 $text} result]
-            puts "\n@@lvd${remoteKey}reply [pack $code $result $broke $resumed [list $::now $::deltas]]"
+            puts "@@lvd${remoteKey}reply [pack $code $result $broke $resumed [list $::now $::deltas]]"
             flush stdout
         }
         return {}
@@ -1040,7 +1040,7 @@ namespace eval ::lvd {
     # ends, and with it the run.
     proc callback {script} {
         variable remoteKey
-        puts "\n@@lvd${remoteKey}call [pack $script [list $::now $::deltas]]"
+        puts "@@lvd${remoteKey}call [pack $script [list $::now $::deltas]]"
         flush stdout
         set answer [serveLoop]
         if {$answer eq {}} { exit }
@@ -1144,25 +1144,32 @@ namespace eval ::lvd {
         return $line
     }
 
-    # The next message in the text that has arrived, {} without one; ordinary output before it is printed.
+    # The next message in the text that has arrived, {} without one; ordinary output before it is printed. A
+    # message can follow text in the same line: a design may leave a line without its end.
     proc remoteMessage {} {
         variable remoteBuffer
         variable remoteStop
         variable remoteKey
+        set mark "@@lvd$remoteKey"
         while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
             set line [string range $remoteBuffer 0 $nl-1]
             set remoteBuffer [string range $remoteBuffer $nl+1 end]
-            set line [withoutEcho $line]
+            set message {}
+            if {[set at [string first $mark $line]] >= 0} {
+                set message [string range $line $at+[string length $mark] end]
+                set line [string range $line 0 $at-1]
+            }
+            set shown [withoutEcho $line]
+            if {$shown eq {} && $line ne {} && $at < 0} { continue }   ;# a line sent to the prompt
+            set line $shown
             if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
-            if {[string match "@@lvd$remoteKey*" $line]
-                && [regexp {^(ready|call|reply)(?: (.*))?$} [string range $line 5+[string length $remoteKey] end] \
-                        -> kind text]} {
+            if {[regexp {^(ready|call|reply)(?: (.*))?$} $message -> kind text]} {
+                # Only a prompt: the kernel has found the end of its input there.
+                if {![regexp {^(% )*$} $line]} { puts -nonewline $line; flush stdout }
                 set remoteStop 0
                 return [list $kind [unpack $text]]
             }
-            # The line end in front of a message is not the simulator's.
-            if {$line eq {} && [string match "@@lvd$remoteKey*" $remoteBuffer]} { continue }
-            set remoteStop [regexp {^(\S+( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped")} $line]
+            set remoteStop [regexp {\S( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped"} $line]
             puts $line
         }
         return {}
@@ -1216,7 +1223,7 @@ namespace eval ::lvd {
         catch {remoteRead $channel}
         while {[remoteMessage] ne {}} {}
         set rest [withoutEcho $remoteBuffer]
-        if {$rest ni {{} "% "} && ![string match "@@lvd*" $rest]} { puts $rest }
+        if {$rest ni {{} "% "} && ![string match "@@lvd*" $rest]} { puts -nonewline $rest; flush stdout }
         set remoteBuffer {}
         catch {close $channel}
         return

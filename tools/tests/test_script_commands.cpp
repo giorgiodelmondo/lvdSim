@@ -684,6 +684,38 @@ TEST_CASE("blank lines of a loaded design are kept") {
     CHECK(has(r, "a\n\nb\n\n\nc\n"));
 }
 
+TEST_CASE("a design that a script loads prints like one on the command line") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("w.sv",
+               "`timescale 1ns/1ns\nmodule w; integer n; initial begin n = 0; #1 $display(\"a\"); "
+               "$display(\"\"); $write(\"part\"); "
+               "#1 n = 1; $write(\" of\"); #1 $display(\" a line\"); $display(\"\\n\"); $write(\"tail\"); "
+               "end endmodule\n");
+    REQUIRE(s.sb.run("vlog", {"-sv", "w.sv"}).exitCode == 0);
+    const std::string script =
+        "puts one; when {/n = 1} {puts <when>}; run 1 ns; puts <1>; run 1 ns; puts {}; "
+        "transcript file log.txt; run 1 ns; puts <3>; transcript file {}; puts end; quit -f";
+    const auto log = [&s] {
+        std::ifstream in(s.sb.dir / "log.txt", std::ios::binary);
+        std::stringstream t;
+        t << in.rdbuf();
+        return t.str();
+    };
+    const auto here = s.run(script, {"work.w"});
+    INFO(here.output);
+    if (!has(here, "a\n\npart<1>\n"))
+        SKIP("this nvc does not keep the order of its output: " + s.sb.nvc.exe);
+    CHECK(has(here, "a\n\npart<1>\n of<when>\n\n a line\n\n\ntail<3>\nend\n"));
+    CHECK(log() == " a line\n\n\ntail<3>\n");
+    const auto loaded = s.run("vsim work.w; " + script, {});
+    INFO(loaded.output);
+    CHECK(loaded.output == here.output);
+    CHECK(log() == " a line\n\n\ntail<3>\n");
+}
+
 namespace {
 
 // Starts lvdsim-cli vsim and ends that one process from outside.
