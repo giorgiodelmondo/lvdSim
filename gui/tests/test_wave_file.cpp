@@ -411,6 +411,46 @@ private slots:
         QVERIFY(std::abs(t.w.wave()->view().endTime() - 60) < 0.5);
     }
 
+    void aScriptWithMoreThanRows() {
+        Window t;
+        const auto said = [&](const QString& text) { return t.w.transcript()->text().contains(text); };
+        write(t.file("a.vcd"), vcd(20));
+        write(t.file("inner.do"), "delete wave /tb/clk\n");
+        write(t.file("all.do"), "onerror {\n  resume\n}\nquietly set x 1\nadd wave /tb/clk; add wave \\\n"
+                                "  /tb/dut/count\nadd wave /nosuch\nwave cursor add -time 30ns -name here\n"
+                                "run 100 ns\nset y 2\ndo {" +
+                                    t.file("inner.do").toUtf8() + "}\nwrite format wave {" +
+                                    t.file("out.do").toUtf8() + "}\nrun -all\nadd wave /tb/clk\nquit -f\n" +
+                                    "add wave /tb/clk\n");
+        QVERIFY(t.w.openWaveFile(t.file("a.vcd")));
+        t.w.show();
+        t.w.sendCommand("do {" + t.file("all.do") + "}; add wave /tb/clk");
+        QCOMPARE(t.w.wave()->rowCount(), 2); // nothing after quit
+        QVERIFY(said("line 7: no signal matches"));
+        QVERIFY(said("because they need a simulation: run, set"));
+        QVERIFY(said("Wave format written to"));
+        QFile out(t.file("out.do"));
+        QVERIFY(out.open(QIODevice::ReadOnly));
+        const QByteArray text = out.readAll();
+        QVERIFY(text.contains("/tb/dut/count"));
+        QVERIFY(!text.contains("/tb/clk"));
+        QVERIFY(text.contains("here"));
+        QVERIFY(t.w.isVisible());
+        QTRY_VERIFY(!t.w.isVisible());
+
+        t.w.show();
+        t.w.sendCommand("write format list x");
+        QVERIFY(said("usage: write format wave FILE"));
+        write(t.file("loop.do"), "do {" + t.file("loop.do").toUtf8() + "}\n");
+        t.w.sendCommand("do {" + t.file("loop.do") + "}");
+        QVERIFY(said("scripts call each other"));
+        t.w.sendCommand("do {" + t.file("none.do") + "}");
+        QVERIFY(said("cannot read"));
+        t.w.sendCommand("quit -sim");
+        QVERIFY(!t.w.waveFileOpen());
+        QVERIFY(t.w.isVisible());
+    }
+
     void aSimulationBeforeAndAfter() {
         AnalysedDesign d;
         if (!d.prepare(kDesign))

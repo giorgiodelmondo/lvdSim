@@ -19,6 +19,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDockWidget>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
@@ -49,26 +50,140 @@ void SimWindow::viewNotice(const QStringList& words) {
         }
 }
 
+namespace {
+QStringList commandWords(const QString& command) {
+    QStringList l;
+    for (const std::string& s : lvd::wave::parseTclList(command.toStdString()))
+        l << QString::fromStdString(s);
+    return l;
+}
+} // namespace
+
+SimWindow::FileCommand SimWindow::waveFileCommandWords(const QStringList& words, bool typed) {
+    const QString first = words.value(0);
+    if (first.isEmpty() || first.startsWith(QLatin1Char('#')))
+        return FileCommand::Done;
+    if (first == QLatin1String("do") && words.size() >= 2)
+        return runWaveFileScript(words[1]);
+    if (first == QLatin1String("write") && words.value(1) == QLatin1String("format")) {
+        writeFormatCommand(words);
+        return FileCommand::Done;
+    }
+    if (first == QLatin1String("quit") || first == QLatin1String("exit")) {
+        if (words.contains(QStringLiteral("-sim"))) { // ends what is shown, not the program
+            closeWaveFile();
+            return FileCommand::Quit;
+        }
+        if (!typed || words.contains(QStringLiteral("-f")) || words.contains(QStringLiteral("-force")))
+            waveUserEdited_ = false; // no question
+        QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
+        return FileCommand::Quit;
+    }
+    return windowCommand(words, !typed) ? FileCommand::Done : FileCommand::Unknown;
+}
+
 void SimWindow::waveFileCommand(const QString& line, bool typed) {
     transcript_->appendNote("> " + line.trimmed());
     for (const QString& command : splitCommandLine(line)) {
-        const QStringList words = [&] {
-            QStringList l;
-            for (const std::string& s : lvd::wave::parseTclList(command.toStdString()))
-                l << QString::fromStdString(s);
-            return l;
-        }();
-        const QString first = words.value(0);
-        if (first.isEmpty() || first.startsWith(QLatin1Char('#')))
-            continue;
-        if (first == QLatin1String("do") && words.size() >= 2)
-            loadWaveFormat(words[1]);
-        else if (!windowCommand(words, !typed))
+        const QStringList words = commandWords(command);
+        const FileCommand r = waveFileCommandWords(words, typed);
+        if (r == FileCommand::Quit)
+            return;
+        if (r == FileCommand::Unknown)
             transcript_->appendNote(tr("** %1 needs a simulation: a waveform file is open (Simulation > "
                                        "Start simulation...). Here "
-                                       "work: add, delete, wave, configure wave, view, do")
-                                        .arg(first));
+                                       "work: add, delete, wave, configure wave, view, do, write format "
+                                       "wave, quit")
+                                        .arg(words.value(0)));
     }
+}
+
+void SimWindow::writeFormatCommand(const QStringList& words) {
+    QStringList rest;
+    for (qsizetype i = 2; i < words.size(); ++i) {
+        if (words[i] == QLatin1String("-window"))
+            ++i;
+        else
+            rest << words[i];
+    }
+    if (rest.size() != 2 || rest[0] != QLatin1String("wave")) {
+        transcript_->appendNote(tr("** usage: write format wave FILE"));
+        return;
+    }
+    if (saveWaveFormat(rest[1]))
+        transcript_->appendNote(tr("Wave format written to %1").arg(rest[1]));
+}
+
+SimWindow::FileCommand SimWindow::runWaveFileScript(const QString& path) {
+    QFile f(path);
+    if (scriptDepth_ >= 10 || !f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        report(scriptDepth_ >= 10
+                   ? tr("do %1: scripts call each other without end").arg(path)
+                   : tr("The wave format was not loaded: cannot read %1: %2").arg(path, f.errorString()));
+        return FileCommand::Done;
+    }
+    const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+    f.close();
+
+    // Rows and view commands that follow each other are applied together, on the lines they have in the file
+    // (for the messages).
+    QString batch;
+    qsizetype batchLines = 0;
+    bool haveBatch = false;
+    const auto flush = [&] {
+        if (haveBatch)
+            applyWaveFormat(batch.toStdString(), path);
+        batch.clear();
+        batchLines = 0;
+        haveBatch = false;
+    };
+    // Settings of the window and the shell that format files carry, without a meaning here.
+    static const QStringList silent = {"onerror", "onbreak", "quietly", "update", "TreeUpdate", "noview"};
+    QStringList passedOver;
+    ++scriptDepth_;
+    FileCommand result = FileCommand::Done;
+    QString part;
+    qsizetype start = 0;
+    for (qsizetype i = 0; i < lines.size() && result != FileCommand::Quit; ++i) {
+        if (part.isEmpty())
+            start = i;
+        part += lines[i];
+        if (i + 1 < lines.size() && !tclCommandComplete(part)) {
+            part += QLatin1Char('\n');
+            continue;
+        }
+        for (const QString& command : splitCommandLine(std::exchange(part, {}))) {
+            const QStringList words = commandWords(command);
+            std::vector<std::string> w;
+            for (const QString& s : words)
+                w.push_back(s.toStdString());
+            if ((words.value(0) == QLatin1String("add") && words.value(1) == QLatin1String("wave")) ||
+                lvd::wave::isViewCommand(w)) {
+                for (; batchLines < start; ++batchLines)
+                    batch += QLatin1Char('\n');
+                QString one = command; // on one line, which leaves room for a second one after ';'
+                one.replace(QStringLiteral("\\\n"), QStringLiteral(" "));
+                batch += one + QLatin1Char('\n');
+                batchLines += one.count(QLatin1Char('\n')) + 1;
+                haveBatch = true;
+                continue;
+            }
+            if (words.isEmpty() || words[0].startsWith(QLatin1Char('#')) || silent.contains(words[0]))
+                continue;
+            flush();
+            result = waveFileCommandWords(words, false);
+            if (result == FileCommand::Quit)
+                break;
+            if (result == FileCommand::Unknown && !passedOver.contains(words[0]))
+                passedOver << words[0];
+        }
+    }
+    flush();
+    --scriptDepth_;
+    if (!passedOver.isEmpty())
+        transcript_->appendNote(tr("** %1: passed over, because they need a simulation: %2")
+                                    .arg(path, passedOver.join(QStringLiteral(", "))));
+    return result == FileCommand::Quit ? result : FileCommand::Done;
 }
 
 // ---------------------------------------------------------------------------------------------

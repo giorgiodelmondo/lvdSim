@@ -56,6 +56,7 @@ All notable changes to this project are documented here. The format follows
 - `do` and `-do` accept scripts with accented letters in their names and contents (UTF-8 or the encoding of the system).
 - GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.
 - GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
+- Rows of signals with escaped names (`\a.b`, `\x/y`) were lost when a saved wave format was loaded.
 
 ## [0.2.1] - 2026-12-25
 

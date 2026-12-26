@@ -102,8 +102,11 @@ bool SimWindow::loadWaveFormat(const QString& path) {
         report(tr("The wave format was not loaded: no signals are known yet, start a simulation first"));
         return false;
     }
+    return applyWaveFormat(f.readAll().toStdString(), path);
+}
+
+bool SimWindow::applyWaveFormat(const std::string& script, const QString& path) {
     applyingScript_ = true; // rows that come from a file are not lost with the window
-    const std::string script = f.readAll().toStdString();
     makeRoomForScript([&](lvd::wave::DisplayModel& m) {
         return lvd::wave::importDoScript(script, m, wave_->space()).rowsAdded;
     });

@@ -368,7 +368,8 @@ above); **Stop** breaks a run first, then exits the simulator, and asks Wait or 
 the window; never in headless runs).
 
 `lvdsim-gui FILE.fst|FILE.vcd` (or `-view FILE`, or File > Open waveform file) shows a finished waveform without a simulation; `add`, `delete`,
-`wave`, `configure wave`, `view` and `do` work on it, other commands say that they need a simulation.
+`wave`, `configure wave`, `view`, `do`, `write format wave FILE` and `quit` work on it, other commands say that they need a simulation; a script
+passes them over and names them at its end.
 
 ### Layout and the Library dock (GUI)
 

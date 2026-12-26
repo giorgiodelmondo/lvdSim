@@ -496,6 +496,14 @@ private:
     void addWaveFileActions(QMenu* file);
     void viewNotice(const QStringList& words);
     void waveFileCommand(const QString& line, bool typed);
+    enum class FileCommand { Done, Unknown, Quit };
+    /// One command while a waveform file is open and nothing simulates.
+    FileCommand waveFileCommandWords(const QStringList& words, bool typed);
+    /// `do FILE` on a waveform file: the rows and the view as loadWaveFormat(), the other commands in their
+    /// order. What needs a simulation is passed over, and told. Quit when the script said so.
+    FileCommand runWaveFileScript(const QString& path);
+    void writeFormatCommand(const QStringList& words);
+    bool applyWaveFormat(const std::string& script, const QString& path); ///< the text of a format file
     void showFileStore(const std::shared_ptr<lvd::wave::WaveStore>& store, bool sameFile);
     void noteFileWarnings(const QStringList& warnings);
     /// The messages not told yet since the file was opened or reloaded by hand; line numbers and counts do
@@ -583,6 +591,7 @@ private:
     bool storeAttached_ = false;
     WaveFile* waveFile_ = nullptr;
     QSet<QString> toldOfFile_;             ///< see untold()
+    int scriptDepth_ = 0;                  ///< scripts that call scripts, see runWaveFileScript()
     QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
     QString waveRowsKey_; ///< the one the present rows were made or restored for (empty: before any)
     bool waveSetupPending_ = false;        ///< its stored setup is still to be shown

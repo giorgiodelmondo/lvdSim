@@ -439,12 +439,18 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
 **File > Open waveform file...** (Ctrl+O), a file dropped on the window, `lvdsim-gui run.fst` or `vsim -view run.vcd` show a finished
 waveform, FST or VCD. Sim and Objects show the hierarchy of the file, and adding rows, cursors, Find value, expressions, compare, the List
 window, layouts and formats work as with a simulation. The status bar says `Waveform file, no simulation`; Run and the step buttons are
-off, and the console takes `add`, `delete`, `wave`, `configure wave`, `view` and `do`.
+off, and the console takes `add`, `delete`, `wave`, `configure wave`, `view`, `do`, `write format wave FILE` and `quit`. A script may hold
+other commands too: they are passed over, and the Transcript names them.
 
 - When the file changes (the simulation that writes it ran again), it is read again by itself once it has stopped growing: rows, cursors
   and zoom stay. **File > Reload when the file changes** switches that off, **Reload waveform file** does it by hand. A file that cannot be
   read, for example because it is not finished, leaves the old data in the window, with a line in the Transcript.
-- Opening another file keeps the rows if it has at least one of their signals (another run of the same design), else the window starts empty.
+- Each file has rows of its own, which come back when it is opened again. A file opened for the first time keeps the present rows if it has
+  at least one of their signals (another run of the same design), else the window starts empty.
+- A VCD file that was cut, for example because the simulation was killed, is shown up to the last whole line, with a warning. Warnings
+  are also given for a missing time unit, for times and numbers out of range, and for other oddities that leave the data usable.
+- A dataset with a finer time unit than the shown file has its times rounded for the display, with a warning; next to a file with a fine
+  unit they are exact again.
 - More files on the command line, or dropped together, are datasets next to the first one. While a simulation runs, a file is opened as a
   dataset too.
 - Starting a simulation closes the file. The rows stay, so a recorded run and a new one can be looked at with the same rows.
@@ -977,7 +983,8 @@ You do not need a file only to find the window as you left it: rows, cursors, zo
 design and each waveform file, and come back at its next start (**File > Restore the wave window of each design** switches it off). Rows
 that a startup script adds take the place of the restored ones, and so do the rows of a `do wave.do` as long as you have not changed the
 restored ones. When the window closes with changed rows, the question offers **Keep for the next start** beside saving to a file; with
-Discard the design comes back as it was before. The last 20 designs are kept.
+Discard the design comes back as it was before. The last 20 designs are kept, each with up to 32 KB of (packed) rows, which is some
+thousand; for more, save a wave format.
 
 Loading it into a fresh session of the same design (the transcript says `Loaded 10 row(s) from ...mixed_wave.do`) restores all rows:
 
