@@ -606,6 +606,7 @@ public:
     int rowHeight() const noexcept { return kRowHeight; }
     int waveLeft() const noexcept { return nameWidth_ + valueWidth_; }
     void fitWantedWidths();
+    bool applyNameLevels(int levels); ///< true if they changed
     int waveWidth() const;
     /// Y of the top of row in widget coordinates.
     int rowTop(int row) const;
@@ -853,6 +854,7 @@ private:
     QElapsedTimer lastZoomStep_;
     bool holdRange_ = false; ///< the view was set to a range and stays there while data arrives
     int nameLevels_ = 0;
+    bool keepRename_ = false;         ///< setStore() leaves the rename editor open
     bool exporting_ = false;          ///< see exportCopy()
     WaveExportOptions exportOptions_; ///< as last chosen in the dialog
     std::function<bool(QDialog&)> exportRunner_;

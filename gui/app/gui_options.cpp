@@ -4,6 +4,10 @@
 #include "app/about_info.hpp"
 #include "app/wave_file.hpp"
 
+#include <lvdwave/wave_space.hpp>
+
+#include <QFileInfo>
+
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -142,12 +146,19 @@ void takeWaveFiles(GuiOptions& o) {
         else if (a != QLatin1String("-gui"))
             rest << a;
     }
-    if (std::all_of(rest.begin(), rest.end(), looksLikeWaveFile)) {
+    // "work.vcd" may also be the design unit vcd in the library work: a name counts as a file when there is
+    // one, or when it holds a folder, which a design unit cannot.
+    const auto isFile = [](const QString& a) {
+        const QString file = splitDatasetSpec(a).file;
+        return file.contains(QLatin1Char('/')) || file.contains(QLatin1Char('\\')) || QFileInfo::exists(file);
+    };
+    if (std::all_of(rest.begin(), rest.end(), looksLikeWaveFile) &&
+        (rest.isEmpty() || !files.isEmpty() || std::any_of(rest.begin(), rest.end(), isFile))) {
         files << rest;
         if (files.isEmpty())
             return;
         o.vsimArgs.clear();
-        o.waveFile = files.takeFirst();
+        o.waveFile = splitDatasetSpec(files.takeFirst()).file; // the shown file needs no name
         for (qsizetype i = scripts.size(); i-- > 0;)
             o.sends.prepend(scripts[i].endsWith(QLatin1String(".do"), Qt::CaseInsensitive)
                                 ? QStringLiteral("do {%1}").arg(scripts[i])
@@ -199,14 +210,17 @@ QString guiVersionText() {
 }
 
 QString guiHelpText() {
-    QString t = guiVersionText() + QStringLiteral("\n\n"
-                                                  "Usage: lvdsim-gui [options] [vsim options] "
-                                                  "[<library>.]<design unit>\n"
-                                                  "       lvdsim-gui [options] --project FILE.lvdproj\n"
-                                                  "       lvdsim-gui [options] FILE.fst|FILE.vcd ...\n\n"
-                                                  "Words that are not listed here are read as vsim options "
-                                                  "and the design unit to simulate.\n"
-                                                  "Without a design unit the window opens empty.\n\n");
+    QString t =
+        guiVersionText() + QStringLiteral("\n\n"
+                                          "Usage: lvdsim-gui [options] [vsim options] "
+                                          "[<library>.]<design unit>\n"
+                                          "       lvdsim-gui [options] --project FILE.lvdproj\n"
+                                          "       lvdsim-gui [options] FILE.fst|FILE.vcd ...\n\n"
+                                          "Words that are not listed here are read as vsim options "
+                                          "and the design unit to simulate.\n"
+                                          "Without a design unit the window opens empty.\n"
+                                          "-view [NAME=]FILE shows a waveform file of any name; after the "
+                                          "first one they are datasets.\n\n");
     auto section = [&t](const QString& title, Use use) {
         t += title + QLatin1Char('\n');
         for (const Option& opt : optionTable()) {
@@ -226,8 +240,11 @@ QString guiHelpText() {
 }
 
 DatasetSpec splitDatasetSpec(const QString& text) {
+    // Only what can be a name is one: "C:/a=b/run.fst" is a path.
     const qsizetype eq = text.indexOf(QLatin1Char('='));
-    return eq > 0 ? DatasetSpec{text.left(eq), text.mid(eq + 1)} : DatasetSpec{{}, text};
+    return eq > 0 && lvd::wave::WaveSpace::validDatasetName(text.left(eq).toStdString())
+               ? DatasetSpec{text.left(eq), text.mid(eq + 1)}
+               : DatasetSpec{{}, text};
 }
 
 std::optional<LineSpec> splitLineSpec(const QString& text) {

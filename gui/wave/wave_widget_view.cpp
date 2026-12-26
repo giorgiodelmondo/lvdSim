@@ -234,7 +234,7 @@ QString WaveWidget::runViewCommand(const ViewCommand& c) {
     if (c.kind == Kind::Columns) {
         applyColumnWidths(c.nameWidth.value_or(0), c.valueWidth.value_or(0));
         if (c.nameLevels)
-            setNameLevels(*c.nameLevels);
+            applyNameLevels(*c.nameLevels); // for this session: the setting is the user's
         return {};
     }
     if (!store_)
@@ -436,7 +436,9 @@ void WaveWidget::replaceStore(std::shared_ptr<const WaveStore> store) {
     auto back = zoomBack_, forth = zoomForth_;
     ZoomState now = zoomState();
     const bool hold = holdRange_;
+    keepRename_ = true; // the rows stay the same: a name that is being typed too
     setStore(std::move(store));
+    keepRename_ = false;
 
     for (double& t : cursors)
         t = std::round(t * scale);
@@ -468,12 +470,17 @@ void WaveWidget::replaceStore(std::shared_ptr<const WaveStore> store) {
 // Names of the rows
 
 void WaveWidget::setNameLevels(int levels) {
+    if (applyNameLevels(levels))
+        emit nameLevelsChanged(nameLevels_);
+}
+
+bool WaveWidget::applyNameLevels(int levels) {
     levels = std::clamp(levels, 0, kMaxNameLevels);
     if (levels == nameLevels_)
-        return;
+        return false;
     nameLevels_ = levels;
     update();
-    emit nameLevelsChanged(levels);
+    return true;
 }
 
 QString WaveWidget::shownRowName(int rowIndex) const {

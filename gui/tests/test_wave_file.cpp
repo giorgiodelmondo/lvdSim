@@ -191,6 +191,52 @@ private slots:
         QVERIFY(t.w.store() == nullptr);
     }
 
+    void aReloadLeavesTheRenameEditorOpen() {
+        Window t;
+        write(t.file("a.vcd"), vcd(20));
+        t.w.show();
+        QVERIFY(t.w.openWaveFile(t.file("a.vcd")));
+        t.w.sendCommand("add wave -r /*");
+        t.w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&t.w));
+        QVERIFY(t.w.wave()->beginRename(1));
+        auto* editor = t.w.wave()->findChild<QLineEdit*>("renameEditor");
+        QVERIFY(editor != nullptr);
+        editor->setText("half a na");
+        QSignalSpy again(&t.w, &SimWindow::waveFileReloaded);
+        write(t.file("a.vcd"), vcd(30));
+        QVERIFY(again.wait(10000));
+        QCoreApplication::processEvents();
+        QCOMPARE(t.w.wave()->findChild<QLineEdit*>("renameEditor"), editor);
+        QVERIFY(editor->isVisible());
+        QCOMPARE(editor->text(), QString("half a na"));
+        editor->setText("name");
+        QTest::keyClick(editor, Qt::Key_Return);
+        QCOMPARE(QString::fromStdString(t.w.wave()->rowName(1)), QString("name"));
+    }
+
+    void onlyTheMenuStoresTheRowNameSetting() {
+        QTemporaryDir dir;
+        const auto window = [&] {
+            return std::make_unique<SimWindow>(lvd::tools::discoverEnvironment(),
+                                               dir.filePath("settings.ini"));
+        };
+        write(dir.filePath("a.vcd"), vcd(20));
+        write(dir.filePath("w.do"), "add wave /tb/clk\nconfigure wave -signalnamewidth 1\n");
+        auto w = window();
+        w->setDialogsEnabled(false);
+        QVERIFY(w->openWaveFile(dir.filePath("a.vcd")));
+        QMenu menu;
+        w->wave()->populateViewMenu(&menu);
+        menu.findChild<QAction*>("names_2")->trigger();
+        QCOMPARE(w->wave()->nameLevels(), 2);
+        w->sendCommand("do {" + dir.filePath("w.do") + "}");
+        QCOMPARE(w->wave()->nameLevels(), 1); // for this session
+        w->sendCommand("configure wave -signalnamewidth 0");
+        w = window();
+        QCOMPARE(w->wave()->nameLevels(), 2);
+    }
+
     void datasetsFollowTheUnitOfTheFile() {
         Window t;
         write(t.file("a.vcd"), vcd(20, "1ns"));
@@ -266,10 +312,31 @@ private slots:
     }
 
     void theCommandLine() {
-        auto o = parseGuiOptions({"a.fst", "B.VCD", "--dataset", "x=c.fst"});
-        QCOMPARE(o.waveFile, QString("a.fst"));
+        Window t; // for its folder
+        write(t.file("a.fst"), "x");
+        const QString a = t.file("a.fst");
+        auto o = parseGuiOptions({a, "B.VCD", "--dataset", "x=c.fst"});
+        QCOMPARE(o.waveFile, a);
         QCOMPARE(o.datasets, (QStringList{"B.VCD", "x=c.fst"}));
         QVERIFY(o.vsimArgs.isEmpty());
+        // A unit called vcd in a library is no file, until there is one of that name.
+        const QString before = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(t.dir.path()));
+        o = parseGuiOptions({"work.vcd"});
+        QVERIFY(o.waveFile.isEmpty());
+        QCOMPARE(o.vsimArgs, QStringList{"work.vcd"});
+        write("work.vcd", "x");
+        o = parseGuiOptions({"work.vcd"});
+        QCOMPARE(o.waveFile, QString("work.vcd"));
+        QVERIFY(QDir::setCurrent(before));
+        o = parseGuiOptions({"runs/none.vcd"}); // the window says that it is missing
+        QCOMPARE(o.waveFile, QString("runs/none.vcd"));
+        // Names as for datasets.
+        o = parseGuiOptions({"-view", "now=run.fst", "-view", "ref=old.fst"});
+        QCOMPARE(o.waveFile, QString("run.fst"));
+        QCOMPARE(o.datasets, QStringList{"ref=old.fst"});
+        o = parseGuiOptions({"-view", "C:/a=b/run.fst"});
+        QCOMPARE(o.waveFile, QString("C:/a=b/run.fst"));
         o = parseGuiOptions({"-view", "dump", "-do", "wave.do", "-do", "add wave /x", "--send", "view list"});
         QCOMPARE(o.waveFile, QString("dump"));
         QCOMPARE(o.sends, (QStringList{"do {wave.do}", "add wave /x", "view list"}));

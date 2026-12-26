@@ -275,7 +275,8 @@ void WaveWidget::setStore(std::shared_ptr<const WaveStore> store) {
     ++storeRevision_;
     cache_.clear();
     selected_.clear();
-    cancelRename();
+    if (!keepRename_)
+        cancelRename();
     cursors_.clear();
     cursorInfo_.clear();
     activeCursor_ = 0;
