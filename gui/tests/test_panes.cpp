@@ -289,7 +289,8 @@ private slots:
         t.append("half\n% ");
         QCOMPARE(t.text(), QString("line one\nsecond half\n% "));
         t.appendNote("** note");
-        QVERIFY(t.text().endsWith("\n** note\n")); // a note always starts on a fresh line
+        // a note starts on a fresh line, above a prompt that waits
+        QCOMPARE(t.text(), QString("line one\nsecond half\n** note\n% "));
         t.clear();
         QVERIFY(t.text().isEmpty());
     }
