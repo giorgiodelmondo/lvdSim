@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/objects_pane.hpp"
 
+#include "app/declaration_locator.hpp"
+#include "app/objects_rows.hpp"
 #include "app/port_icons.hpp"
 #include "wave/signal_mime.hpp"
 
 #include <lvdwave/memory.hpp>
 
 #include <QApplication>
-#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDrag>
 #include <QFontMetrics>
-#include <QHeaderView>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
@@ -19,20 +19,15 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QTreeWidget>
-#include <QVBoxLayout>
 
 #include <functional>
 
 namespace lvd::gui {
 
 using namespace lvd::wave;
+using namespace objects_rows;
 
 namespace {
-
-constexpr int kPathRole = Qt::UserRole; // dotted store path of a signal
-constexpr int kIsSignalRole = Qt::UserRole + 1;
-constexpr int kModeRole = Qt::UserRole + 2;   // PortMode as int
-constexpr int kMemoryRole = Qt::UserRole + 3; // dotted path of the memory a group item stands for
 
 /// The tree of the pane. A drag is started by the pane (it knows what a scope stands for and draws the
 /// picture).
@@ -101,29 +96,20 @@ ObjectsPane::ObjectsPane(QWidget* parent)
     tree_->setDragEnabled(true);
     tree_->setDragDropMode(QAbstractItemView::DragOnly);
     tree_->setIconSize(QSize(16, 16));
-    tree_->setColumnCount(3);
-    tree_->setHeaderLabels({tr("Name"), tr("Type"), tr("Width")});
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     tree_->setUniformRowHeights(true);
-    tree_->header()->setStretchLastSection(false);
-    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    for (int c = 1; c < tree_->columnCount(); ++c)
-        tree_->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
     // Double-click shows the declaration; Return adds to the wave (ObjectsTree::keyPressEvent). itemActivated
     // is not used: platforms emit it for double-clicks too.
     connect(tree_, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem* item, int) { itemDoubleClicked(item); });
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(2);
-    layout->addWidget(filter_);
-    layout->addWidget(tree_, 1);
+    buildLiveUi();
 }
 
 void ObjectsPane::setStore(const WaveStore* store) {
     store_ = store;
     modes_.clear();
+    regions_.clear();
     rebuild();
 }
 
@@ -139,6 +125,10 @@ void ObjectsPane::rebuild() {
     scopes_ = signals_ = 0;
     memoryOf_.clear();
     memoryItems_.clear();
+    regionItems_.clear();
+    regionRows_.clear();
+    byShellPath_.clear();
+    nextOrder_ = 0;
     if (store_ == nullptr)
         return;
     for (const MemoryInfo& m : findMemories(*store_))
@@ -151,21 +141,34 @@ void ObjectsPane::rebuild() {
         populate(nullptr, kRootScope, false); // the whole hierarchy
         tree_->expandToDepth(1);
     } else {
+        regionItems_.insert(regionOf(*store_, id), nullptr);
         populate(nullptr, id, true); // the signals of one scope, with its sub-scopes below
         tree_->expandToDepth(0);
     }
     for (QTreeWidgetItem* m : std::as_const(memoryItems_))
         m->setExpanded(false); // thousands of elements stay out of the way until asked for
-    setFilter(filter_->text());
+    regionItems_.remove(QString());
+    for (auto it = regionItems_.constBegin(); it != regionItems_.constEnd(); ++it)
+        if (regions_.contains(it.key()))
+            attachRegion(it.key());
+    filterAll();
+    resort();
+    scheduleAsking();
 }
 
 void ObjectsPane::populate(QTreeWidgetItem* parent, ScopeId scope, bool ownSignals) {
     const Scope& sc = store_->scope(scope);
     for (ScopeId c : sc.children) {
-        auto* item = parent != nullptr ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
+        auto* item = parent != nullptr ? new ObjectsItem(parent) : new ObjectsItem(tree_);
         item->setText(0, QString::fromStdString(store_->scope(c).name));
         item->setText(1, tr("scope"));
         item->setData(0, kIsSignalRole, false);
+        item->setData(0, kOrderRole, nextOrder_++);
+        const QString region = regionOf(*store_, c);
+        if (region.endsWith(QLatin1Char('/'))) { // a record belongs to the region it is declared in
+            item->setData(0, kRegionRole, region);
+            regionItems_.insert(region, item);
+        }
         ++scopes_;
         populate(item, c, true);
     }
@@ -177,22 +180,29 @@ void ObjectsPane::populate(QTreeWidgetItem* parent, ScopeId scope, bool ownSigna
         if (const auto mem = memoryOf_.constFind(id); mem != memoryOf_.constEnd()) {
             QTreeWidgetItem*& group = memoryItems_[mem.value()];
             if (group == nullptr) {
-                group = parent != nullptr ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
+                group = parent != nullptr ? new ObjectsItem(parent) : new ObjectsItem(tree_);
                 const qsizetype dot = mem.value().lastIndexOf('.');
                 group->setText(0, dot < 0 ? mem.value() : mem.value().mid(dot + 1));
                 group->setText(1, tr("memory"));
                 group->setData(0, kIsSignalRole, false);
                 group->setData(0, kMemoryRole, mem.value());
-                group->setIcon(0, portModeIcon(portModeFromDirection(store_->entry(id).direction())));
+                const PortMode mode = portModeFromDirection(store_->entry(id).direction());
+                group->setIcon(0, portModeIcon(mode));
+                group->setData(0, kModeRole, static_cast<int>(mode));
+                group->setData(0, kOrderRole, nextOrder_++);
+                byShellPath_.insert(shellPathOfStoreSignal(mem.value()), group);
             }
             under = group;
         }
-        auto* item = under != nullptr ? new QTreeWidgetItem(under) : new QTreeWidgetItem(tree_);
+        auto* item = under != nullptr ? new ObjectsItem(under) : new ObjectsItem(tree_);
         item->setText(0, QString::fromStdString(store_->entry(id).name()));
         item->setText(1, kindName(s.kind()));
         item->setText(2, s.kind() == SignalKind::Logic ? QString::number(s.width()) : QString());
         item->setData(0, kPathRole, QString::fromStdString(store_->pathOf(id)));
         item->setData(0, kIsSignalRole, true);
+        item->setData(0, kOrderRole, nextOrder_++);
+        if (under == parent) // not a word of a memory
+            byShellPath_.insert(shellPathOfStoreSignal(item->data(0, kPathRole).toString()), item);
         applyMode(item, portModeOf(item->data(0, kPathRole).toString()));
         ++signals_;
     }
@@ -343,15 +353,19 @@ bool ObjectsPane::startSignalDrag() {
     return true;
 }
 
-void ObjectsPane::collect(QTreeWidgetItem* item, QStringList& out) const {
+void ObjectsPane::collect(const QTreeWidgetItem* item, QStringList& out, bool shellPaths) const {
     if (item->isHidden())
         return;
+    if (shellPaths && !shellPathOf(item).isEmpty()) {
+        out << shellPathOf(item);
+        return;
+    }
     if (item->data(0, kIsSignalRole).toBool()) {
         out << item->data(0, kPathRole).toString();
         return;
     }
     for (int i = 0; i < item->childCount(); ++i)
-        collect(item->child(i), out);
+        collect(item->child(i), out, shellPaths);
 }
 
 QStringList ObjectsPane::selectedSignalPaths() const {
@@ -367,30 +381,40 @@ QStringList ObjectsPane::selectedSignalPaths() const {
     return out;
 }
 
-bool ObjectsPane::applyFilter(QTreeWidgetItem* item, const QString& pattern) {
-    if (item->data(0, kIsSignalRole).toBool()) {
-        const bool match = pattern.isEmpty() ||
-                           QRegularExpression::fromWildcard(pattern, Qt::CaseInsensitive,
-                                                            QRegularExpression::UnanchoredWildcardConversion)
-                               .match(item->text(0))
-                               .hasMatch();
+bool ObjectsPane::applyFilter(QTreeWidgetItem* item, const QRegularExpression* pattern) {
+    const bool signal = item->data(0, kIsSignalRole).toBool();
+    if (signal || item->data(0, kObjectRole).isValid()) {
+        const bool match =
+            kindShown(item) && (pattern == nullptr || pattern->match(item->text(0)).hasMatch());
         item->setHidden(!match);
         return match;
     }
     bool any = false;
     for (int i = 0; i < item->childCount(); ++i)
         any = applyFilter(item->child(i), pattern) || any;
-    item->setHidden(!pattern.isEmpty() && !any);
-    if (!pattern.isEmpty() && any)
+    const bool filtered = pattern != nullptr || kinds_ != kAllKinds;
+    // An instance whose objects are not known yet stays: once it is on view they are asked for.
+    const QString region = item->data(0, kRegionRole).toString();
+    const bool open = live_ && !region.isEmpty() && !regions_.contains(region);
+    item->setHidden(filtered && !any && !open);
+    if (pattern != nullptr && any)
         item->setExpanded(true);
-    return any;
+    return any || open;
+}
+
+void ObjectsPane::filterAll() {
+    const QString text = filter_->text().trimmed();
+    const QRegularExpression pattern = QRegularExpression::fromWildcard(
+        text, Qt::CaseInsensitive, QRegularExpression::UnanchoredWildcardConversion);
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        applyFilter(tree_->topLevelItem(i), text.isEmpty() ? nullptr : &pattern);
 }
 
 void ObjectsPane::setFilter(const QString& text) {
     if (filter_->text() != text)
-        filter_->setText(text);
-    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
-        applyFilter(tree_->topLevelItem(i), text.trimmed());
+        filter_->setText(text); // comes back here
+    filterAll();
+    scheduleAsking();
 }
 
 int ObjectsPane::visibleSignalCount() const {
@@ -426,63 +450,15 @@ QString ObjectsPane::declarationPathOf(const QTreeWidgetItem* item) const {
 
 void ObjectsPane::itemDoubleClicked(QTreeWidgetItem* item) {
     const QString path = declarationPathOf(item);
-    if (path.isEmpty())
+    const QString object = path.isEmpty() ? shellPathOf(item) : QString();
+    if (path.isEmpty() && object.isEmpty())
         return; // a scope: the tree expands or collapses it
     if (declarationGate_ && !declarationGate_().isEmpty())
         return;
-    emit viewDeclarationRequested(path);
-}
-
-QMenu* ObjectsPane::createContextMenu() {
-    auto* menu = new QMenu(this);
-    menu->setObjectName("objectsContextMenu");
-    const QStringList selected = selectedSignalPaths();
-    const QString declPath = declarationPathOf(tree_->currentItem());
-    QAction* decl = menu->addAction(tr("View Declaration"));
-    decl->setObjectName("viewDeclaration");
-    const QString why = declarationGate_ ? declarationGate_() : QString();
-    decl->setEnabled(!declPath.isEmpty() && why.isEmpty());
-    decl->setToolTip(declPath.isEmpty() ? tr("Select a signal") : why);
-    connect(decl, &QAction::triggered, this, [this, declPath] { emit viewDeclarationRequested(declPath); });
-    menu->addSeparator();
-    QAction* add = menu->addAction(tr("Add to Wave"));
-    add->setObjectName("addToWave");
-    add->setEnabled(!selected.isEmpty());
-    connect(add, &QAction::triggered, this, [this] { activate(selectedSignalPaths()); });
-    QAction* list = menu->addAction(tr("Add to List"));
-    list->setObjectName("addToList");
-    list->setEnabled(!selected.isEmpty());
-    connect(list, &QAction::triggered, this, [this] {
-        const QStringList paths = selectedSignalPaths();
-        if (!paths.isEmpty())
-            emit addToList(paths);
-    });
-    const QString mem = currentMemoryPath();
-    QAction* open = menu->addAction(tr("Add to Memory"));
-    open->setObjectName("openMemory");
-    open->setEnabled(!mem.isEmpty());
-    open->setToolTip(mem.isEmpty() ? tr("Only for memories (arrays of words)")
-                                   : tr("Show %1 in the Memory window").arg(mem));
-    connect(open, &QAction::triggered, this, [this, mem] { emit openMemory(mem); });
-    QAction* copy = menu->addAction(tr("Copy Path"));
-    copy->setObjectName("copyPath");
-    const QString one = declPath.isEmpty() ? QString() : addWavePathFromStorePath(declPath);
-    copy->setEnabled(!selected.isEmpty() || !one.isEmpty());
-    connect(copy, &QAction::triggered, this, [this, one] {
-        QStringList paths;
-        for (const QTreeWidgetItem* it : tree_->selectedItems()) {
-            const QString d = declarationPathOf(it);
-            if (!d.isEmpty() && !paths.contains(addWavePathFromStorePath(d)))
-                paths << addWavePathFromStorePath(d);
-        }
-        if (paths.isEmpty() && !one.isEmpty())
-            paths << one;
-        QApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
-    });
-    menu->addSeparator();
-    connect(menu->addAction(tr("Expand all")), &QAction::triggered, tree_, &QTreeWidget::expandAll);
-    connect(menu->addAction(tr("Collapse all")), &QAction::triggered, tree_, &QTreeWidget::collapseAll);
-    return menu;
+    if (path.isEmpty())
+        emit viewObjectDeclarationRequested(object);
+    else
+        emit viewDeclarationRequested(path);
 }
 
 void ObjectsPane::contextMenuEvent(QContextMenuEvent* e) {

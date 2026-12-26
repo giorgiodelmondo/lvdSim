@@ -2,6 +2,7 @@
 #pragma once
 
 #include "sim/parsers/json_replies.hpp"
+#include "sim/parsers/object_replies.hpp"
 
 #include <QIcon>
 #include <QPixmap>
@@ -18,6 +19,9 @@ QIcon portModeIcon(PortMode mode);
 
 /// The icon as a pixmap of `size` logical pixels (tests, legends in docs).
 QPixmap portModePixmap(PortMode mode, int size, qreal devicePixelRatio = 1.0);
+
+/// The icon of an object that is no signal: G generic, P parameter, C constant, L localparam, V variable.
+QIcon objectKindIcon(SimObject::Kind kind);
 
 /// "input port", "output port", "inout port", "buffer port", "internal signal", "direction not known".
 QString portModeText(PortMode mode);

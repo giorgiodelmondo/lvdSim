@@ -58,6 +58,7 @@ add_library(lvdgui_app STATIC
     app/console_input.cpp
     app/transcript_widget.cpp
     app/objects_pane.cpp
+    app/objects_pane_live.cpp
     app/port_icons.cpp
     app/library_pane.cpp
     app/structure_pane.cpp
