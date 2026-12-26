@@ -255,7 +255,12 @@ TEST_CASE("wave space: names, datasets and time units") {
     CHECK(fine.value().timescaleExponent() == -15);
     CHECK(fine.value().endTime() == 7000);
     CHECK(fine.value().signal(fine.value().findSignal("tb.y")).time(1) == 5000);
-    auto coarse = retimeStore(fine.value(), -9);
+    std::uint64_t rounded = 0;
+    auto coarse = retimeStore(fine.value(), -9, &rounded);
+    CHECK(rounded > 0);
+    rounded = 1;
+    CHECK(retimeStore(*ps, -15, &rounded).ok());
+    CHECK(rounded == 0);
     REQUIRE(coarse.ok());
     CHECK(coarse.value().signal(coarse.value().findSignal("tb.y")).time(1) == 0); // 5 ps rounds down to 0 ns
     CHECK(coarse.value().signal(coarse.value().findSignal("tb.y")).holdIndex(0) == 1);

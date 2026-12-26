@@ -148,7 +148,7 @@ Time WaveSpace::endTimeOf(std::string_view prefixedPath) const {
     return st == nullptr ? 0 : st->endTime();
 }
 
-Result<WaveStore> retimeStore(const WaveStore& src, int exponent) {
+Result<WaveStore> retimeStore(const WaveStore& src, int exponent, std::uint64_t* rounded) {
     using R = Result<WaveStore>;
     const int diff = src.timescaleExponent() - exponent;
     if (diff < -18 || diff > 18)
@@ -168,6 +168,7 @@ Result<WaveStore> retimeStore(const WaveStore& src, int exponent) {
         }
         return t * factor;
     };
+    std::uint64_t inexact = 0;
 
     WaveStore out;
     out.setTimescaleExponent(exponent);
@@ -189,6 +190,7 @@ Result<WaveStore> retimeStore(const WaveStore& src, int exponent) {
         Signal& d = out.mutableSignal(id);
         for (std::size_t i = 0; i < e.changeCount(); ++i) {
             const Time t = conv(e.time(i));
+            inexact += !finer && e.time(i) % factor != 0 ? 1u : 0u;
             switch (e.kind()) {
             case SignalKind::Logic:
                 d.appendLogic(t, e.bits(i));
@@ -208,6 +210,8 @@ Result<WaveStore> retimeStore(const WaveStore& src, int exponent) {
     }
     if (overflow)
         return R::failure("times do not fit the finer unit");
+    if (rounded != nullptr)
+        *rounded = inexact;
     return out;
 }
 

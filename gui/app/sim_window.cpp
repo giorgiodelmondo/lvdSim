@@ -2300,37 +2300,32 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
         if (dsName.isEmpty() || !dsName[0].isLetter())
             dsName.prepend(QLatin1String("ds_"));
     }
-    if (wave_->datasetNames().contains(dsName))
+    if (datasets_.contains(dsName))
         return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const WaveFileContents loaded = readWaveFile(path);
     QApplication::restoreOverrideCursor();
     if (!loaded.store)
         return fail(tr("open dataset: %1").arg(loaded.error));
-    std::shared_ptr<WaveStore> st = loaded.store;
-    if (store_ && st->timescaleExponent() != store_->timescaleExponent()) {
-        auto re = lvd::wave::retimeStore(*st, store_->timescaleExponent());
-        if (!re.ok())
-            return fail(tr("open dataset: %1").arg(QString::fromStdString(re.error())));
-        st = std::make_shared<WaveStore>(std::move(re).value());
+    datasets_.insert(dsName, {fi.absoluteFilePath(), loaded.store});
+    if (QString why; !showDataset(dsName, &why)) {
+        datasets_.remove(dsName);
+        return fail(tr("open dataset: %1").arg(why));
     }
-    const QString err = wave_->addDataset(dsName, st);
-    if (!err.isEmpty())
-        return fail(tr("open dataset: %1").arg(err));
-    datasetFiles_.insert(dsName, fi.absoluteFilePath());
     transcript_->appendNote(tr("Dataset %1: %2 (%3 signals); add its signals with add wave %1:/path")
                                 .arg(dsName, path)
-                                .arg(st->signalCount()));
+                                .arg(loaded.store->signalCount()));
+    noteFileWarnings(loaded.warnings);
     return true;
 }
 
 bool SimWindow::closeDataset(const QString& name) {
     lastError_.clear();
-    if (!wave_->removeDataset(name)) {
+    wave_->removeDataset(name);
+    if (datasets_.remove(name) == 0) {
         lastError_ = tr("no dataset named %1").arg(name);
         return false;
     }
-    datasetFiles_.remove(name);
     transcript_->appendNote(tr("Dataset %1 closed").arg(name));
     return true;
 }

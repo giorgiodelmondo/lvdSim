@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QMainWindow>
+#include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <QStringList>
@@ -498,8 +499,10 @@ private:
     void noteFileWarnings(const QStringList& warnings);
     /// Closes the file as closeWaveFile() does, without a word (a simulation starts).
     void leaveWaveFile();
-    /// Datasets count time in the unit of the current waveform: converts those that do not.
+    /// Datasets count time in the unit of the current waveform: converts those that do not, always from what
+    /// was read, so that nothing is lost when the unit changes back.
     void retimeDatasets();
+    bool showDataset(const QString& name, QString* why); ///< the original in the unit of the waveform
     // the wave window of each design (sim_window_wave_restore.cpp)
     void setupWaveRestore(QMenu* file);
     static QString waveSetupKeyOf(const QString& what);
@@ -572,7 +575,11 @@ private:
     bool waveSetupPending_ = false;        ///< its stored setup is still to be shown
     bool waveSetupDiscarded_ = false;      ///< the user does not want the present one stored
     bool waveRowsRestored_ = false;        ///< the rows are the stored ones, not touched since
-    QHash<QString, QString> datasetFiles_; ///< dataset name -> file
+    struct OpenDataset {
+        QString file;                                         ///< absolute
+        std::shared_ptr<const lvd::wave::WaveStore> original; ///< as read, in the time unit of its file
+    };
+    QMap<QString, OpenDataset> datasets_; ///< by name; also those the present time unit cannot show
     QStringList lastArgs_;
     QString tempDir_;
     QString liveFile_;

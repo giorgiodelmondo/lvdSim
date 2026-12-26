@@ -231,18 +231,41 @@ void SimWindow::showFileStore(const std::shared_ptr<WaveStore>& store, bool same
     updateStatus();
 }
 
-void SimWindow::retimeDatasets() {
-    for (const QString& name : wave_->datasetNames()) {
-        const auto ds = wave_->space().datasetShared(name.toStdString());
-        if (!ds || !store_ || ds->timescaleExponent() == store_->timescaleExponent())
-            continue;
-        auto r = lvd::wave::retimeStore(*ds, store_->timescaleExponent());
-        if (r.ok()) {
-            wave_->addDataset(name, std::make_shared<WaveStore>(std::move(r).value()));
-        } else {
+bool SimWindow::showDataset(const QString& name, QString* why) {
+    std::shared_ptr<const WaveStore> st = datasets_.value(name).original;
+    const int unit = store_ ? store_->timescaleExponent() : st->timescaleExponent();
+    if (st->timescaleExponent() != unit) {
+        std::uint64_t rounded = 0;
+        auto r = lvd::wave::retimeStore(*st, unit, &rounded);
+        if (!r.ok()) {
+            *why = QString::fromStdString(r.error());
+            return false;
+        }
+        if (rounded != 0)
             transcript_->appendNote(
-                tr("** Dataset %1 closed: %2").arg(name, QString::fromStdString(r.error())));
+                tr("** Warning: dataset %1 has a finer time unit than the waveform: %2 of "
+                   "its changes are shown at a rounded time")
+                    .arg(name)
+                    .arg(rounded));
+        st = std::make_shared<WaveStore>(std::move(r).value());
+    }
+    *why = wave_->addDataset(name, st);
+    return why->isEmpty();
+}
+
+void SimWindow::retimeDatasets() {
+    if (!store_)
+        return;
+    const QStringList names = datasets_.keys();
+    for (const QString& name : names) {
+        const auto shown = wave_->space().datasetShared(name.toStdString());
+        if (shown && shown->timescaleExponent() == store_->timescaleExponent())
+            continue;
+        if (QString why; !showDataset(name, &why)) {
             wave_->removeDataset(name);
+            transcript_->appendNote(tr("** Warning: dataset %1 cannot be shown with this waveform, it comes "
+                                       "back with another one: %2")
+                                        .arg(name, why));
         }
     }
 }

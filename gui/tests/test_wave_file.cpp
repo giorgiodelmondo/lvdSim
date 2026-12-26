@@ -202,6 +202,42 @@ private slots:
         QCOMPARE(t.w.wave()->space().datasetShared("ref")->endTime(), 200000);
     }
 
+    void aDatasetKeepsItsTimesOverACoarserUnit() {
+        Window t;
+        write(t.file("ps.vcd"), vcd(20, "1ps"));
+        write(t.file("us.vcd"), vcd(20, "1us"));
+        write(t.file("ref.vcd"), vcd(20, "1ps"));
+        write(t.file("long.vcd"), "$timescale 1ns $end\n$scope module tb $end\n$var wire 1 ! clk $end\n"
+                                  "$upscope $end\n$enddefinitions $end\n#0\n0!\n#1000000000000000\n1!\n");
+        const auto endOf = [&](const char* name) {
+            const auto ds = t.w.wave()->space().datasetShared(name);
+            return ds ? static_cast<qint64>(ds->endTime()) : -1;
+        };
+        const auto said = [&](const char* text) { return t.w.transcript()->text().contains(text); };
+        QVERIFY(t.w.openWaveFile(t.file("ps.vcd")));
+        QVERIFY(t.w.openDataset(t.file("ref.vcd")));
+        QVERIFY(!said("rounded"));
+        QVERIFY(t.w.openWaveFile(t.file("us.vcd")));
+        QCOMPARE(endOf("ref"), 0);
+        QVERIFY(said("dataset ref has a finer time unit than the waveform: 40 of its changes"));
+        QVERIFY(t.w.openDataset(t.file("long.vcd")));
+        QCOMPARE(endOf("long"), 1000000000000);
+        QVERIFY(t.w.openWaveFile(t.file("ps.vcd")));
+        QCOMPARE(endOf("ref"), 200);
+        QCOMPARE(t.w.wave()->space().datasetShared("ref")->signal(0).time(1), 10);
+        // Times that do not fit at all: not shown, and back with the next waveform that has room for them.
+        QCOMPARE(endOf("long"), 1000000000000000000);
+        write(t.file("fs.vcd"), vcd(20, "1fs"));
+        QVERIFY(t.w.openWaveFile(t.file("fs.vcd")));
+        QCOMPARE(endOf("long"), -1);
+        QVERIFY(said("dataset long cannot be shown"));
+        QVERIFY(!t.w.openDataset(t.file("long.vcd"))); // the name is taken still
+        QVERIFY(t.w.openWaveFile(t.file("us.vcd")));
+        QCOMPARE(endOf("long"), 1000000000000);
+        QVERIFY(t.w.closeDataset("long"));
+        QVERIFY(!t.w.closeDataset("long"));
+    }
+
     void dropAFile() {
         Window t;
         write(t.file("a.vcd"), vcd(20));

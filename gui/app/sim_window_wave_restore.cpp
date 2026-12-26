@@ -58,9 +58,8 @@ void SimWindow::storeWaveSetup() {
             s->setValue("rows", rows);
             s->setValue("view", wave_->viewScript());
             QStringList datasets; // name, file, name, file ...
-            for (const QString& n : wave_->datasetNames())
-                if (datasetFiles_.contains(n))
-                    datasets << n << datasetFiles_.value(n);
+            for (auto it = datasets_.cbegin(); it != datasets_.cend(); ++it)
+                datasets << it.key() << it->file;
             s->setValue("datasets", datasets);
             s->endGroup();
         }
@@ -98,7 +97,7 @@ void SimWindow::restorePendingWaveSetup() {
         return;
     const QStringList datasets = s->value("datasets").toStringList();
     for (qsizetype i = 0; i + 1 < datasets.size(); i += 2)
-        if (!wave_->datasetNames().contains(datasets[i]))
+        if (!datasets_.contains(datasets[i]))
             openDataset(datasets[i + 1], datasets[i]); // says so when the file is gone
 
     // Rows that a script or the user put there stay; rows of another design give way.

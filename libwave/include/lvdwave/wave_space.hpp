@@ -75,7 +75,8 @@ private:
 
 /// A copy of `src` with times in another unit (10^exponent seconds). To a finer unit times are multiplied
 /// (refused if they would overflow); to a coarser one they are divided and rounded down, and changes that
-/// land on one time become delta cycles of that time.
-Result<WaveStore> retimeStore(const WaveStore& src, int exponent);
+/// land on one time become delta cycles of that time. `rounded`, if given, receives how many changes lost a
+/// part of their time that way: convert back from `src`, not from the copy.
+Result<WaveStore> retimeStore(const WaveStore& src, int exponent, std::uint64_t* rounded = nullptr);
 
 } // namespace lvd::wave
