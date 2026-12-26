@@ -49,8 +49,8 @@ struct Plan {
     std::vector<std::pair<std::string, std::string>> optimized; ///< vopt -o: to record in lvdsim.ini
     std::string deleteLibrary; ///< library directory to delete (vdel -all; the caller checks what is in it)
     std::string logFile;       ///< -l: file that gets everything the command prints, empty without
-    /// The script uses `transcript file`: the caller reads the output, acts on the lines "@@lvd transcript
-    /// file <name>" (writes what follows to that file, too; an empty name ends it) and does not show them.
+    /// The script uses `transcript file`: the caller reads the output through a TranscriptFilter
+    /// (transcript_filter.hpp), which writes the files.
     bool transcriptRequests = false;
     std::vector<std::string> warnings;
     std::string message; ///< informational text for stdout

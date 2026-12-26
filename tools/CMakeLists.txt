@@ -2,6 +2,7 @@
 add_library(lvdtools STATIC
     src/process.cpp
     src/library_map.cpp
+    src/transcript_filter.cpp
     src/translate.cpp
     src/environment.cpp
     src/libraries.cpp

@@ -29,6 +29,20 @@ namespace eval ::lvd {
     }
     useLocaleEncoding
 
+    # What the program that started this process hands over in the environment, so that no other user sees it and
+    # the design cannot ask for it: the key of the control lines it reads in the output, a key for the designs that
+    # scripts load, and, for the simulator of such a design, where the script waits and the key it expects.
+    variable hostKey {}
+    variable linkSecret {}
+    variable link {}
+    foreach {name variables} {LVDSIM_KEY {hostKey linkSecret} LVDSIM_LINK link} {
+        if {[info exists ::env($name)]} {
+            if {[llength $variables] == 1} { set link $::env($name) } else { lassign $::env($name) {*}$variables }
+            unset ::env($name)
+        }
+    }
+    unset -nocomplain name variables
+
     proc warn {text} { puts stderr "** Warning: (lvdsim) $text" }
 
     proc notify {args} {
@@ -918,21 +932,38 @@ proc quit {args} {
 # vsim in a batch script loads a design in a simulator process of its own, since one process belongs to one
 # design. The commands that need a design are sent to it, everything else (variables, procedures, files) stays
 # here. The protocol is one line per message, texts in base64, and strictly nested: a command is answered with
-# @@lvdreply; before that the other side may ask for a script to be run here (@@lvdcall, answered with RET),
+# a line "@@lvd<key>reply"; before that the other side may ask for a script to be run here (call, answered with RET),
 # for the commands of a condition or a breakpoint, which see the variables of this process. The simulator writes
 # its messages between its ordinary output, so that the order is kept. It reads commands from a local socket and
 # not from standard input, because the kernel reads that itself when a process stops ($stop); Tcl and the
-# kernel cannot take turns there on Windows.
+# kernel cannot take turns there on Windows. The key, new for each design, is what tells the messages from text the
+# design prints, and the simulator from another program that connects to the socket.
 namespace eval ::lvd {
     if {![info exists toolExe]} { variable toolExe {} }
     variable serving 0         ;# this process is the simulator of another one's script
     variable remoteBuffer {}   ;# text that has arrived and is not handled yet
     variable remoteReady 0     ;# written by the file event
     variable remoteSocket {}   ;# commands to the simulator
+    variable remoteKey {}      ;# stands in the messages of the simulator
+    variable remoteCount 0
+    variable remoteKnocks {}   ;# connections that have not shown the key yet
+    variable whenDepth 0       ;# commands of a condition are running
+    variable whenFailed 0      ;# such commands have ended with an error
+    variable whenReported 0    ;# ... and a script has ended with it
     variable remoteStop 0      ;# the last line shown was the message of a stopped process
 
     proc pack {args} { binary encode base64 [encoding convertto utf-8 $args] }
     proc unpack {text} { encoding convertfrom utf-8 [binary decode base64 $text] }
+
+    # The command line of lvdsim-cli for open. Tcl takes words such as <x or |x for a redirection or a pipe, so
+    # with one of them all the words go in a coded form.
+    proc toolCommand {words} {
+        variable toolExe
+        if {[lsearch -regexp $words {^(<|>|\||&|2>)}] < 0} { return [list $toolExe {*}$words] }
+        set out [list $toolExe --hex-arguments]
+        foreach w $words { lappend out x[binary encode hex [encoding convertto utf-8 $w]] }
+        return $out
+    }
 
     proc runTool {name args} {
         variable toolExe
@@ -940,7 +971,7 @@ namespace eval ::lvd {
             return -code error "$name: the program lvdsim-cli was not found next to vsim; run $name before the simulation"
         }
         set null [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
-        set ch [open |[list $toolExe $name {*}$args <$null 2>@1] r]
+        set ch [open |[list {*}[toolCommand [list $name {*}$args]] <$null 2>@1] r]
         fconfigure $ch -translation auto
         while {[gets $ch line] >= 0} { puts $line }
         flush stdout
@@ -956,29 +987,34 @@ namespace eval ::lvd {
 
     # ---- the simulator's side
 
-    proc serve {port token} {
+    proc serve {} {
+        variable link
         variable serving 1
+        variable remoteKey
+        lassign $link port remoteKey
+        set link {}
         variable commands [socket 127.0.0.1 $port]
         fconfigure $commands -buffering line -translation lf -encoding utf-8
-        puts $commands $token
-        puts "\n@@lvdready"
+        puts $commands $remoteKey
+        puts "\n@@lvd${remoteKey}ready"
         flush stdout
         serveLoop
         return
     }
 
-    # Answers commands until RET (returns its code and result) or the end of the input.
+    # Answers commands until RET (returns its code and result) or the end of the input (returns {}).
     proc serveLoop {} {
         variable resumed
         variable broke
         variable commands
+        variable remoteKey
         while {[gets $commands line] >= 0} {
             lassign [unpack $line] kind text
             if {$kind eq "RET"} { return $text }
             set resumed 0
             set broke 0
             set code [catch {uplevel #0 $text} result]
-            puts "\n@@lvdreply [pack $code $result $broke $resumed [list $::now $::deltas]]"
+            puts "\n@@lvd${remoteKey}reply [pack $code $result $broke $resumed [list $::now $::deltas]]"
             flush stdout
         }
         return {0 {}}
@@ -986,7 +1022,8 @@ namespace eval ::lvd {
 
     # Runs a script on the side of the user's script.
     proc callback {script} {
-        puts "\n@@lvdcall [pack $script [list $::now $::deltas]]"
+        variable remoteKey
+        puts "\n@@lvd${remoteKey}call [pack $script [list $::now $::deltas]]"
         flush stdout
         lassign [serveLoop] code result
         if {$code == 1} { return -code error $result }
@@ -1042,12 +1079,26 @@ namespace eval ::lvd {
         variable remoteSocket
         if {$remoteSocket ne {}} { catch {puts $remoteSocket [pack $kind $text]} }
     }
+    # Somebody has connected: any program of this computer can. The simulator is the one that sends the key.
     proc remoteConnected {channel address port} {
+        variable remoteKnocks
+        fconfigure $channel -blocking 0 -translation binary
+        lappend remoteKnocks $channel
+        fileevent $channel readable [list ::lvd::remoteHello $channel]
+    }
+    proc remoteHello {channel} {
         variable remoteSocket
-        variable remoteReady 1
-        if {$remoteSocket ne {}} { close $channel; return }
-        fconfigure $channel -buffering line -translation lf -encoding utf-8
+        variable remoteKnocks
+        variable remoteKey
+        variable remoteReady
+        if {[catch {gets $channel line} length]} { set length -2 }
+        if {$length < 0 && $length != -2 && ![eof $channel] && [chan pending input $channel] < 1000} { return }
+        set remoteKnocks [lsearch -all -inline -not -exact $remoteKnocks $channel]
+        if {$length < 0 || $line ne $remoteKey || $remoteSocket ne {}} { catch {close $channel}; return }
+        fileevent $channel readable {}
+        fconfigure $channel -blocking 1 -buffering line -translation lf -encoding utf-8
         set remoteSocket $channel
+        set remoteReady 1
     }
 
     # A line without what the kernel echoes at its prompt: the line sent there, and \u00ff at the end of the input.
@@ -1056,7 +1107,31 @@ namespace eval ::lvd {
         return $line
     }
 
-    # The next message; ordinary output before it is printed.
+    # The next message in the text that has arrived, {} without one; ordinary output before it is printed.
+    proc remoteMessage {} {
+        variable remoteBuffer
+        variable remoteStop
+        variable remoteKey
+        while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
+            set line [string range $remoteBuffer 0 $nl-1]
+            set remoteBuffer [string range $remoteBuffer $nl+1 end]
+            set line [withoutEcho $line]
+            if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
+            if {[string match "@@lvd$remoteKey*" $line]
+                && [regexp {^(ready|call|reply)(?: (.*))?$} [string range $line 5+[string length $remoteKey] end] \
+                        -> kind text]} {
+                set remoteStop 0
+                return [list $kind [unpack $text]]
+            }
+            # The line end in front of a message is not the simulator's.
+            if {$line eq {} && [string match "@@lvd$remoteKey*" $remoteBuffer]} { continue }
+            set remoteStop [regexp {^(\S+( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped")} $line]
+            puts $line
+        }
+        return {}
+    }
+
+    # Waits for the next message.
     proc remoteEvent {} {
         variable remote
         variable remoteBuffer
@@ -1064,20 +1139,7 @@ namespace eval ::lvd {
         variable remoteStop
         while {1} {
             if {$remote eq {}} { return closed }
-            while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
-                set line [string range $remoteBuffer 0 $nl-1]
-                set remoteBuffer [string range $remoteBuffer $nl+1 end]
-                set line [withoutEcho $line]
-                if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
-                if {[regexp {^@@lvd(ready|call|reply)(?: (.*))?$} $line -> kind text]} {
-                    set remoteStop 0
-                    return [list $kind [unpack $text]]
-                }
-                # The line end in front of a message is not the simulator's.
-                if {$line eq {} && [string match "@@lvd*" $remoteBuffer]} { continue }
-                set remoteStop [regexp {^(\S+( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped")} $line]
-                puts $line
-            }
+            if {[set message [remoteMessage]] ne {}} { return $message }
             if {$remoteStop && $remoteBuffer eq "% "} {
                 set remoteBuffer {}
                 return stop
@@ -1089,11 +1151,14 @@ namespace eval ::lvd {
             vwait ::lvd::remoteReady
         }
     }
-    proc remoteArrived {channel} {
+    proc remoteRead {channel} {
         variable remoteBuffer
-        variable remoteReady
         append remoteBuffer [read $channel]
         set remoteBuffer [string map {\1\2%\1\2\x20 "% "} $remoteBuffer]   ;# the prompt, as sent to a pipe
+    }
+    proc remoteArrived {channel} {
+        variable remoteReady
+        remoteRead $channel
         if {[eof $channel]} { fileevent $channel readable {} }
         set remoteReady 1
     }
@@ -1111,11 +1176,10 @@ namespace eval ::lvd {
         set remoteSocket {}
         catch {close $channel write}
         fconfigure $channel -blocking 1
-        catch {append remoteBuffer [read $channel]}
-        foreach line [split $remoteBuffer "\n"] {
-            set line [withoutEcho $line]
-            if {$line ni {{} "% "} && ![string match "@@lvd*" $line]} { puts $line }
-        }
+        catch {remoteRead $channel}
+        while {[remoteMessage] ne {}} {}
+        set rest [withoutEcho $remoteBuffer]
+        if {$rest ni {{} "% "} && ![string match "@@lvd*" $rest]} { puts $rest }
         set remoteBuffer {}
         catch {close $channel}
         return
@@ -1129,6 +1193,10 @@ namespace eval ::lvd {
         variable remoteStop
         variable remoteReady
         variable remoteSocket
+        variable remoteKey
+        variable remoteCount
+        variable remoteKnocks
+        variable linkSecret
         variable defaultRadix
         variable defaultRadixName
         variable radixes
@@ -1157,21 +1225,37 @@ namespace eval ::lvd {
         if {$toolExe eq {}} {
             return -code error "vsim: the program lvdsim-cli was not found next to vsim, so no other design can be loaded"
         }
+        if {$linkSecret eq {}} {
+            return -code error "vsim: only a script that vsim -c -do runs can load a design"
+        }
         unloadDesign
         set remoteBuffer {}
         set remoteTime {0 0}
         set remoteStop 0
-        set token [format %x%x [clock clicks] [expr {int(rand() * 0x7fffffff)}]]
+        set remoteKey ${linkSecret}n[incr remoteCount]
         set server [socket -server ::lvd::remoteConnected -myaddr 127.0.0.1 0]
         set port [lindex [fconfigure $server -sockname] 2]
-        set channel [open |[list $toolExe vsim -c {*}$words -do "::lvd::serve $port $token" 2>@1] r+]
+        set ::env(LVDSIM_LINK) [list $port $remoteKey]
+        try {
+            set channel [open |[list {*}[toolCommand [list vsim -c {*}$words -do ::lvd::serve]] 2>@1] r+]
+        } on error {message} {
+            close $server
+            return -code error "vsim: $message"
+        } finally {
+            unset ::env(LVDSIM_LINK)
+        }
         fconfigure $channel -blocking 0 -buffering line -translation {auto lf} -encoding utf-8
         set remote $channel
         fileevent $channel readable [list ::lvd::remoteArrived $channel]
         set ready [expr {[lindex [remoteEvent] 0] eq "ready"}]
-        while {$ready && $remoteSocket eq {}} { vwait ::lvd::remoteReady }
+        # The simulator has sent the key before it said that it is ready.
+        set timer [after 30000 {set ::lvd::remoteReady timeout}]
+        while {$ready && $remoteSocket eq {} && $remoteReady ne "timeout"} { vwait ::lvd::remoteReady }
+        after cancel $timer
         close $server
-        if {!$ready || [gets $remoteSocket] ne $token} {
+        foreach knock $remoteKnocks { catch {close $knock} }
+        set remoteKnocks {}
+        if {$remoteSocket eq {}} {
             closeRemote
             return -code error "vsim: the design could not be loaded"
         }
@@ -1553,7 +1637,7 @@ proc transcript {args} {
             if {[string first "\n" $name] >= 0} { return -code error "transcript file: not a file name" }
             if {$name ne {}} { set name [file normalize $name] }
             set ::lvd::transcriptName $name
-            puts "@@lvd transcript file $name"
+            puts "@@lvd$::lvd::hostKey transcript file $name"
             flush stdout
             return
         }
