@@ -229,8 +229,10 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 168 | `7156a7e93` (2026-12-26) | Read extended and escaped identifiers in conditions of the shell | src/tcl/{tcl-cond.c,tcl-cond.h,tcl-shell.c} | `tclcond2`, `tclcond3` | local |
 | 169 | `752dcf148` (2026-12-26) | Skip shell tests that need Tcl if it is disabled | tests only | - | local |
 | 170 | `5d99fb12c` (2026-12-26) | Raise an error in Tcl on Ctrl-C outside of a run | src/tcl/{tcl-shell.c,tcl-structs.h} | `shellbreak2` | local |
+| 171 | `5b9762802` (2026-12-26) | Print ports of Verilog modules instantiated from VHDL as bits | src/tcl/tcl-shell.c | `mixtcl1` | local |
+| 172 | `15a7cf266` (2026-12-26) | Find objects in the shell by the path of the component instance (`/filt/d1` for `/filt/avg_filter/d1`) | src/tcl/tcl-shell.c, test/run_regr.c | `mixtcl1` | local |
 
-Rows 66 to 170 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 172 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. No pull request has been made of them; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

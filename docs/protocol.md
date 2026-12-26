@@ -417,6 +417,9 @@ How the GUI uses it (`gui/app/declaration_locator.*`, `gui/app/sim_window_source
 | Member | Meaning |
 |--------|---------|
 | `now`, `delta` | only with `-value`: when the values were read |
+| `region` | the path the paths of the objects start with, when it is not the one that was asked for (see Paths) and for an instance of a component |
+| `block` | instances of a component: the path of the block of the bound unit, `/filt/avg_filter/`. Its objects are in the list, after those of the instance; its ports and generics are not repeated |
+| `child` | rare: the instance that has the path that was asked for in the waveform, when the answer is for the block of a component with the same path |
 | `name`, `path` | as in `describe`; `path` works in `examine` and `describe` (and `force` for signals) |
 | `kind` | `signal`, `generic`, `constant`, `parameter`, `localparam`, `variable`. A port is a `signal` with `mode` `in`, `out`, ... as in `describe -json` |
 | `mode` | signals only (ports of Verilog instances too, since revision 2), as in `describe -json` (absent for a mode view port) |
@@ -452,6 +455,11 @@ VHDL values are VHDL literals (`3`, `"0101"`, `(a => 7, b => '1')`). Verilog par
 - **Verilog names that differ only in case** (`a` and `A` in one module, instances `u` and `U`): both keep their spelling in the paths. Every other path is in
   lower case as before. A path finds the object with exactly that spelling; only without one the case is ignored, and then the object
   declared first is taken. Pass paths on as the kernel printed them, never in lower case.
+- **Instances of a component:** the shell has one more level than the waveform, the block of the bound unit. It has the name of the entity or the
+  Verilog module: `/filt/avg_filter/d1` is `/filt/d1` in the waveform. Both are accepted (also `/filt/g[0]/x`, and with several such levels). A complete
+  path of the shell comes first: with an instance `same` inside the module `same`, `/u/same/v` is the `v` of the module and `/u/same/same/v` that of the
+  instance inside. A name with exactly the spelling comes before one that differs in case. Patterns (`*`) are matched against the complete
+  paths. Replies give the complete path.
 - **Extended identifiers (VHDL):** `/\v(1) x\(2)`, `/\r and s\.\f = 1\`: the name ends at the closing backslash.
 - **Escaped identifiers (Verilog):** printed without backslash and space (`/a+b`, `/u.1/z!`). Every command also accepts the way they are written in
   the source (`/\a+b `, `/\x[1] [2]`, `/\u.1 /\z! `, with the space).
