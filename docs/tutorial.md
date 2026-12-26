@@ -202,18 +202,17 @@ With `-do sim.do` or `run -all` the same thing happens without pauses: the wavef
 ### 2.4 A long run: the waveform follows the kernel
 
 The captures above are short runs. For a longer one, the `stress_10k` example was started with 30 lanes
-(`-g N_LANES=30`, a startup script ending in `run 20 ms`) in a real window on Windows (the release build, QPainter renderer) and the
+(`-g N_LANES=30`, then `run 20 ms`) on Windows (the release build, QPainter renderer) and the
 window was captured while the run was still going on, a few seconds apart. `Running...` and the `Now:` field of the status bar
 come from the program, the ruler rescales as the stream grows:
 
-![Mid-run capture 1: status bar Running..., Now: 1.136 ms; the rows end at about 1.1 ms](images/live_run_1.png)
+![Mid-run capture 1: status bar Running..., Now: 1.172 ms; the rows end there](images/live_run_1.png)
 
-![Mid-run capture 2: still Running..., Now: 4.896 ms; the ruler has rescaled](images/live_run_2.png)
+![Mid-run capture 2: still Running..., Now: 5.149 ms; the ruler has rescaled](images/live_run_2.png)
 
-![Mid-run capture 3: still Running..., Now: 13.017 ms](images/live_run_3.png)
+![Mid-run capture 3: still Running..., Now: 13.042 ms](images/live_run_3.png)
 
 All three are the same window and the same session; nothing was reloaded in between. The run had not finished in any of them.
-(They were taken with an earlier version, whose menus and toolbar had fewer entries.)
 
 ### 2.5 What "live" means, and what it does not
 
