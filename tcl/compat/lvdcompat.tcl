@@ -203,11 +203,11 @@ proc run {args} {
         set target [expr {$::now + $duration}]
         set result [uplevel #0 [list ::lvd::nativeRun {*}$json $duration fs]]
     }
-    if {$::lvd::unloaded} {   ;# quit -sim while a process was stopped ended this run
+    ::lvd::throwPending
+    if {$::lvd::unloaded} {   ;# quit -sim while a process was stopped, or in the commands of a condition, ended this run
         if {$::lvd::refused ne {}} { return -code error $::lvd::refused }
         return
     }
-    ::lvd::throwPending
     if {$restarts != $::lvd::restarts} { return $result }   ;# restarted while a process was stopped
     set wanted [expr {$target eq {} ? "all" : $target}]
     set broke 1
@@ -860,11 +860,13 @@ namespace eval ::lvd {
         variable remote
         variable refused {}
         variable resumed
+        variable whenDepth
         if {$remote ne {}} {
             closeRemote
             set resumed 1   ;# a script that went on in a stopped process goes back to its run
         } elseif {!$unloaded} {
             set stopped [stoppedInProcess]
+            if {!$stopped && $whenDepth > 0} { catch {nativeStop} }   ;# the run ends after these commands
             foreach full [info commands ::lvd::native*] {
                 interp alias {} $full {} ::lvd::noDesign [string trimleft $full :]
             }
@@ -922,7 +924,19 @@ proc quit {args} {
         }
         return [::lvd::unloadDesign]
     }
-    exit -code $code
+    if {$codeGiven} { exit -code $code }
+    exit
+}
+
+# exit: ends the simulator of a design the script loaded first. Without a code the status tells whether the
+# commands of a condition failed, which ended only the run.
+if {!$::lvd::gui} {
+    rename exit ::lvd::leaveProcess
+    proc exit {args} {
+        ::lvd::closeRemote
+        if {[llength $args] == 0 && $::lvd::whenFailed} { set args {-code 1} }
+        ::lvd::leaveProcess {*}$args
+    }
 }
 
 # --- other tools and other designs in a script -------------------------------------------------
@@ -1017,15 +1031,19 @@ namespace eval ::lvd {
             puts "\n@@lvd${remoteKey}reply [pack $code $result $broke $resumed [list $::now $::deltas]]"
             flush stdout
         }
-        return {0 {}}
+        return {}
     }
 
     # Runs a script on the side of the user's script.
+    # When the script has let go of the design (quit, quit -sim, vsim), nothing is left to do here: the process
+    # ends, and with it the run.
     proc callback {script} {
         variable remoteKey
         puts "\n@@lvd${remoteKey}call [pack $script [list $::now $::deltas]]"
         flush stdout
-        lassign [serveLoop] code result
+        set answer [serveLoop]
+        if {$answer eq {}} { exit }
+        lassign $answer code result
         if {$code == 1} { return -code error $result }
         return $result
     }
@@ -1035,6 +1053,24 @@ namespace eval ::lvd {
         variable serving
         if {$serving} { return [list ::lvd::callback $script] }
         return $script
+    }
+
+    # The commands of a condition; an error in them ends the run (the kernel prints it) and is kept for the exit
+    # status.
+    proc whenScript {script} {
+        variable gui
+        if {$gui} { return $script }
+        return [hostScript [list ::lvd::inWhen $script]]
+    }
+    proc inWhen {script} {
+        variable whenDepth
+        variable whenFailed
+        incr whenDepth
+        set code [catch {uplevel #0 $script} result options]
+        incr whenDepth -1
+        if {$code != 1} { return }
+        set whenFailed 1
+        return -options $options $result
     }
 
     # ---- the script's side
@@ -1053,7 +1089,7 @@ namespace eval ::lvd {
                 call {
                     lassign $message script remoteTime
                     set code [catch {uplevel #0 $script} result]
-                    remoteSend RET [list $code $result]
+                    if {$remote eq $design} { remoteSend RET [list $code $result] }
                 }
                 stop { catch {puts $remote [list ::lvd::callback ::lvd::stopPrompt]} }
                 reply {
@@ -1277,8 +1313,6 @@ proc vsim {args} {
     return [::lvd::loadDesign {*}$args]
 }
 
-trace add execution ::exit enter {apply {args { ::lvd::closeRemote }}}
-
 # --- commands that need a GUI or are accepted without effect ----------------------------------
 proc add {what args} {
     # In the GUI "add wave" fills the wave window, "add list" the List dock and "add mem" shows a memory in the
@@ -1359,6 +1393,8 @@ namespace eval ::lvd {
     variable goOn 0         ;# set by resume
     variable broke 0        ;# a run ended early (for the simulator's side of a remote design)
     variable pendingError {} ;# error of a command run while a process was stopped: {message options}
+    variable lostError {}    ;# the same, for a script that catches the error of its run
+    variable reacted {}      ;# onerror commands that have run for the error on its way out
     variable echoCommands 0 ;# transcript on
     variable transcriptName {}
     if {![info exists hostWritesTranscript]} { variable hostWritesTranscript 0 }
@@ -1420,6 +1456,8 @@ namespace eval ::lvd {
         variable lastFrame
         variable reaction
         variable gui
+        variable whenFailed
+        variable whenReported
         if {$file ne {}} { set text [readScript $file] }
         set id [incr lastFrame]
         set outer $current
@@ -1441,6 +1479,10 @@ namespace eval ::lvd {
             set current $outer
             if {[llength $frames] == 0 && !$gui} { closeRemote }
         }
+        if {[llength $frames] == 0 && $whenFailed && !$whenReported} {
+            set whenReported 1
+            return -code error "the commands of a condition ended with an error (see above)"
+        }
         return
     }
 
@@ -1451,6 +1493,8 @@ namespace eval ::lvd {
         variable current
         variable echoCommands
         variable goOn
+        variable lostError
+        variable reacted
         set frame($id,todo) [lassign $frame($id,todo) item]
         lassign $item line cmd
         set file $frame($id,file)
@@ -1468,16 +1512,36 @@ namespace eval ::lvd {
         set code [catch {uplevel #0 $cmd} result options]
         info script $outerScript
         set current $outerCurrent
+        if {$lostError ne {}} {
+            # The command has let a process stop, the script went on from there and failed: that counts, also
+            # when the command was a catch around the run.
+            lassign $lostError result options
+            set lostError {}
+            set code 1
+        }
+        if {$code != 1} { set reacted {} }
         switch -- $code {
             0 { if {$result ne {}} { puts $result } }
             1 {
-                if {[dict get $options -errorcode] eq {LVDSIM END}} { return -options $options $result }
-                if {[string trim $frame($id,onerror)] ne {}} {
+                if {[dict get $options -errorcode] in {{LVDSIM END} {LVDSIM ABORT}}} {
+                    return -options $options $result
+                }
+                # Once for each error, also when it passes through the scripts that took over the commands.
+                set reaction [string trim $frame($id,onerror)]
+                if {$reaction ne {} && $reaction ni $reacted} {
+                    lappend reacted $reaction
                     puts "** Error: $result $where"
                     set current $id
                     set goOn 0
-                    try { uplevel #0 $frame($id,onerror) } finally { set current $outerCurrent }
-                    if {$goOn} { return }
+                    try {
+                        uplevel #0 $reaction
+                    } trap {LVDSIM END} {} {
+                        return -code error -errorcode {LVDSIM ABORT} \
+                            -errorinfo "[dict get $options -errorinfo]\n    $where" $result
+                    } finally {
+                        set current $outerCurrent
+                    }
+                    if {$goOn} { set reacted {}; return }
                 }
                 return -code error -errorcode [dict get $options -errorcode] \
                     -errorinfo "[dict get $options -errorinfo]\n    $where" $result
@@ -1560,10 +1624,13 @@ namespace eval ::lvd {
 
     # Ends the stopped run; the error is raised by the command that started it.
     proc leaveWithError {result options} {
+        if {![dict exists $options -errorinfo]} { dict set options -errorinfo $result }
         variable pendingError [list $result $options]
+        variable lostError
         variable frames
         variable frame
         foreach f $frames { set frame($f,todo) {} }
+        if {[llength $frames] > 0} { set lostError $pendingError }
         leaveStop
     }
     # Raises such an error in the calling procedure.
@@ -1572,7 +1639,6 @@ namespace eval ::lvd {
         if {$pendingError eq {}} { return }
         lassign $pendingError result options
         set pendingError {}
-        if {![dict exists $options -errorinfo]} { dict set options -errorinfo {} }
         return -level 2 -code error -errorcode [dict get $options -errorcode] \
             -errorinfo [dict get $options -errorinfo] $result
     }
@@ -1868,7 +1934,7 @@ proc when {args} {
     lassign $args condition commands
     if {[catch {::lvd::condition $condition} translated]} { return -code error "when: $translated" }
     if {[string trim $commands] eq {}} { return [::lvd::nativeWhen {*}$opts $translated] }
-    return [::lvd::nativeWhen {*}$opts $translated [::lvd::hostScript $commands]]
+    return [::lvd::nativeWhen {*}$opts $translated [::lvd::whenScript $commands]]
 }
 
 proc nowhen {args} {

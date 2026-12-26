@@ -481,6 +481,105 @@ TEST_CASE("vopt gives the top level another name") {
     CHECK(s.run("quit -f", {"not_there_opt"}).exitCode != 0);
 }
 
+TEST_CASE("a script can leave the design in the commands of a condition") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    // of a design loaded by the script, and of the one on the command line; the clock never ends by itself
+    for (const bool loaded : {true, false}) {
+        CAPTURE(loaded);
+        const std::string load = loaded ? "vsim -wlf w.wlf work.tb; " : "";
+        const std::vector<std::string> design =
+            loaded ? std::vector<std::string>{} : std::vector<std::string>{"-wlf", "w.wlf", "work.tb"};
+        fs::remove(s.sb.dir / "w.fst");
+        auto r = s.run(load + "when {/state = ERR} {puts leave; quit -code 5}; run -all; puts never", design);
+        INFO(r.output);
+        CHECK(r.exitCode == 5);
+        CHECK(has(r, "leave\n"));
+        CHECK_FALSE(has(r, "never\n"));
+        CHECK(fs::exists(s.sb.dir / "w.fst"));
+
+        r = s.run(load + "when {/state = ERR} {quit -sim}; run -all; puts after; "
+                         "if {[catch {run 1 ns} m]} {puts \"E: $m\"}; quit -code 6",
+                  design);
+        INFO(r.output);
+        CHECK(r.exitCode == 6);
+        CHECK(has(r, "after\n"));
+        CHECK(has(r, "E: run: no design is loaded"));
+
+        r = s.run(load + "when {/state = ERR} {vsim work.rt; run 1 ns}; run -all; run 3 ns; "
+                         "puts \"at $now [examine /rs]\"; quit -code 7",
+                  design);
+        INFO(r.output);
+        CHECK(r.exitCode == 7);
+        CHECK(has(r, "at 4000000 '1'\n"));
+    }
+}
+
+TEST_CASE("an error stays an error after the onerror commands") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    auto r = s.run("onerror {puts bad; abort}; nosuch 1; puts after");
+    INFO(r.output);
+    CHECK(r.exitCode != 0);
+    CHECK_FALSE(has(r, "after\n"));
+
+    // once, also through the script around it, and abort ends that one as well
+    s.sb.write("inner.do", "nosuch 1\nputs never\n");
+    for (const char* end : {"", "; abort"}) {
+        r = s.run(std::string("onerror {puts bad") + end + "}; do inner.do; puts never");
+        INFO(r.output);
+        CHECK(r.exitCode != 0);
+        CHECK(count(r.output, "bad\n") == 1);
+        CHECK_FALSE(has(r, "never\n"));
+    }
+    s.sb.write("own.do", "onerror {puts own; abort}\nnosuch 1\n");
+    r = s.run("onerror {resume}; do own.do; puts never");
+    CHECK(r.exitCode != 0);
+    CHECK_FALSE(has(r, "never\n"));
+
+    // while a process is stopped
+    r = s.run("onbreak {resume}; onerror {puts bad}; bp t.vhd 5; run 100 ns; nosuch 1; puts never");
+    INFO(r.output);
+    CHECK(r.exitCode != 0);
+    CHECK(count(r.output, "bad\n") == 1);
+}
+
+TEST_CASE("a stop inside catch does not hide what follows") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const std::string stop = "onbreak {resume}; bp t.vhd 5; catch {run 100 ns}; ";
+    auto r = s.run(stop + "puts on; nosuch 1; quit -code 5");
+    INFO(r.output);
+    CHECK(has(r, "on\n"));
+    CHECK(r.exitCode == 1);
+    CHECK(s.run(stop + "quit -code 5").exitCode == 5);
+    r = s.run("onerror {puts bad; quit -code 4}; " + stop + "nosuch 1; quit -code 5");
+    INFO(r.output);
+    CHECK(count(r.output, "bad\n") == 1);
+    CHECK(r.exitCode == 4);
+}
+
+TEST_CASE("an error in the commands of a condition is in the exit status") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const std::string when = "when {/state = ERR} {nosuch 1}; run 100 ns; puts \"at $now\"";
+    auto r = s.run(when + "; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 1);
+    CHECK(has(r, "at 62000000\n"));
+    CHECK(s.run(when).exitCode != 0);
+    CHECK(s.run(when + "; quit -code 0").exitCode == 0);
+    CHECK(s.run("vsim work.tb; " + when + "; quit -f", {}).exitCode == 1);
+}
+
 TEST_CASE("what the design prints is never a command") {
     Scripts s;
     REQUIRE_NVC(s.sb);
