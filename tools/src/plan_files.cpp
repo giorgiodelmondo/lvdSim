@@ -16,13 +16,15 @@ namespace {
 
 /// The ini file with the plan's mappings added and removed. Returns false when it cannot be written.
 bool updateMappings(const Plan& plan, const std::string& iniPath) {
-    if (plan.mappings.empty() && plan.removedMappings.empty())
+    if (plan.mappings.empty() && plan.removedMappings.empty() && plan.optimized.empty())
         return true;
     std::string text = readTextFile(iniPath).value_or("");
     for (const auto& [name, path] : plan.mappings)
         text = withLibraryMapping(text, name, path);
     for (const std::string& name : plan.removedMappings)
         text = withoutLibraryMapping(text, name);
+    for (const auto& [name, stands] : plan.optimized)
+        text = withLibraryMapping(text, name, stands, "Optimized");
     std::ofstream out(fs::path(iniPath), std::ios::binary | std::ios::trunc);
     out << text;
     out.close();

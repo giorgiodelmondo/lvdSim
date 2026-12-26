@@ -41,13 +41,20 @@ const QHash<QString, QStringList>& optionTable() {
         h.insert("add list", wave);
         h.insert("add mem", words("-addressradix -dataradix -radix -wordsperline"));
         h.insert("force", words("-cancel -deposit -drive -freeze -repeat"));
-        h.insert("examine", words("-binary -decimal -hexadecimal -json -radix"));
+        h.insert("examine", words("-all -binary -decimal -hexadecimal -json -octal -radix -unsigned"));
         h.insert("exa", h.value("examine"));
-        h.insert("find signals", words("-json -r"));
-        h.insert("find regions", words("-json -r"));
+        const QStringList modes = words("-in -inout -internal -json -out -ports -r -recursive");
+        h.insert("find signals", modes);
+        h.insert("find nets", modes);
+        for (const char* what : {"find regions", "find instances", "find blocks"})
+            h.insert(what, words("-r -recursive"));
+        h.insert("find objects", words("-json -kind"));
+        h.insert("when", words("-json -label"));
+        h.insert("nowhen", words("-json"));
+        h.insert("bp", words("-cond -condition -hits"));
         h.insert("describe", words("-json -location"));
         h.insert("processes", words("-json"));
-        h.insert("breakpoint add", words("-command -json"));
+        h.insert("breakpoint add", words("-command -condition -hits -json"));
         h.insert("breakpoint delete", words("-json"));
         h.insert("breakpoint list", words("-json"));
         h.insert("stack", words("-json"));
@@ -60,6 +67,7 @@ const QHash<QString, QStringList>& optionTable() {
                        "-nocheck -nologo -nowarn -novopt -pedanticerrors -quiet -suppress -work"));
         h.insert("vlog", words("-L -O0 -O1 -O2 -O3 -incr -lint -mfcu -nologo -nowarn -novopt -pedanticerrors "
                                "-quiet -suppress -sv -timescale -v2k5 -work"));
+        h.insert("vopt", words("-L -G -g -l -o -work"));
         h.insert("vlib", words("-dos -short -type -unix"));
         h.insert("vmap", words("-c -del"));
         h.insert("vdir", words("-lib"));
@@ -73,7 +81,9 @@ const QHash<QString, QStringList>& subcommandTable() {
     static const QHash<QString, QStringList> t = {
         {"add", words("list mem wave")},
         {"delete", words("list wave")},
-        {"find", words("regions signals")},
+        {"find", words("blocks instances nets objects regions signals")},
+        {"radix", words("ascii binary decimal define delete hexadecimal list names octal unsigned")},
+        {"transcript", words("file off on")},
         {"breakpoint", words("add delete list")},
         {"view", words("breakpoints library list locals memory objects processes source stack structure "
                        "transcript wave")},
@@ -83,9 +93,10 @@ const QHash<QString, QStringList>& subcommandTable() {
 
 /// Commands whose plain words are design paths.
 bool takesPaths(const QString& key) {
-    static const QSet<QString> s = {"add wave", "add list",     "add mem",     "examine",
-                                    "exa",      "force",        "noforce",     "deposit",
-                                    "describe", "find signals", "find regions"};
+    static const QSet<QString> s = {
+        "add wave",     "add list",  "add mem",        "examine",     "exa",
+        "force",        "noforce",   "deposit",        "describe",    "find signals",
+        "find regions", "find nets", "find instances", "find blocks", "find objects"};
     return s.contains(key);
 }
 
@@ -223,8 +234,8 @@ QStringList ConsoleCompleter::builtinCommands() {
         words("help exit copyright find run step breakpoint stack locals restart examine exa force "
               "noforce deposit readmem echo describe processes "
               "add delete log wave view radix configure transcript onerror onbreak onElabError "
-              "quietly do when bp bd vcd quit "
-              "vlib vmap vdir vdel vcom vlog "
+              "quietly do when nowhen stop resume abort bp bd vcd quit "
+              "vlib vmap vdir vdel vcom vlog vopt "
               "after append array break catch cd clock close concat continue dict encoding eof error "
               "eval expr fconfigure file flush for foreach format gets glob global if incr info join "
               "lappend lassign lindex linsert list llength lmap lrange lrepeat lreplace lreverse "

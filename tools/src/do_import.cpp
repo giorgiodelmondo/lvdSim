@@ -461,6 +461,7 @@ private:
                                                         "-onfinish", "-suppress", "-g",       "-G"};
         Test t;
         std::vector<std::string> tops;
+        std::vector<std::string> scripts; // the values of -do
         for (std::size_t i = 0; i < args.size(); ++i) {
             const std::string& a = args[i];
             if ((a == "-g" || a == "-G") && i + 1 < args.size()) {
@@ -469,18 +470,15 @@ private:
                        a.find('=') != std::string::npos) {
                 t.generics.push_back(a.substr(2));
             } else if (a == "-do" && i + 1 < args.size()) {
-                const std::string d = args[++i];
-                if (read(d))
-                    t.doScript = rel(d);
-                else
-                    t.commands = d;
+                scripts.push_back(args[++i]);
             } else if (a == "-sv_seed" && i + 1 < args.size()) {
                 std::uint64_t n = 0;
                 const std::string& v = args[++i];
                 if (std::from_chars(v.data(), v.data() + v.size(), n).ec == std::errc())
                     t.seeds.push_back(n);
             } else if (a.size() > 1 && a[0] == '+') {
-                t.plusargs.push_back(a);
+                if (isDesignPlusarg(a)) // not vsim's own (+notimingchecks, +acc)
+                    t.plusargs.push_back(a);
             } else if (a.size() > 1 && a[0] == '-') {
                 if (withValue.count(a) != 0)
                     ++i;
@@ -493,6 +491,14 @@ private:
             return;
         }
         ++result.commands;
+        // A test has one script or commands: several -do become commands that run them in order.
+        if (scripts.size() == 1 && read(scripts.front())) {
+            t.doScript = rel(scripts.front());
+        } else {
+            for (const std::string& d : scripts)
+                t.commands += (t.commands.empty() ? "" : "; ") +
+                              (scripts.size() > 1 && read(d) ? "do " + text::tclWord(rel(d)) : d);
+        }
         const std::string lib = optionValue(args, "-lib", "");
         for (const std::string& top : tops)
             t.top += (t.top.empty() ? "" : " ") +

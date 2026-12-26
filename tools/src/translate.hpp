@@ -17,9 +17,11 @@ struct Context {
     LibraryMap libs;                                   ///< from lvdsim.ini
     std::function<bool(const std::string&)> dirExists; ///< is there a directory with this path
     std::function<std::optional<std::string>(const std::string&)>
-        readFile;                           ///< file contents, nullopt if missing
+        readFile;         ///< file contents, nullopt if missing
+    LibraryMap optimized; ///< names given with vopt -o, each with the vsim arguments it stands for
     std::vector<std::string> nvcGlobalArgs; ///< put in front of every nvc call, e.g. {"-L", "<libdir>"}
     std::string compatTcl;                  ///< path of tcl/compat/lvdcompat.tcl, empty if not found
+    std::string toolExe;                    ///< lvdsim-cli, for vcom, vlog and vsim in scripts; empty: none
     std::string tempDir = ".";              ///< where temporary scripts are written
     std::string defaultStd = "08";          ///< VHDL standard used when no -93/-2002/-2008/-2019 is given
     bool strict = false;                    ///< unsupported options are errors instead of warnings
@@ -44,14 +46,24 @@ struct Plan {
     std::vector<std::pair<std::string, std::string>>
         mappings;                             ///< library name -> path to record in lvdsim.ini
     std::vector<std::string> removedMappings; ///< library names to take out of lvdsim.ini (vmap -del)
+    std::vector<std::pair<std::string, std::string>> optimized; ///< vopt -o: to record in lvdsim.ini
     std::string deleteLibrary; ///< library directory to delete (vdel -all; the caller checks what is in it)
     std::string logFile;       ///< -l: file that gets everything the command prints, empty without
+    /// The script uses `transcript file`: the caller reads the output, acts on the lines "@@lvd transcript
+    /// file <name>" (writes what follows to that file, too; an empty name ends it) and does not show them.
+    bool transcriptRequests = false;
     std::vector<std::string> warnings;
     std::string message; ///< informational text for stdout
     std::string error;   ///< non-empty: print and exit with 1, run nothing
     /// vsim -coverage: the coverage database the elaboration writes (relative to the working directory unless
     /// -lvdcoverfile gave an absolute path); empty without coverage.
     std::string coverageFile;
+    /// vsim: the plus arguments for the design (+NAME, +NAME=value), in the order given and without vsim's
+    /// own
+    /// (+notimingchecks, +acc ...). They are in the arguments of the nvc call already.
+    std::vector<std::string> plusargs;
+    /// vsim: the top levels as they were written ("work.top", "glbl").
+    std::vector<std::string> designUnits;
 
     /// vsim without -c. A plan with gui set carries no calls when produced for the command line tools:
     /// they start the GUI with guiArgs. The GUI itself asks for a plan with Context::guiWaveFile set and
@@ -59,7 +71,8 @@ struct Plan {
     bool gui = false;
     std::vector<std::string> guiArgs;
     std::vector<std::string> startupScripts; ///< sourced in order once the shell is up (GUI only)
-    std::string startupDo; ///< the user's -do script, run with `do` after startupScripts (GUI only)
+    std::string startupDo; ///< the user's -do script (or one that runs several), run with `do` after
+                           ///< startupScripts (GUI only)
 
     bool ok() const noexcept { return error.empty(); }
 };
@@ -77,12 +90,20 @@ Plan planVdel(std::vector<std::string> args, const Context& ctx);
 Plan planVcom(std::vector<std::string> args, const Context& ctx);
 /// vlog [-work lib] [-sv] [+define+X=1] [+incdir+dir] [-L lib] [-f file] files...
 Plan planVlog(std::vector<std::string> args, const Context& ctx);
+/// With -c and -do a design is not needed: the script can load one with vsim.
 /// vsim [-c] [-do script|"cmds"] [-lib lib] [-L lib] [-g<name>=<value>] [-G<name>=<value>] [-wlf
-/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top. Generic names may be
-/// hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
+/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top [+NAME[=value]...]. Generic
+/// names may be hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
 
-/// The planner of a tool (vlib, vmap, vdir, vdel, vcom, vlog, vsim), nullptr for any other name.
+/// True for a plus argument that vsim hands to the design, false for one of its own and any other word.
+bool isDesignPlusarg(const std::string& arg);
+
+/// vopt [-work lib] [-L lib] [-g<name>=<value>] top... [-o name]: there is no optimisation step. The name is
+/// recorded in lvdsim.ini, and vsim takes it for the top levels and options given here.
+Plan planVopt(std::vector<std::string> args, const Context& ctx);
+
+/// The planner of a tool (vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim), nullptr for any other name.
 using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);
 Planner plannerFor(const std::string& tool);
 

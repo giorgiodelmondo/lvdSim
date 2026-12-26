@@ -38,9 +38,9 @@ bin=$buildDir/bin
 
 mkdir -p "$stage/bin" "$stage/nvc/bin" "$stage/nvc/lib" "$stage/tcl/compat" "$stage/licenses"
 
-# Our programs: the seven command names are copies of the multi-call lvdsim-cli.
+# Our programs: the command names are copies of the multi-call lvdsim-cli.
 cp "$bin/lvdsim-cli" "$stage/bin/"
-for t in vlib vmap vdir vdel vcom vlog vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
+for t in vlib vmap vdir vdel vcom vlog vopt vsim; do cp "$bin/lvdsim-cli" "$stage/bin/$t"; done
 if [ -x "$bin/lvdsim-gui" ]; then cp "$bin/lvdsim-gui" "$stage/bin/"; else echo "note: no lvdsim-gui in this package (no Qt 6 dev packages)"; fi
 strip "$stage"/bin/* 2>/dev/null || true
 

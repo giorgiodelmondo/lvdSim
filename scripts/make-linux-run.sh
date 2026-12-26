@@ -258,7 +258,7 @@ listing() { ( cd "$1" && find . | LC_ALL=C sort ); }
 listing "$th" >"$work/home.before"
 env -i HOME="$th" PATH=/usr/bin:/bin sh "$runFile" --prefix "$tp" --yes --no-path >"$work/install.out" 2>&1 \
     || { cat "$work/install.out" >&2; die "smoke install failed"; }
-for t in vlib vmap vdir vdel vcom vlog vsim lvdsim-cli lvdsim-gui; do
+for t in vlib vmap vdir vdel vcom vlog vopt vsim lvdsim-cli lvdsim-gui; do
     [ -L "$th/.local/bin/$t" ] || die "smoke install: symlink $t missing"
 done
 [ -e "$tp/portable.txt" ] && die "installed tree has portable.txt"
@@ -292,7 +292,7 @@ if [ "$portable" = 1 ]; then
     ph=$work/home-portable; mkdir -p "$ph"
     listing "$ph" >"$work/ph.before"
     mkdir -p "$work/bin-portable"
-    for t in vlib vmap vdir vdel vcom vlog vsim; do ln -s "$top/AppRun" "$work/bin-portable/$t"; done
+    for t in vlib vmap vdir vdel vcom vlog vopt vsim; do ln -s "$top/AppRun" "$work/bin-portable/$t"; done
     runFlow "$work/bin-portable" "$ph" "$work/run-portable" || die "portable: vlib/vcom/vsim -c flow failed"
     runExample "$top" "$work/bin-portable" "$ph" "$work/run-portable" || die "portable: the mixed_language example failed"
     guiStart "$top/AppRun" "$ph" "$work/run-portable" || die "portable: offscreen GUI start failed"

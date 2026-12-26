@@ -12,7 +12,7 @@ commands below. Names are relative to the elaborated top unit, so the root is `/
 | `restart` | Upstream replies "restart command is not currently supported". Fork (12): works, `restart [-nobreakpoint] [-noforce] [-json]` (see "Fork additions"). |
 | `force [sig value]` / `noforce sig` | Enum literal, integer or bit-string value. No args lists forces. Fork (09): array elements `sig(i)`, `-json`, and `deposit`, `readmem`; timed force: lists of values and times, `-repeat`, `-cancel` (see "Fork additions"). |
 | `examine` / `exa` `[-radix type \| -hex ...] name...` | Prints current value. `-hex` gives `0xa`. |
-| `find signals\|regions [-r] pattern` | Recursive wildcard search. `find signals -r /*` lists all. |
+| `find signals\|regions [-r] pattern` | Wildcard search, always in the whole design below the pattern (`-r` changes nothing). Fork: `find objects`, see "Fork additions". |
 | `describe name...` | One line: name, path, kind, type. Upstream aborts on a Verilog net or variable ("T_VERILOG does not have item I_TYPE"); fork (35): the Verilog type as declared, `wire [3:0]`, `logic [7:0] [0:3]`. Fork (42, PR 10): `-location` adds `file`, `line`, `column` of the declaration, and for regions `unit`, `unit_file`, `unit_line`, `inst_file`, `inst_line`; generics, constants and process variables are accepted by path (`/uut/width`, `/uut/reg/count`). See `docs/protocol.md`, "Source locations". |
 | `run` reaching a Verilog `$stop` | Upstream: fatal "system task $stop not registered". Fork (30): the run ends with a note; fork (36): in the shell the process stops like at a breakpoint (stop reason `stop`), `run` continues after the `$stop`. |
 | `echo`, `copyright`, `help [cmd]`, `exit` | `quit` does not exist. |
@@ -59,15 +59,17 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
 | run | `run` | native |
 | force / noforce | same | native |
 | examine | `examine` | native |
-| find | `find signals` (different syntax) | wrapper |
+| find | `find signals\|regions\|objects` | wrapper: `find instances`, `-r` for the levels below, modes |
 | describe | `describe` | native |
 | restart | `restart [-nobreakpoint] [-noforce]` | fork (12) |
 | quit | none | wrapper alias |
-| add wave / log | none, no dumper in shell | fork-needed (first patch) |
-| bp | `breakpoint add <t> <unit>`, `breakpoint add [-command s] <file>:<line>` | fork (0005 time, 06 source line), name differs |
+| add wave / log | none | in the GUI; batch records every signal with `--wave` |
+| bp | `breakpoint add <t> <unit>`, `breakpoint add [-condition c] [-hits n] [-command s] <file>:<line>` | fork, wrapper `bp` and `bd` |
 | step | `step [-delta\|-time]`, `step [-into\|-over\|-out]` | fork (0005 cycle, 06 statement) |
 | call stack, locals | `stack`, `locals [-frame n]` | fork (06) |
-| when | none | fork-needed |
+| when, nowhen, stop | the same | fork, wrapper fits the values |
+| onbreak, onerror, resume, transcript, radix define | none | wrapper (pure Tcl) |
+| vcom, vlog, vsim in a script | none | wrapper: starts the tools, a second simulator process for `vsim` |
 | process list | `processes` | fork (0004) |
 
 ## Fork additions
@@ -200,6 +202,32 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
       % force
       force /tb/reset '1', '0' at 100 ns
       force /tb/clk '0', '1' at 5 ns, '0' at 10 ns, repeat 10 ns
+
+- **Objects of an instance** (2026-12-26): `find objects [-r] [-kind k,...] [-value] [-radix r] [-limit n] [-json] <region or pattern>` lists the
+  signals, ports, generics, constants, parameters and shared variables of an instance and the constants and variables of its processes;
+  `examine -all [...] <region or pattern>` gives only their values, in the same order. `examine` and `describe` take the paths of all these
+  objects. Format: `docs/protocol.md`.
+
+      % find objects -kind generic,variable -value /uut/
+      /uut/width 8 /uut/reg/total 3
+
+- **Conditions** (2026-12-26): `when [-label name] [-json] condition [script]`, `nowhen [-json] id|label|all`, and `stop` in such a script. A
+  condition is looked at after every delta cycle in which one of its signals changed; the script runs when it becomes true, between two delta
+  cycles; without a script, and with `stop`, the run ends there (`breakpoint 3 at 245000000 fs when /uut/count > 5`). Conditions share their ids
+  with breakpoints and survive `restart`. Values are written as `examine` prints them, `X"A5"`, `8'hA5` or a decimal number for a
+  vector; the command layer accepts the other spellings scripts use (`command-compat.md`, "Conditions").
+- **Conditions of line breakpoints**: `breakpoint add [-condition c] [-hits n] [-command s] file:line`. Names without `/` are looked up in the
+  stopped process. `hits` in `breakpoint list` counts how often the line was reached with the condition true.
+
+      % when {/uut/count > 5} {puts "at $now"; stop}
+      1
+      % breakpoint add -condition {total > 100} -hits 3 tb.vhd:42
+      2
+
+- **Plus arguments**: words that start with `+` after the command (`-r`, `--do`, `-i`) reach the design (`$test$plusargs`, `$value$plusargs`), each as
+  one argument, in any position. VHPI plug-ins still see them.
+- `nvc --do script` works without a design; commands that need one are errors then (`no simulation loaded`).
+- `UNSIGNED` and `SIGNED` values print as `"0101"` in VHDL-2008 designs too.
 
 ## libwave measurements (2026-11-06, Windows, MinGW 13.1 Release, scaled trace)
 

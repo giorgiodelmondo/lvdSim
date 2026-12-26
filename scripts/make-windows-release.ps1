@@ -230,7 +230,7 @@ data\lvdsim-gui.ini and compiled libraries in data\libraries (nothing in the reg
         } finally { $za.Dispose() }
         $required = 'lvdsim-gui.exe', 'lvdsim-cli.exe', 'vsim.exe', 'nvc/bin/nvc.exe', 'tcl/compat/lvdcompat.tcl',
                     'scripts/libs/compile_libs.bat', 'scripts/libs/compile_libs.sh', 'licenses/NVC-GPL-3.0.txt',
-                    'portable.txt', 'README-portable.txt', 'platforms/qwindows.dll', 'vdel.exe', 'vdir.exe',
+                    'portable.txt', 'README-portable.txt', 'platforms/qwindows.dll', 'vdel.exe', 'vdir.exe', 'vopt.exe',
                     'examples/README.md', 'examples/mixed_language/run.bat', 'examples/mixed_language/src/tb_mixed.vhd',
                     'docs/tutorial.md', 'docs/command-compat.md', 'docs/images/hero.png'
         foreach ($r in $required) {

@@ -64,6 +64,7 @@ std::vector<std::string> vsimWords(const SimChoices& c) {
     if (!c.startup.empty())
         add(out, {"-do", c.startup});
     addAll(out, c.extra);
+    addAll(out, c.plusargs);
     // The library of a unit ends at the first dot, so a library with a dot in its name has to be given apart.
     const bool apart = c.library.empty() || c.library.find('.') != std::string::npos;
     if (apart)
@@ -139,6 +140,8 @@ SimChoices simChoices(const std::vector<std::string>& words) {
             } else {
                 c.generics.emplace_back(text.substr(0, eq), text.substr(eq + 1));
             }
+        } else if (isDesignPlusarg(name)) {
+            c.plusargs.push_back(name);
         } else if (given.size() == 1 && name.front() != '-' && name.front() != '+') {
             units.push_back(name);
         } else if (name != "-gui") {

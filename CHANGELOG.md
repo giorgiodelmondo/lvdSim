@@ -25,9 +25,23 @@ All notable changes to this project are documented here. The format follows
   It shows the `vcom` and `vlog` commands, errors go to the Problems dock, and the last compilations can be repeated.
 - GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
 - GUI: projects are edited in the window: libraries, order, options of files, tests with generics, seeds and time limit, and settings.
+- Plus arguments for the design: `vsim +FAST "+NAME=two words" work.tb` hands them to `$test$plusargs` and `$value$plusargs`, in batch mode, in
+  the GUI (kept by Restart, a field in Start simulation) and in the tests of a project. Options of vsim such as `+acc` are taken out first.
+- `when {condition} {commands}`, `nowhen` and `stop`; `bp file line -cond {condition} -hits n`. Names and values are written as in `force`.
+- `onbreak`, `onerror`, `resume` and `abort` decide what a script does after a break or an error. `run -continue` goes on to the end of the
+  run that a break ended, and a script can use `step` and look at values while a process is stopped.
+- `vsim -c -do script.do` without a design: the script can call `vlib`, `vmap`, `vcom`, `vlog` and `vopt`, load a design with `vsim`, and
+  load another one after it.
+- `vopt top -o name`: there is no optimisation step, but `vsim name` finds the design with its options.
+- `find signals` takes `-in`, `-out`, `-inout`, `-internal`, `-ports` and several patterns; `find instances`, `find blocks` and `find nets` are new.
+- `examine` prints slices (`/q(3 downto 0)`) and whole records. `radix define` gives values names.
+- `transcript on` and `off` show or hide the commands of a script; `transcript file` writes a log in batch mode.
+- GUI: the console completes the new commands and their options.
 
 ### Changed
 - A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
+- `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
+- `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
 - GUI: opening a project in another folder reads the library mappings of `lvdsim.ini` in that folder, as the tools do there; the mappings
   of the folder the program was started in no longer apply.
@@ -35,6 +49,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
 - At some zoom positions the traces had a gap of one pixel column every 256 pixels.
+- `vsim` runs every `-do` it is given, in that order, also in the GUI; before, it ran the first and ignored the others.
 - GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
 - A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
 - File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.

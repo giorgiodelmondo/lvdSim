@@ -29,6 +29,7 @@ SimChoices everything() {
     c.recordMemories = true;
     c.startup = "add wave -r /*; run 1 us";
     c.extra = {"-GDEPTH=4", "-t", "1ps"};
+    c.plusargs = {"+FAST", "+TEXT=a b"};
     return c;
 }
 
@@ -42,19 +43,20 @@ TEST_CASE("simulation choices become vsim words and come back", "[choices]") {
     CHECK(simChoices(vsimWords(simChoices(w))) == c);
 
     CHECK(vsimWords(simChoices({"work.t"})) == Args{"work.t"});
-    const SimChoices p =
-        simChoices({"-lib", "mylib", "-g", "N=1", "-gui", "-voptargs=+acc", "+acc", "top(rtl)"});
+    const SimChoices p = simChoices(
+        {"-lib", "mylib", "-g", "N=1", "-gui", "-voptargs=+acc", "+acc", "+N=1", "top(rtl)", "+N=2"});
     CHECK(p.library == "mylib");
     CHECK(p.tops == Args{"top(rtl)"});
     REQUIRE(p.generics.size() == 1);
     CHECK(p.generics[0].first == "N");
     CHECK(p.extra == Args{"-voptargs=+acc", "+acc"});
+    CHECK(p.plusargs == Args{"+N=1", "+N=2"}); // in the order given, +acc is vsim's own
     CHECK(simChoices({}).tops.empty());
     CHECK(simChoices({"-do"}).extra == Args{"-do"}); // a missing value does not get lost
 }
 
 TEST_CASE("nothing a vsim command asks for gets lost in the choices", "[choices]") {
-    // vsim runs the first -do; the others stay behind it
+    // the dialog shows the first -do; the others stay behind it, in their order
     CHECK(vsimWords(simChoices({"-do", "a.do", "-do", "b.do", "-do", "c.do", "work.tb"})) ==
           Args{"-do", "a.do", "-do", "b.do", "-do", "c.do", "work.tb"});
     CHECK(simChoices({"-do", "a.do", "-do", "b.do", "tb"}).startup == "a.do");
@@ -127,8 +129,8 @@ TEST_CASE("a vsim command means the same after a round trip through the choices"
             }
     }
     REQUIRE(options.size() > 25);
-    for (const char* o :
-         {"-pli", "-novopt", "-strict", "-voptargs=+acc", "+acc=rn", "+unknown", "-unknown", "+nowarnX"})
+    for (const char* o : {"-pli", "-novopt", "-strict", "-voptargs=+acc", "+acc=rn", "+unknown", "+TEXT=a b",
+                          "-unknown", "+nowarnX"})
         options.push_back(o);
     const Args generics = {"N=1",     "N=2",       "n=3",    "/tb/N=4", "/tb/u/N=5", "u.N=6",    "u.*.N=7",
                            "*.v.N=8", "S=\"a b\"", "S=x\"y", "S=",      "S=\"\"",    "H=16#FF#", "bad"};
@@ -203,6 +205,8 @@ TEST_CASE("the vsim planner takes every choice", "[choices]") {
     CHECK(has("--sdf=max=/tb/dut=C:/my dir/net.sdf"));
     CHECK(has("--no-timing-checks"));
     CHECK(p.coverageFile == "run 1.ncdb");
+    CHECK(p.plusargs == Args{"+FAST", "+TEXT=a b"});
+    CHECK(has("+TEXT=a b"));
 }
 
 TEST_CASE("compile choices become vcom and vlog commands", "[choices]") {

@@ -252,6 +252,13 @@ private slots:
                  (QStringList{"-cancel", "-deposit", "-drive", "-freeze", "-repeat"}));
         QCOMPARE(c.complete("force /clk 0 0, 1 5ns -r", 24).candidates, QStringList{"-repeat"});
         QCOMPARE(c.complete("vdel -", 6).candidates, (QStringList{"-all", "-lib"}));
+        QCOMPARE(c.complete("nowh", 4).candidates, QStringList{"nowhen"});
+        QCOMPARE(c.complete("when -", 6).candidates, (QStringList{"-json", "-label"}));
+        QCOMPARE(c.complete("bp t.vhd 5 -", 12).candidates, (QStringList{"-cond", "-condition", "-hits"}));
+        QCOMPARE(c.complete("find i", 6).candidates, QStringList{"instances"});
+        QCOMPARE(c.complete("find signals -in", 16).candidates, (QStringList{"-in", "-inout", "-internal"}));
+        QCOMPARE(c.complete("radix de", 8).candidates, (QStringList{"decimal", "define", "delete"}));
+        QCOMPARE(c.complete("transcript o", 12).candidates, (QStringList{"off", "on"}));
     }
 
     void completesFileNames() {

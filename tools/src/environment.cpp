@@ -133,6 +133,8 @@ Environment discoverEnvironment() {
         return fs::is_directory(p, ec);
     };
     c.readFile = readTextFile;
+    c.optimized = LibraryMap::parse(readTextFile(e.iniPath).value_or(""), "optimized");
+    c.toolExe = fs::path(findNextToProgram({"lvdsim-cli.exe", "lvdsim-cli"}, "")).generic_string();
     const std::string libDir = !envVar("LVDSIM_NVC_LIBDIR").empty() ? envVar("LVDSIM_NVC_LIBDIR")
                                : useBundled                          ? bundled->libDir
                                                                      : std::string();
