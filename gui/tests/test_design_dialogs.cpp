@@ -464,6 +464,9 @@ private slots:
         QVERIFY(w.waitUntilIdle());
         QVERIFY2(w.lineBreakpoints().size() == 1, qPrintable(w.transcript()->text()));
         QVERIFY(sameSourceFile(w.lineBreakpoints().items().front().file, "src/two words.vhd"));
+        // shown as a script would write it, without the option the program adds for itself
+        QVERIFY2(w.transcript()->text().contains("breakpoint add {two words.vhd:5}"),
+                 qPrintable(w.transcript()->text()));
         w.sendCommand("run 5 ns");
         QVERIFY(w.waitUntilIdle());
         QVERIFY2(w.stoppedAtSource(), qPrintable(w.transcript()->text()));

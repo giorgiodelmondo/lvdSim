@@ -224,7 +224,8 @@ void SimWindow::addLineBreakpoint(const QString& file, int line) {
                                             .arg(file)
                                             .arg(line)
                                             .arg(error.isEmpty() ? QString() : ": " + error));
-            });
+            },
+            lineBreakpointCommand(file, line).remove(QLatin1String("-json ")));
         return;
     }
     if (project_ != nullptr && project_->isOpen())
