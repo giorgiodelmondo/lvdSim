@@ -651,7 +651,11 @@ TEST_CASE("quit -sim unloads the design and the script goes on") {
 TEST_CASE("bp and bd set, list and delete source line breakpoints") {
     Sandbox sb;
     REQUIRE_NVC(sb);
-    sb.write("t.vhd", kCounter); // the process is on line 8
+    // The breakpoint is on a statement alone on line 8: an `if` with it on one line stops for the `if`, too.
+    std::string source = kCounter;
+    source.replace(source.find("ns;\n  process"), 6, "ns; ");
+    source.replace(source.find("then "), 5, "then\n    ");
+    sb.write("t.vhd", source);
     REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
     REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
     sb.write("b.do", traced({"bp t.vhd 8", "bp", "bd t.vhd 8", "bp", "bp t.vhd 8 {puts hit; run}", "run 6 ns",
