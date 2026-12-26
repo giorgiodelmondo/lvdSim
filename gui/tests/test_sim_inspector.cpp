@@ -179,6 +179,26 @@ private slots:
         QVERIFY(!o->liveObjects());
     }
 
+    void valuesOfTheWholeHierarchy() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(objects);
+        ObjectsPane* o = w.objects();
+        o->setScope({}); // the root of the Sim pane: every instance with its objects below it
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/dut/count"), QString("\"00000000\""));
+        w.sendCommand("run 42 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/dut/count"), QString("\"00000100\""));
+        QCOMPARE(o->valueOf("/dut/reg/total"), QString("4"));
+        const QTreeWidgetItem* row = o->itemOfObject("/dut/count");
+        QVERIFY(row != nullptr && row->parent() != nullptr);
+        QCOMPARE(row->text(3), QString("\"00000100\""));
+        QCOMPARE(o->valueOf("/clk"), QString("'0'"));
+    }
+
     void forceClockAndRelease() {
         AnalysedDesign d;
         PREPARE(d);

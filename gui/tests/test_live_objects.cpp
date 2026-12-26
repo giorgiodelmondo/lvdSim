@@ -441,15 +441,19 @@ private slots:
                 w += pane.tree()->columnWidth(c);
             return w;
         };
-        pane.resize(200, 300);
-        QTRY_VERIFY(pane.tree()->viewport()->width() < 200);
-        QVERIFY(name() >= 160);
-        pane.resize(900, 300);
-        QTRY_VERIFY(pane.tree()->viewport()->width() > 800);
-        QCOMPARE(name() + others(), pane.tree()->viewport()->width());
-        // Another column that is made wider takes the room from the names.
-        pane.tree()->setColumnWidth(3, 300);
-        QCOMPARE(name() + others(), pane.tree()->viewport()->width());
+        // The window can not be made narrow for certain (its least width depends on the font), a column can
+        // be made wide.
+        pane.resize(500, 300);
+        pane.tree()->setColumnWidth(3, 2000);
+        QCOMPARE(name(), 160);
+        // With room to spare the names take what is left, also after the window changed its size.
+        pane.tree()->setColumnWidth(3, 90);
+        for (const int width : {1500, 1800}) {
+            pane.resize(width, 300);
+            QTRY_VERIFY(pane.tree()->viewport()->width() > width - 100);
+            QCOMPARE(name() + others(), pane.tree()->viewport()->width());
+            QVERIFY(name() > 160);
+        }
     }
 
     void thousandsOfObjects() {
