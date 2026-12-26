@@ -206,8 +206,8 @@ QVector<SourceRef> findSourceRefs(const QString& line) {
             "(?:vhdl?|vho|vhi|sv|svh|svi|v|vh|do|tcl|udo)):(\\d+)(?::\\d+)?(?!\\w)"),
         QRegularExpression::CaseInsensitiveOption);
     // The location line of nvc, "   > src/my file.vhd:5": the name goes up to the line number, spaces
-    // included.
-    static const QRegularExpression location(QStringLiteral("^\\s*> (\\S.*\\.\\w+):(\\d+)\\s*$"));
+    // included. nvc indents it; "> command" at the start of a line is a command the window noted.
+    static const QRegularExpression location(QStringLiteral("^\\s+> (\\S.*\\.\\w+):(\\d+)\\s*$"));
     if (const auto m = location.match(line); m.hasMatch() && m.captured(2).toInt() > 0)
         return {{static_cast<int>(m.capturedStart(1)),
                  static_cast<int>(m.capturedEnd(2) - m.capturedStart(1)), m.captured(1),

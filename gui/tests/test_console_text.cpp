@@ -140,6 +140,12 @@ private slots:
         QVERIFY(findSourceRefs("** Note: 35ns+0: counter passed three").isEmpty());
         QVERIFY(findSourceRefs("time 10:20 and a.b:3 and x.vhd:0 and y.vhdx:3").isEmpty());
         QVERIFY(findSourceRefs("plain text").isEmpty());
+
+        // a command noted by the window: the file is the link, not the whole line
+        refs = findSourceRefs("> breakpoint add -condition {total = 12} t.vhd:18");
+        QCOMPARE(refs.size(), 1);
+        QCOMPARE(refs[0].file, QString("t.vhd"));
+        QCOMPARE(refs[0].line, 18);
     }
 
     void fileWords() {
