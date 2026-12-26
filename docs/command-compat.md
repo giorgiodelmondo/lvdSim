@@ -388,7 +388,8 @@ passes them over and names them at its end.
 ### Layout and the Library dock (GUI)
 
 - Default layout: **Library** and **Sim** are tabs of the top left dock, **Objects** is below it, the waveform fills the middle,
-  **Source** is on the right, **Transcript**, **Processes** | **Breakpoints** | **Call Stack** and **Locals** are at the bottom. Library is in front until a design is
+  **Source** is on the right, **Transcript**, **Processes** | **Breakpoints** | **Call Stack** and **Locals** | **Watch** are at the bottom
+  (**Forces**, a tab next to Processes, opens from the View menu). Library is in front until a design is
   loaded, then Sim. View > Reset layout restores this arrangement; the layout is otherwise saved in the session file.
 - The **Library** dock lists libraries and design units. Double-click (or the arrow) only expands or collapses a row. To simulate a unit
   right-click it and choose **Simulate...** (the Start simulation dialog) or **Simulate now**, or type `vsim` as usual. Refresh rescans the libraries.
@@ -438,6 +439,19 @@ passes them over and names them at its end.
   a layout saved before these docks existed is ignored once and the default layout is used.
 - Headless: `lvdsim-gui ... --process NAME --screenshot f.png` selects that process and shows its source;
   `--settings f.ini` uses a separate session file.
+
+### Objects, Watch, forces and conditions (GUI)
+
+- Values, objects and forces are read with `find objects -json -value`, `examine -all -json`, `examine -json` and `force -json`, only for the instances
+  on view and only when no run is going. These commands do not appear in the transcript ([protocol.md](protocol.md), "Quiet commands").
+- **Force...**, **Clock...** and **Release** (context menus of Objects and of wave rows) send `force -freeze`, `force -deposit`,
+  `force ... -repeat` and `noforce` of the command layer, which also checks the value; an error stays in the dialog. The command is
+  written to the transcript as `> force ...`.
+- Line breakpoints with properties are sent as `breakpoint add -condition c -hits n -command s file:line`, conditions as
+  `when {condition} {script}`. They are kept per design under `debug/lineBreakpoints/<hash>` and `debug/conditions/<hash>`, the Watch list under
+  `debug/watch/<hash>`, and sent before the startup script. `when` and `nowhen` typed in the transcript are merged into the list. A
+  simulator without these commands refuses them: the entry says so in the Breakpoints dock and stays for later.
+- **Run to cursor** sends `run @<time>`.
 
 ### Source debugger (GUI)
 

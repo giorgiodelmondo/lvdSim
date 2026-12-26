@@ -33,6 +33,14 @@ void draw(QPainter& p, Icon icon, const QColor& fg) {
         p.drawPolygon(QPolygonF({{6, 4}, {20, 12}, {6, 20}}));
         break;
 
+    case Icon::RunToCursor:
+        // A run that ends at the cursor line
+        filled(kGreen);
+        p.drawPolygon(QPolygonF({{3, 5}, {15, 12}, {3, 19}}));
+        p.setPen(QPen(QColor(0xf0, 0xa0, 0x20), 2.4));
+        p.drawLine(QPointF(19, 3), QPointF(19, 21));
+        break;
+
     case Icon::RunAll:
         filled(kGreen);
         p.drawPolygon(QPolygonF({{2, 5}, {12, 12}, {2, 19}}));

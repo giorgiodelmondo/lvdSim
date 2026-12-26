@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/output_filter.hpp"
 
+#include "sim/shell_queries.hpp"
 #include "sim/tool_text.hpp"
 
 #include <lvdwave/wave_commands.hpp>
@@ -58,24 +59,34 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     data.replace(QByteArray("\x01", 1), QByteArray());
     data.replace(QByteArray("\x02", 1), QByteArray());
     data.replace("\r\n", "\n");
-    auto show = [marker](QByteArray b) { return decodeToolText(b.replace(QByteArray(1, marker), "% ")); };
+    auto show = [this, marker](QByteArray b) {
+        for (qsizetype at = 0; hiddenPrompts_ > 0 && (at = b.indexOf(marker, at)) >= 0; --hiddenPrompts_)
+            b.remove(at, 1);
+        return decodeToolText(b.replace(QByteArray(1, marker), "% "));
+    };
 
     const QByteArray& prefix = noticePrefix_;
     const QByteArray json(kReplyPrefix);
+    const QByteArray quiet(kQuietPrefix);
 
     // Where a notice or a reply starts in `line`, or -1. The simulator's own text can stand in front of it
     // when the design wrote a line without an end. After a prompt it must follow at once: other text there is
     // the repeated command, which may contain the prefixes too. `complete`: the line has its end; otherwise
-    // what could still become a notice or a reply counts as well.
+    // what could still become a notice or a reply counts as well. The echo of a quiet command is special too,
+    // but only where a command is repeated: right after a prompt.
     auto findSpecial = [&](const QByteArray& line, bool complete) -> qsizetype {
         auto startsAt = [&](qsizetype pos) {
             const QByteArrayView rest = QByteArrayView(line).sliced(pos);
+            if (rest.contains(marker))
+                return false;
+            const bool alone = pos == 0 ? lineState_ != LineState::Text : line.at(pos - 1) == marker;
+            if (alone && (rest.startsWith(quiet) || (!complete && quiet.startsWith(rest))))
+                return true;
             const bool isJson = rest.startsWith(json);
             const bool whole = isJson || rest.startsWith(prefix);
             const bool begun = !complete && (prefix.startsWith(rest) || json.startsWith(rest));
-            if ((!whole && !begun) || rest.contains(marker))
+            if (!whole && !begun)
                 return false;
-            const bool alone = pos == 0 ? lineState_ != LineState::Text : line.at(pos - 1) == marker;
             return !complete || !isJson || alone || rest.endsWith('}');
         };
         LineState state = lineState_;
@@ -84,7 +95,8 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
                 state = LineState::Prompt;
                 continue;
             }
-            if (state != LineState::Command && (line.at(i) == prefix.at(0) || line.at(i) == json.at(0)) &&
+            if (state != LineState::Command &&
+                (line.at(i) == prefix.at(0) || line.at(i) == json.at(0) || line.at(i) == quiet.at(0)) &&
                 startsAt(i))
                 return i;
             if (state == LineState::Prompt)
@@ -122,6 +134,17 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         // command whose prompt was the last one before it, so the prompts that are still ahead in this data
         // do not count.
         const QByteArray rest = line.mid(at);
+        if (rest.startsWith(quiet)) {
+            // Its prompt is on this line, or was shown before the command came: then the next one replaces
+            // it.
+            if (at == 0)
+                ++hiddenPrompts_;
+            const QByteArray lead = line.left(at > 0 ? at - 1 : 0);
+            out.text += show(lead);
+            advance(lead);
+            start = nl + 1;
+            continue;
+        }
         const int prompt = promptsTotal_ - static_cast<int>(data.mid(start + at).count(marker));
         out.text += show(line.left(at));
         advance(line.left(at)); // the text goes on in the same line, the notice took its line end with it

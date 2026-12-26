@@ -53,6 +53,7 @@ class ProcessesPane;
 class ProjectPane;
 class ProjectSession;
 class RegressionPane;
+class SimInspector;
 class SourcePane;
 class StructurePane;
 class TranscriptWidget;
@@ -155,6 +156,10 @@ public:
     void addLineBreakpoint(const QString& file, int line);
     void setLineBreakpointEnabled(const QString& file, int line, bool enabled);
     void deleteLineBreakpoint(const QString& file, int line);
+    /// Condition, first hit that stops (0: every one) and commands of a line breakpoint, which is set if
+    /// there is none on the line.
+    void setLineBreakpointProperties(const QString& file, int line, const QString& condition, int stopHits,
+                                     const QString& command);
     const LineBreakpointList& lineBreakpoints() const noexcept { return lineBps_; }
     /// True while a process is stopped at a source line (the shell then reads commands, the run is
     /// suspended).
@@ -178,6 +183,8 @@ public:
     /// lvdsim-gui. Returns false for an unknown name.
     bool setDockVisible(const QString& name, bool visible);
 
+    /// Values, forces, conditions, the Watch and Forces docks, Run to cursor.
+    SimInspector* inspector() const noexcept { return inspector_; }
     ProcessesPane* processes() const noexcept { return processes_; }
     SourcePane* source() const noexcept { return source_; }
     BreakpointPane* breakpoints() const noexcept { return breakpoints_; }
@@ -433,6 +440,7 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    friend class SimInspector; // the part of this window that has the values, forces and conditions
     friend class DesignFlow;
     /// The wait policy of the session: a Wait / Kill dialog, or the automatic answer when dialogs are off.
     NvcSession::WaitDecision askWaitOrKill(NvcSession::Unresponsive what, int waitedMs);
@@ -464,8 +472,9 @@ private:
     int request(const QString& command, std::function<void(const QString&)> handler,
                 std::function<void(const QString&)> onFailure);
     void sendLineBreakpoint(const QString& file, int line);
+    QString addBreakpointCommand(const LineBreakpoint& b) const;
     void deleteKernelBreakpoint(int id);
-    void lineBreakpointAdded(const QString& file, int line, const QString& json);
+    void lineBreakpointAdded(const QString& file, int line, int serial, const QString& json);
     void lineBreakpointsChanged(); ///< show and store the list
     void loadLineBreakpoints(const QStringList& vsimArgs);
     QString kernelFileName(const QString& absolutePath) const;
@@ -688,6 +697,7 @@ private:
     DocumentViewer* documents_ = nullptr;
     NvcTool* versionTool_ = nullptr;
 
+    SimInspector* inspector_ = nullptr;
     ProcessesPane* processes_ = nullptr;
     SourcePane* source_ = nullptr;
     BreakpointPane* breakpoints_ = nullptr;

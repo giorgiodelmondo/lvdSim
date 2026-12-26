@@ -383,8 +383,11 @@ private slots:
         for (QAction* a : menu->actions())
             if (!a->isSeparator())
                 texts << a->text();
-        QCOMPARE(texts.mid(0, 5), (QStringList{"View Declaration", "Add to Wave", "Add to List",
-                                               "Add to Memory", "Copy Path"}));
+        QCOMPARE(texts, (QStringList{"View Declaration", "Add to Wave", "Add to List", "Add to Memory",
+                                     "Add to Watch", "Force...", "Clock...", "Release", "Copy Path",
+                                     "Expand all", "Collapse all"}));
+        QVERIFY(!entry(menu.get(), "force")->isEnabled()); // no simulator: with the reason
+        QVERIFY(!entry(menu.get(), "force")->toolTip().isEmpty());
         QVERIFY(entry(menu.get(), "viewDeclaration")->isEnabled()); // no gate: enabled
         QVERIFY(!entry(menu.get(), "openMemory")->isEnabled());     // not a memory
         entry(menu.get(), "viewDeclaration")->trigger();

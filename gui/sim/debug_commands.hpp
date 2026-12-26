@@ -10,7 +10,8 @@ namespace lvd::gui {
 /// matching reader of sim/parsers/json_replies.hpp.
 
 /// A Tcl word that stands for `text` as it is: unchanged when it has no special characters, in braces
-/// when that is safe, otherwise with each special character escaped.
+/// when that is safe, otherwise with each special character escaped. Never contains a line end: the shell
+/// reads one line per command.
 inline QString tclWord(const QString& text) {
     static const QString kSpecial = QStringLiteral(" \t\r\n;\"$[]{}\\");
     bool special = text.isEmpty();
@@ -18,7 +19,9 @@ inline QString tclWord(const QString& text) {
         special = special || kSpecial.contains(c);
     if (!special)
         return text;
-    if (!text.contains(QLatin1Char('{')) && !text.contains(QLatin1Char('}')) && !text.endsWith(QLatin1Char('\\')))
+    if (!text.contains(QLatin1Char('{')) && !text.contains(QLatin1Char('}')) &&
+        !text.endsWith(QLatin1Char('\\')) && !text.contains(QLatin1Char('\n')) &&
+        !text.contains(QLatin1Char('\r')))
         return QLatin1Char('{') + text + QLatin1Char('}');
     QString out;
     for (QChar c : text) {
@@ -37,10 +40,20 @@ inline QString tclWord(const QString& text) {
     return out;
 }
 
-/// `breakpoint add -json <file>:<line>`; reply: parseLineBreakpointAdded. The file matches the path the kernel
-/// knows (as given at analysis) or its last components, so a base name is enough when it is unique.
-inline QString lineBreakpointCommand(const QString& file, int line) {
-    return QStringLiteral("breakpoint add -json ") + tclWord(file + QLatin1Char(':') + QString::number(line));
+/// `breakpoint add -json <file>:<line>`; reply: parseLineBreakpointAdded. The file matches the path the
+/// kernel knows (as given at analysis) or its last components, so a base name is enough when it is unique.
+/// With a condition the process stops only when it is true, with `hits` from that reached time on, and
+/// `script` runs at every stop (the first two need a kernel with `when`).
+inline QString lineBreakpointCommand(const QString& file, int line, const QString& condition = {},
+                                     int hits = 0, const QString& script = {}) {
+    QString cmd = QStringLiteral("breakpoint add -json ");
+    if (!condition.isEmpty())
+        cmd += QStringLiteral("-condition ") + tclWord(condition) + QLatin1Char(' ');
+    if (hits > 0)
+        cmd += QStringLiteral("-hits %1 ").arg(hits);
+    if (!script.isEmpty())
+        cmd += QStringLiteral("-command ") + tclWord(script) + QLatin1Char(' ');
+    return cmd + tclWord(file + QLatin1Char(':') + QString::number(line));
 }
 
 enum class StepKind { Into, Over, Out };

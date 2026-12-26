@@ -2,12 +2,17 @@
 #pragma once
 
 #include "sim/parsers/json_replies.hpp"
+#include "sim/parsers/object_replies.hpp"
 
+#include <lvdwave/radix.hpp>
 #include <lvdwave/store.hpp>
 
 #include <QHash>
 #include <QPixmap>
+#include <QSet>
 #include <QStringList>
+#include <QTimer>
+#include <QVariantMap>
 #include <QWidget>
 
 #include <functional>
@@ -16,6 +21,8 @@ class QDrag;
 class QLineEdit;
 class QMenu;
 class QMimeData;
+class QRegularExpression;
+class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -38,10 +45,19 @@ namespace lvd::gui {
 /// The elements of a memory (an array of words, dumped as `mem[0][7:0]`, `mem[1][7:0]`, ...; see
 /// lvd::wave::findMemories) are grouped under one collapsed item of type "memory"; its context menu opens it
 /// in the Memory window (openMemory()). Adding the item to the wave adds every element.
+///
+/// With a simulator that lists objects (setLiveObjects(), protocol.md "Objects of an instance") the pane also
+/// shows generics, constants, parameters and variables, signals that are not in the waveform, and a Value
+/// column. It never talks to the simulator: regionWanted() asks for the objects of an instance,
+/// valuesWanted() for new values, each only for the selected instance and instances with a row on view; the
+/// answers come back through setRegionObjects() and setRegionValues(). Rows can be filtered by kind, sorted
+/// by a click on a column title (a third click brings the order of the source back) and columns chosen in the
+/// title's context menu.
 class ObjectsPane : public QWidget {
     Q_OBJECT
 public:
     explicit ObjectsPane(QWidget* parent = nullptr);
+    ~ObjectsPane() override;
 
     /// Rebuilds the tree. Signal definitions must be complete; pass nullptr to clear.
     void setStore(const lvd::wave::WaveStore* store);
@@ -79,6 +95,55 @@ public:
     /// if nothing is selected that could be dropped.
     bool startSignalDrag();
 
+    // ---- live objects and values ------------------------------------------------------------------------
+    /// Columns in the order they are created in; Name, Value, Kind, Type, Width is the order on screen.
+    enum Column { kNameColumn, kTypeColumn, kWidthColumn, kValueColumn, kKindColumn, kColumnCount };
+    enum KindFilter : unsigned {
+        kPorts = 1,
+        kSignals = 2,
+        kGenerics = 4,  ///< and Verilog parameters
+        kConstants = 8, ///< and localparams
+        kVariables = 16,
+        kAllKinds = 31,
+    };
+    /// The simulator lists objects (or not: the pane then shows what the waveform has). Forgets everything
+    /// known about the regions.
+    void setLiveObjects(bool available);
+    bool liveObjects() const noexcept { return live_; }
+    /// The values may have changed (a run, a force): they are asked for again as they are needed.
+    void valuesOutdated();
+    /// No commands now (a run is going): nothing is asked for until it is false again.
+    void setPaused(bool paused);
+    void setRegionObjects(const QString& region, const QVector<SimObject>& objects);
+    /// False when the number of values does not fit: the objects are asked for again.
+    bool setRegionValues(const QString& region, const QVector<std::optional<QString>>& values);
+    /// The question had no answer; it is not asked again before the values are outdated.
+    void setRegionFailed(const QString& region);
+    /// Asks for what the rows on view need now, instead of a moment later.
+    void askNow();
+
+    void setRadix(lvd::wave::Radix radix);
+    lvd::wave::Radix radix() const noexcept { return radix_; }
+    void setKindFilter(unsigned kinds);
+    unsigned kindFilter() const noexcept { return kinds_; }
+    void setColumnShown(Column column, bool shown);
+    bool columnShown(Column column) const;
+    void sortBy(int column, Qt::SortOrder order); ///< -1: the order of the source
+    /// Columns, sorting, kinds and radix, for the settings.
+    QVariantMap viewSettings() const;
+    void applyViewSettings(const QVariantMap& settings);
+
+    /// The row of an object by its path in the simulator ("/dut/reg/total"), nullptr if it is not shown.
+    QTreeWidgetItem* itemOfObject(const QString& shellPath) const;
+    QString valueOf(const QString& shellPath) const; ///< as shown
+    QStringList changedObjects() const;              ///< paths of the marked values
+    /// The path in the simulator of a row; empty for scopes.
+    QString shellPathOf(const QTreeWidgetItem* item) const;
+    /// Paths in the simulator of the selected rows; with signalsOnly just the signals.
+    QStringList selectedShellPaths(bool signalsOnly) const;
+    /// Why a signal cannot be forced now (empty: it can); used by Force, Clock and Release.
+    void setForceGate(std::function<QString()> gate) { forceGate_ = std::move(gate); }
+
     /// Tells whether View Declaration can be used now: the function returns why not (shown as tool tip of the
     /// disabled entry), or an empty text when it can. Without a gate the entry is enabled.
     void setDeclarationGate(std::function<QString()> gate) { declarationGate_ = std::move(gate); }
@@ -100,20 +165,51 @@ signals:
     void addToList(const QStringList& paths);
     /// Show where the signal or memory (dotted store path) is declared.
     void viewDeclarationRequested(const QString& path);
+    /// The same for an object that is not in the waveform, by its path in the simulator.
+    void viewObjectDeclarationRequested(const QString& shellPath);
+    void regionWanted(const QString& region);
+    void valuesWanted(const QString& region);
+    void viewSettingsChanged();
+    void addToWatch(const QStringList& shellPaths);
+    void forceRequested(const QString& shellPath);
+    void clockRequested(const QString& shellPath);
+    void releaseRequested(const QStringList& shellPaths);
 
 protected:
     void contextMenuEvent(QContextMenuEvent*) override;
+    void showEvent(QShowEvent*) override;
 
 private:
+    /// What is known about a region. It outlives the rows, so that going back to an instance is quick.
+    struct Region {
+        QVector<SimObject> objects;
+        QSet<int> changed; ///< values that differ from the refresh before
+        int serial = -1;   ///< valuesSerial_ the values belong to
+        bool asked = false;
+    };
+    void buildLiveUi();
+    void scheduleAsking();
+    /// Regions with a row on view, the selected one first.
+    QStringList regionsOnView() const;
+    void attachRegion(const QString& region); ///< rows for the objects, then their values
+    void showValues(const QString& region);
+    void showValue(QTreeWidgetItem* item, const SimObject& object, bool changed);
+    bool kindShown(const QTreeWidgetItem* item) const;
+    void updateFilterButtons();
+    void resort();
+
     void rebuild();
     void populate(QTreeWidgetItem* parent, lvd::wave::ScopeId scope, bool ownSignals);
-    void collect(QTreeWidgetItem* item, QStringList& out) const;
-    bool applyFilter(QTreeWidgetItem* item, const QString& pattern);
+    void collect(const QTreeWidgetItem* item, QStringList& out, bool shellPaths = false) const;
+    bool applyFilter(QTreeWidgetItem* item, const QRegularExpression* pattern);
+    void filterAll();
     void activate(const QStringList& paths);
     /// The memory a tree item stands for (the memory item or one of its elements), or empty.
     QString memoryPathOf(const QTreeWidgetItem* item) const;
 
 public:
+    /// Gives the Name column the room the other columns leave (called when the tree changes its size).
+    void fitNameColumn();
     /// Dotted path of the memory under the current item, empty if it is no memory (for the context menu).
     QString currentMemoryPath() const;
     /// The tree item of a memory, or nullptr.
@@ -133,6 +229,24 @@ private:
     QHash<QString, QTreeWidgetItem*> memoryItems_;
     DragRunner dragRunner_;
     std::function<QString()> declarationGate_;
+    std::function<QString()> forceGate_;
+
+    bool live_ = false;
+    bool paused_ = false;
+    int valuesSerial_ = 0;
+    int nextOrder_ = 0; ///< creation order of the rows
+    lvd::wave::Radix radix_ = lvd::wave::Radix::Default;
+    unsigned kinds_ = kAllKinds;
+    int sortColumn_ = -1;
+    Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
+    QSet<int> hiddenColumns_ = {kKindColumn};
+    QHash<QString, Region> regions_;               ///< by region path, "/dut/"
+    QHash<QString, QTreeWidgetItem*> regionItems_; ///< rows of the scopes shown; nullptr for the selected one
+    QHash<QString, QVector<QTreeWidgetItem*>> regionRows_; ///< one per object of the region
+    QHash<QString, QTreeWidgetItem*> byShellPath_;
+    QToolButton* kindButton_ = nullptr;
+    QToolButton* radixButton_ = nullptr;
+    QTimer askTimer_;
 };
 
 } // namespace lvd::gui

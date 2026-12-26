@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- GUI: Objects shows generics, constants, parameters, localparams, shared and process variables besides the signals, and a Value column
+  that follows every run, step, force and restart; changed values are marked. Radix, filter by kind, sorting and the choice of columns
+  are kept. (Needs the simulator of this version; with an older one the pane shows the signals as before.)
+- GUI: **Force...**, **Clock...** and **Release** in the context menus of Objects and of the wave rows. The dialogs check the entries before
+  they are sent and show the command, which also goes to the transcript for use in a script. The **Forces** dock lists what is forced.
+- GUI: **Watch** dock for signals, variables and elements with values and a radix of their own, kept per design. Add from Objects, Wave,
+  Locals, Source or by typing a path.
+- GUI: breakpoint properties (condition, hit count, commands) from the Source gutter and the Breakpoints dock; `when` conditions in the
+  same list, with add, edit, enable and delete. Both are kept per design. A run ended by a condition says which one and when.
+- GUI: **Run to cursor** (Ctrl+F10, toolbar, Simulation and Wave menus, wave context menu).
+- GUI: the value of a name as a tool tip in the Source dock.
+
 - GUI: waveform files without a simulation, FST and VCD: File > Open waveform file, `lvdsim-gui run.vcd`, `vsim -view run.fst`, or a file
   dropped on the window. The file is read again when it changes; rows, cursors and zoom stay. Datasets can be VCD files too.
 - GUI: Ctrl+drag zooms to a range, `C` between two cursors, Backspace and Shift+Backspace go back and forth through the zooms.
@@ -39,6 +51,7 @@ All notable changes to this project are documented here. The format follows
 - GUI: the console completes the new commands and their options.
 
 ### Changed
+- GUI: a saved window layout of an earlier version is replaced by the default layout once, because of the new docks.
 - A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
 - `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
 - `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.

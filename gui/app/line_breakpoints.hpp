@@ -32,6 +32,13 @@ struct LineBreakpoint {
     QVector<int> ids; ///< kernel ids (more than one if the same line was also added in the shell)
     int hits = 0;     ///< stops counted by the kernel in this simulation
     QString note;     ///< reason of a rejection
+    QString condition; ///< stops only when it is true; empty: always
+    int stopHits = 0;  ///< stops from this hit on; 0: at every one
+    QString command;   ///< commands run at a stop
+    int sent = 0;      ///< times it was sent: tells the answer to the last one from those to earlier forms
+    bool plain() const noexcept { return condition.isEmpty() && stopHits == 0 && command.isEmpty(); }
+    /// "if total > 5, from hit 3, runs commands"; empty for a plain breakpoint.
+    QString propertiesText() const;
 };
 
 /// The line breakpoints of one design: toggled in the Source gutter, listed in the Breakpoints dock, kept
@@ -65,7 +72,8 @@ public:
     void mergeKernelList(const QVector<LineBreakpointInfo>& list,
                          const std::function<QString(const QString&)>& resolve);
 
-    /// One string per breakpoint for the settings: "1|12|C:/x/tb.vhd" (enabled, line, file).
+    /// One string per breakpoint for the settings: "1|12|C:/x/tb.vhd" (enabled, line, file), followed by a
+    /// line end and a JSON object with condition, hits and command when it has any.
     QStringList serialize() const;
     static LineBreakpointList deserialize(const QStringList& entries);
 

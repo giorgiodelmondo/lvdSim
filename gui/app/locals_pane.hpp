@@ -47,6 +47,8 @@ public:
     /// View Declaration in the context menu (object name viewDeclaration): the gate returns why the
     /// declaration of a variable cannot be shown, empty when it can.
     void setDeclarationGate(std::function<QString(const QString& variable)> gate) { gate_ = std::move(gate); }
+    /// Why the variables of the frame cannot be watched, empty when they can.
+    void setWatchGate(std::function<QString()> gate) { watchGate_ = std::move(gate); }
     /// The context menu for an item (may be null); caller owns it.
     QMenu* createContextMenu(QTreeWidgetItem* item);
     /// The variable an item belongs to (its top-level name), empty for none.
@@ -55,6 +57,8 @@ public:
 signals:
     /// Show where the variable (name as listed) of the selected frame is declared.
     void viewDeclarationRequested(const QString& variable);
+    /// Add the variable, or the element of it ("both.a"), of the selected frame to the Watch dock.
+    void addToWatchRequested(const QString& path);
 
 protected:
     void contextMenuEvent(QContextMenuEvent*) override;
@@ -74,6 +78,7 @@ private:
     QSet<QString> changed_;
     QSet<QString> expanded_;
     std::function<QString(const QString&)> gate_;
+    std::function<QString()> watchGate_;
 };
 
 } // namespace lvd::gui

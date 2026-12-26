@@ -376,10 +376,25 @@ How the GUI uses it (`gui/app/declaration_locator.*`, `gui/app/sim_window_source
   session, the libraries of the Library pane, the library folders setting) and their parents, the coverage folders and the current folder; a file
   found nowhere is reported in the transcript with the folders searched.
 
+## Quiet commands
+Commands the GUI sends on its own account to fill the Objects, Watch and Forces docks, tool tips and dialogs must not appear in the
+transcript, not even when they fail. They have this form (`gui/sim/shell_queries.cpp`):
+
+    set ::lvdsim_quiet 1; if {[catch {<command>} ::lvdsim_quiet]} {<error as JSON>} ...
+
+- `OutputFilter` drops the echo of a line that starts with `set ::lvdsim_quiet 1;` and the prompt after it.
+- The line always answers with one JSON object: the reply of the command when it is JSON, `{"v":1,"ok":true}` when it succeeds with another
+  result, `{"v":1,"error":"text"}` when it fails.
+- At the first prompt the GUI tries `find objects` and `when -json` to learn what the simulator has. Without them the Objects dock shows what
+  the waveform has, as in 0.2.
+- Objects and values are asked for per instance: `find objects -json -value <region>` once, then `examine -all -json <region>`, whose values come in
+  the same order; a different number of values makes the GUI ask for the objects again. Nothing is asked for while a run is going.
+- Vectors come in binary whatever the radix, so the GUI converts them and a change of the radix needs no command.
+
 ## Open items
 - Native command list: see `docs/nvc-tcl-commands.md`.
 - Runtime dump control (add and remove signals from the live stream while running) is not implemented.
 - `restart` does not load a design recompiled after the start: the GUI starts a new process when sources changed.
-- Source debugger (06) limits: no parameters or variables of functions (and of procedures that cannot wait), no conditions on
-  breakpoints (a `-command` script can call `run` to go on), stops only in processes and what they call (not in resolution or
-  conversion functions run outside a process), `run <time>` is refused while stopped.
+- Source debugger (06) limits: no parameters or variables of functions (and of procedures that cannot wait), stops only in
+  processes and what they call (not in resolution or conversion functions run outside a process), `run <time>` is refused while
+  stopped.

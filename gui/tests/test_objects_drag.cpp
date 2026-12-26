@@ -599,7 +599,9 @@ private slots:
         QCOMPARE(pane.visibleSignalCount(), 2); // clk, cnt
         pane.setFilter("");
         QCOMPARE(pane.visibleSignalCount(), 6);
-        QCOMPARE(pane.tree()->columnCount(), 3); // no extra column
+        // Value and kind come from a simulator: without one the columns are not shown.
+        for (int c = 0; c < pane.tree()->columnCount(); ++c)
+            QCOMPARE(pane.tree()->isColumnHidden(c), c > ObjectsPane::kWidthColumn);
         QTreeWidgetItem* clk = findItem(pane.tree()->topLevelItem(0), "clk");
         QCOMPARE(clk->text(0), QString("clk")); // the name is the name, the icon is separate
         clk->setSelected(true);

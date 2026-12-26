@@ -11,8 +11,11 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QToolButton;
 
 namespace lvd::gui {
@@ -21,9 +24,10 @@ class SourceHighlighter;
 
 /// How a breakpoint is drawn in the gutter.
 enum class BreakpointMark {
-    Enabled,    ///< red dot
-    Disabled,   ///< red ring
-    Unverified, ///< grey dot: refused by the kernel, or a line without a statement
+    Enabled,     ///< red dot
+    Disabled,    ///< red ring
+    Unverified,  ///< grey dot: refused by the kernel, or a line without a statement
+    Conditional, ///< red dot with a bar: stops on a condition, from a hit count on, or runs commands
 };
 
 /// Where the debugger stopped, as drawn in the gutter: the innermost frame (yellow arrow) or a caller frame
@@ -84,11 +88,25 @@ public:
     void flashLine(int line, int milliseconds = 900);
     int flashingLine() const noexcept { return flash_; }
 
+    /// The name under a point of the viewport, "r.a" on the a of a record element; empty on a comment, a
+    /// string or a number.
+    QString nameAt(const QPoint& pos) const;
+    /// Entries to add to the context menu for the name clicked on (may be empty).
+    void setMenuExtender(std::function<void(QMenu*, const QString& name)> extender) {
+        menuExtender_ = std::move(extender);
+    }
+    QMenu* createContextMenu(const QPoint& viewportPos);
+
 signals:
     void gutterClicked(int line);
+    void gutterMenuRequested(int line, const QPoint& globalPos);
+    /// The pointer rests on a name: whoever knows its value may show a tool tip.
+    void nameHovered(const QString& name, const QPoint& globalPos);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
 
 private:
     void updateGutter();
@@ -104,6 +122,7 @@ private:
     QHash<int, CoverageMark> coverage_;
     int flash_ = 0;
     QTimer flashTimer_;
+    std::function<void(QMenu*, const QString&)> menuExtender_;
 };
 
 /// Source dock: a read-only view of a VHDL file with line numbers, syntax colours, the line of the current
@@ -169,10 +188,14 @@ public:
 
     /// True when the line has no VHDL or Verilog statement (empty or only a comment).
     bool lineIsBlank(int line) const;
+    /// The menu of a gutter line: set or remove, enable or disable, properties.
+    QMenu* createGutterMenu(int line);
 
 signals:
     /// A click in the gutter of the file on view.
     void breakpointToggleRequested(const QString& file, int line);
+    void breakpointEnableRequested(const QString& file, int line, bool enabled);
+    void breakpointPropertiesRequested(const QString& file, int line);
     void historyChanged();
 
 private:

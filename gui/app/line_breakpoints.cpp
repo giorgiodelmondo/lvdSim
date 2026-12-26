@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/line_breakpoints.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 
 namespace lvd::gui {
@@ -22,6 +25,18 @@ bool sameSourceFile(const QString& a, const QString& b) {
     constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
 #endif
     return absoluteSourcePath(a).compare(absoluteSourcePath(b), cs) == 0;
+}
+
+QString LineBreakpoint::propertiesText() const {
+    const auto tr = [](const char* t) { return QCoreApplication::translate("lvd::gui::LineBreakpoint", t); };
+    QStringList l;
+    if (!condition.isEmpty())
+        l << tr("if %1").arg(condition);
+    if (stopHits > 0)
+        l << tr("from hit %1").arg(stopHits);
+    if (!command.isEmpty())
+        l << tr("runs %1").arg(command.simplified());
+    return l.join(QStringLiteral(", "));
 }
 
 int LineBreakpointList::indexOf(const QString& file, int line) const {
@@ -91,6 +106,10 @@ void LineBreakpointList::mergeKernelList(const QVector<LineBreakpointInfo>& list
                 hits.push_back(0);
             }
             LineBreakpoint& b = items_[i];
+            if (b.ids.isEmpty()) { // otherwise the properties of the one that was there stay on view
+                b.condition = k.condition;
+                b.stopHits = k.stopHits;
+            }
             b.ids.push_back(k.id);
             b.enabled = true;
             b.state = LineBreakpoint::State::Verified;
@@ -117,8 +136,15 @@ void LineBreakpointList::mergeKernelList(const QVector<LineBreakpointInfo>& list
 
 QStringList LineBreakpointList::serialize() const {
     QStringList out;
-    for (const LineBreakpoint& b : items_)
-        out << QStringLiteral("%1|%2|%3").arg(b.enabled ? 1 : 0).arg(b.line).arg(b.file);
+    for (const LineBreakpoint& b : items_) {
+        QString e = QStringLiteral("%1|%2|%3")
+                        .arg(QString::number(b.enabled ? 1 : 0), QString::number(b.line), b.file);
+        if (!b.plain()) {
+            const QJsonObject o{{"condition", b.condition}, {"hits", b.stopHits}, {"command", b.command}};
+            e += QLatin1Char('\n') + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        }
+        out << e;
+    }
     return out;
 }
 
@@ -131,10 +157,14 @@ LineBreakpointList LineBreakpointList::deserialize(const QStringList& entries) {
             continue;
         bool ok = false;
         const int line = e.mid(a + 1, b - a - 1).toInt(&ok);
-        const QString file = e.mid(b + 1);
+        const QString file = e.mid(b + 1).section(QLatin1Char('\n'), 0, 0);
         if (!ok || line <= 0 || file.isEmpty())
             continue;
-        l.add(file, line, e.left(a) != QLatin1String("0"));
+        LineBreakpoint& added = l[l.add(file, line, e.left(a) != QLatin1String("0"))];
+        const QJsonObject o = QJsonDocument::fromJson(e.section(QLatin1Char('\n'), 1).toUtf8()).object();
+        added.condition = o.value("condition").toString();
+        added.stopHits = o.value("hits").toInt();
+        added.command = o.value("command").toString();
     }
     return l;
 }

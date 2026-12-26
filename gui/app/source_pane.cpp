@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/source_pane.hpp"
 
+#include "app/source_names.hpp"
 #include "app/vhdl_highlighter.hpp"
 
 #include <QFile>
@@ -10,6 +11,7 @@
 #include <QHelpEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPolygon>
@@ -51,6 +53,9 @@ protected:
     void mousePressEvent(QMouseEvent* e) override {
         if (e->button() == Qt::LeftButton)
             view_->clickGutter(qRound(e->position().y()));
+        else if (const int line = view_->lineAt(qRound(e->position().y()));
+                 e->button() == Qt::RightButton && line > 0)
+            emit view_->gutterMenuRequested(line, e->globalPosition().toPoint());
         else
             QWidget::mousePressEvent(e);
     }
@@ -220,6 +225,39 @@ void SourceView::resizeEvent(QResizeEvent* event) {
     updateGutter();
 }
 
+QString SourceView::nameAt(const QPoint& pos) const {
+    const QTextCursor c = cursorForPosition(pos);
+    // Right of the text the nearest position is the end of the line.
+    if (pos.x() > cursorRect(c).right() + fontMetrics().averageCharWidth())
+        return {};
+    return sourceNameAt(c.block().text(), c.positionInBlock());
+}
+
+QMenu* SourceView::createContextMenu(const QPoint& viewportPos) {
+    QMenu* menu = createStandardContextMenu(viewportPos);
+    menu->setObjectName("sourceContextMenu");
+    if (menuExtender_)
+        menuExtender_(menu, nameAt(viewportPos));
+    return menu;
+}
+
+void SourceView::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu* menu = createContextMenu(viewport()->mapFromGlobal(event->globalPos()));
+    menu->exec(event->globalPos());
+    delete menu;
+}
+
+bool SourceView::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::ToolTip) {
+        auto* he = static_cast<QHelpEvent*>(event);
+        QToolTip::hideText();
+        if (const QString name = nameAt(he->pos()); !name.isEmpty())
+            emit nameHovered(name, he->globalPos());
+        return true;
+    }
+    return QPlainTextEdit::viewportEvent(event);
+}
+
 void SourceView::paintGutter(QPaintEvent* event) {
     QPainter p(gutter_);
     p.fillRect(event->rect(), palette().color(QPalette::AlternateBase));
@@ -243,6 +281,7 @@ void SourceView::paintGutter(QPaintEvent* event) {
                 const QPointF c(10, cy);
                 switch (*mark) {
                 case BreakpointMark::Enabled:
+                case BreakpointMark::Conditional:
                     p.setPen(QPen(kBreakpointRed.darker(130), 1));
                     p.setBrush(kBreakpointRed);
                     break;
@@ -256,6 +295,10 @@ void SourceView::paintGutter(QPaintEvent* event) {
                     break;
                 }
                 p.drawEllipse(c, r, r);
+                if (*mark == BreakpointMark::Conditional) {
+                    p.setPen(QPen(Qt::white, 1.6));
+                    p.drawLine(QPointF(c.x() - r * 0.5, c.y()), QPointF(c.x() + r * 0.5, c.y()));
+                }
                 p.restore();
             }
             if (line == exec_ && execMark_ != ExecutionMark::None) {
@@ -429,6 +472,37 @@ SourcePane::SourcePane(QWidget* parent)
         if (!file_.isEmpty())
             emit breakpointToggleRequested(file_, line);
     });
+    connect(view_, &SourceView::gutterMenuRequested, this, [this](int line, const QPoint& at) {
+        if (file_.isEmpty())
+            return;
+        QMenu* menu = createGutterMenu(line);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(at);
+    });
+}
+
+QMenu* SourcePane::createGutterMenu(int line) {
+    auto* menu = new QMenu(this);
+    menu->setObjectName("gutterMenu");
+    const QString file = file_;
+    const LineBreakpoint* b = nullptr;
+    for (const LineBreakpoint& it : std::as_const(breakpoints_))
+        if (it.line == line && sameSourceFile(it.file, file))
+            b = &it;
+    menu->addAction(b != nullptr ? tr("Remove Breakpoint") : tr("Set Breakpoint"), this,
+                    [this, file, line] { emit breakpointToggleRequested(file, line); })
+        ->setObjectName("gutterToggle");
+    QAction* enable =
+        menu->addAction(b != nullptr && !b->enabled ? tr("Enable Breakpoint") : tr("Disable Breakpoint"));
+    enable->setObjectName("gutterEnable");
+    enable->setEnabled(b != nullptr);
+    const bool on = b != nullptr && !b->enabled;
+    connect(enable, &QAction::triggered, this,
+            [this, file, line, on] { emit breakpointEnableRequested(file, line, on); });
+    menu->addAction(b != nullptr ? tr("Breakpoint Properties...") : tr("Set Conditional Breakpoint..."), this,
+                    [this, file, line] { emit breakpointPropertiesRequested(file, line); })
+        ->setObjectName("gutterProperties");
+    return menu;
 }
 
 bool SourcePane::lineIsBlank(int line) const {
@@ -470,8 +544,11 @@ void SourcePane::applyMarks() {
                 m = BreakpointMark::Unverified;
                 tip = tr("Breakpoint on a line without a statement: it is never reached");
             } else {
+                m = b.plain() ? BreakpointMark::Enabled : BreakpointMark::Conditional;
                 tip = b.hits > 0 ? tr("Breakpoint, reached %n time(s)", nullptr, b.hits) : tr("Breakpoint");
             }
+            if (!b.plain())
+                tip += QStringLiteral("\n") + b.propertiesText();
             marks.insert(b.line, m);
             tips.insert(b.line, tip);
         }

@@ -54,6 +54,9 @@ public:
         /// Commands sent before the startup scripts (for example the breakpoints the GUI keeps), so that they
         /// are in force when a script runs. Their numbers are in startupCommandIndices().
         QStringList commands;
+        /// The same after the startup scripts and before startupDo: commands that the command layer wraps
+        /// (`when`). Their numbers follow those of `commands`.
+        QStringList commandsBeforeDo;
     };
 
     explicit NvcSession(QObject* parent = nullptr);
@@ -70,7 +73,7 @@ public:
     qint64 processId() const { return process_.processId(); }
     /// Commands sent so far, including the startup ones.
     int commandsSent() const noexcept { return sent_; }
-    /// The command numbers of Config::commands of the last start, in order.
+    /// The command numbers of Config::commands and commandsBeforeDo of the last start, in order.
     QVector<int> startupCommandIndices() const { return startupIndices_; }
 
     /// Send one command line. Several may be sent in a row; the shell executes them in order. Returns the

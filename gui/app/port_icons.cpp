@@ -141,6 +141,38 @@ QPixmap portModePixmap(PortMode mode, int size, qreal dpr) {
     return pm;
 }
 
+QIcon objectKindIcon(SimObject::Kind kind) {
+    using K = SimObject::Kind;
+    const QChar letter = kind == K::Generic      ? QLatin1Char('G')
+                         : kind == K::Parameter  ? QLatin1Char('P')
+                         : kind == K::Constant   ? QLatin1Char('C')
+                         : kind == K::Localparam ? QLatin1Char('L')
+                         : kind == K::Variable   ? QLatin1Char('V')
+                                                 : QLatin1Char('?');
+    const QColor fill = kind == K::Variable                          ? QColor(0x8a, 0x5c, 0xc8)
+                        : kind == K::Generic || kind == K::Parameter ? QColor(0x2f, 0x7d, 0xb5)
+                                                                     : QColor(0x5a, 0x7a, 0x5a);
+    QIcon icon;
+    for (const int px : {16, 24, 32, 48}) {
+        QPixmap pm(px, px);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.scale(px / 16.0, px / 16.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill);
+        p.drawRoundedRect(QRectF(2, 2, 12, 12), 3, 3);
+        QFont f = QApplication::font();
+        f.setPixelSize(10);
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(Qt::white);
+        p.drawText(QRectF(2, 2, 12, 12), Qt::AlignCenter, letter);
+        icon.addPixmap(pm);
+    }
+    return icon;
+}
+
 QString portModeText(PortMode mode) {
     switch (mode) {
     case PortMode::In:

@@ -212,12 +212,12 @@ void SimWindow::addLineBreakpoint(const QString& file, int line) {
             [this, file, line](const QString& json) {
                 const auto r = parseLineBreakpointAdded(json);
                 if (!r.ok())
-                    return lineBreakpointAdded(file, line, json); // says what is wrong with the reply
+                    return lineBreakpointAdded(file, line, 0, json); // says what is wrong with the reply
                 QString path = declarationSourceFile(r.value().file);
                 if (path.isEmpty())
                     path = resolveSourceFile(r.value().file);
-                lineBps_.add(path, line);
-                lineBreakpointAdded(path, line, json);
+                const int serial = lineBps_[lineBps_.add(path, line)].sent;
+                lineBreakpointAdded(path, line, serial, json);
             },
             [this, file, line](const QString& error) {
                 transcript_->appendNote(tr("** Warning: (lvdsim) no breakpoint at %1:%2%3")

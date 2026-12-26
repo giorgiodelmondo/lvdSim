@@ -13,11 +13,13 @@
 #include "app/portable_mode.hpp"
 #include "app/processes_pane.hpp"
 #include "app/project_session.hpp"
+#include "app/sim_inspector.hpp"
 #include "app/source_pane.hpp"
 #include "app/structure_pane.hpp"
 #include "app/transcript_widget.hpp"
 #include "app/wave_file.hpp"
 #include "rhi/rhi_wave_canvas.hpp"
+#include "sim/shell_queries.hpp"
 #include "sim/tool_text.hpp"
 #include "wave/find_value_dialog.hpp"
 #include "wave/icons.hpp"
@@ -106,6 +108,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     connect(library_, &LibraryPane::refreshRequested, this, [this] { refreshLibraries(); });
     restoreSession();
     loadLineBreakpoints(previousArgs_);
+    inspector_->loadDesign(previousArgs_);
     refreshLibraries();
     if (const PortableDecision pd = portableDecision(); !pd.note.isEmpty())
         transcript_->appendNote(pd.note);
@@ -149,6 +152,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
         if (!locatorProbed_) {
             locatorProbed_ = true;
             probeDeclarations();
+            inspector_->firstPrompt();
         }
         if (!libraryStampPending_)
             return;
@@ -191,6 +195,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     });
     connect(objects_, &ObjectsPane::openMemory, this, [this](const QString& path) { showMemoryDock(path); });
     connectSourceNavigation();
+    inspector_->connectPanes();
     updateStatus();
 }
 
@@ -286,6 +291,7 @@ void SimWindow::buildUi() {
 
     createCoverageDock();
     createProjectDocks();
+    inspector_ = new SimInspector(*this);
     flow_ = new DesignFlow(this);
 
     applyDefaultLayout();
@@ -307,6 +313,7 @@ void SimWindow::buildUi() {
     runAllAction_ = sim->addAction(makeIcon(Icon::RunAll), tr("Run -all"));
     runAllAction_->setObjectName("runAll");
     runAllAction_->setToolTip(tr("Run until the design stops on its own"));
+    sim->addAction(inspector_->runToCursorAction());
     breakAction_ = sim->addAction(makeIcon(Icon::Break), tr("Break"));
     breakAction_->setObjectName("break");
     // Ctrl+Break arrives as Ctrl+Cancel on Windows keyboards, as Ctrl+Pause elsewhere.
@@ -421,6 +428,8 @@ void SimWindow::buildUi() {
         wave_->populateArrangeMenu(waveMenu);
         waveMenu->addSeparator();
         wave_->populateDerivedMenu(waveMenu);
+        waveMenu->addSeparator();
+        waveMenu->addAction(inspector_->runToCursorAction());
     });
     connect(wave_, &WaveWidget::structureChanged, this, [this] {
         waveLayoutModified_ = true;
@@ -435,6 +444,7 @@ void SimWindow::buildUi() {
     simMenu->addAction(tr("&Start simulation..."), this, [this] { flow_->showStart(); });
     simMenu->addAction(runAction_);
     simMenu->addAction(runAllAction_);
+    simMenu->addAction(inspector_->runToCursorAction());
     simMenu->addAction(breakAction_);
     simMenu->addAction(restartAction_);
     simMenu->addAction(stopAction_);
@@ -494,6 +504,8 @@ void SimWindow::buildUi() {
     view->addAction(sourceDock->toggleViewAction());
     view->addAction(stackDock->toggleViewAction());
     view->addAction(localsDock->toggleViewAction());
+    for (const char* n : {"watchDock", "forcesDock"})
+        view->addAction(findChild<QDockWidget*>(n)->toggleViewAction());
     view->addAction(listDock->toggleViewAction());
     connect(listDock->toggleViewAction(), &QAction::triggered, this, [this](bool on) {
         if (on)
@@ -691,15 +703,21 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     // The line breakpoints of this design are in force before the startup script runs (it may run).
     loadLineBreakpoints(vsimArgs);
     lineBps_.resetKernelState();
-    QVector<QPair<QString, int>> sent;
+    struct Sent {
+        QString file;
+        int line, serial;
+    };
+    QVector<Sent> sent;
     for (int i = 0; i < lineBps_.size(); ++i) {
         LineBreakpoint& b = lineBps_[i];
         if (!b.enabled)
             continue;
-        cfg.commands << lineBreakpointCommand(kernelFileName(b.file), b.line);
-        sent.push_back({b.file, b.line});
+        cfg.commands << addBreakpointCommand(b);
+        sent.push_back({b.file, b.line, ++b.sent});
         b.state = LineBreakpoint::State::Pending;
     }
+    inspector_->loadDesign(vsimArgs);
+    inspector_->addStartCommands(cfg.commandsBeforeDo);
 
     transcript_->setInputEnabled(true);
     if (!session_.start(cfg)) {
@@ -709,11 +727,11 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     }
     const QVector<int> indices = session_.startupCommandIndices();
     for (int i = 0; i < indices.size() && i < sent.size(); ++i) {
-        const QString file = sent[i].first;
-        const int line = sent[i].second;
-        pending_.insert(indices[i],
-                        [this, file, line](const QString& json) { lineBreakpointAdded(file, line, json); });
-        failures_.insert(indices[i], [this, file, line](const QString& error) {
+        const auto [file, line, serial] = sent[i];
+        pending_.insert(indices[i], [this, file = file, line = line, serial = serial](const QString& json) {
+            lineBreakpointAdded(file, line, serial, json);
+        });
+        failures_.insert(indices[i], [this, file = file, line = line](const QString& error) {
             if (const int k = lineBps_.indexOf(file, line); k >= 0) {
                 lineBps_[k].state = LineBreakpoint::State::Rejected;
                 lineBps_[k].note = error;
@@ -722,6 +740,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         });
     }
     lineBreakpointsChanged();
+    inspector_->started(indices.mid(sent.size()));
 
     setWindowTitle(tr("lvdsim - %1").arg(designOf(vsimArgs)));
     pollTimer_.start();
@@ -763,6 +782,7 @@ void SimWindow::restartSimulation() {
     if (session_.running() && !restartUnsupported_ && !librariesChangedSinceStart()) {
         transcript_->appendNote(tr("---- restart ----"));
         dirty_ = true;
+        inspector_->commandSent(QStringLiteral("restart"));
         request(
             restartCommand(), [this](const QString& json) { onRunReply(json); },
             [this](const QString& error) {
@@ -821,6 +841,7 @@ void SimWindow::onRestartReply(const QString& json) {
     for (int i = 0; i < lineBps_.size(); ++i)
         lineBps_[i].hits = 0;
     lineBreakpointsChanged();
+    inspector_->restarted();
     lastStatus_ = RunStatus::Paused;
     haveStop_ = true;
     stopText_ = tr("Restarted at 0 fs");
@@ -939,11 +960,12 @@ void SimWindow::sendCommand(const QString& command) {
             transcript_->appendNote(tr("** No simulation is running (Simulation > Start)."));
         return;
     }
+    inspector_->commandSent(command);
     if (command.contains(QLatin1Char('\n'))) {
         // A command over several lines (a proc, a loop): one line for the shell. One that may run, stop at a
         // source line or set breakpoints is followed up like a script.
         static const QRegularExpression acts(
-            QStringLiteral("\\b(run|step|breakpoint|bp|bd|do|source|restart)\\b"));
+            QStringLiteral("\\b(run|step|breakpoint|bp|bd|when|nowhen|do|source|restart)\\b"));
         if (acts.match(command).hasMatch()) {
             dirty_ = true;
             scriptRan_ = true;
@@ -967,7 +989,8 @@ void SimWindow::sendCommand(const QString& command) {
         updateStatus();
         return;
     }
-    if (first == "do" || first == "source" || first == "breakpoint" || first == "bp" || first == "bd")
+    if (first == "do" || first == "source" || first == "breakpoint" || first == "bp" || first == "bd" ||
+        first == "when" || first == "nowhen")
         dirty_ = true;
     if (first == "do" || first == "source")
         scriptRan_ = true; // a run inside may stop at a line without a -json reply
@@ -1048,6 +1071,7 @@ void SimWindow::onBusyChanged(bool busy) {
             pollNow(); // the signals of the design
             restorePendingWaveSetup();
         }
+        inspector_->idle();
     }
     updateStatus();
 }
@@ -1355,6 +1379,37 @@ bool SimWindow::toggleLineBreakpoint(const QString& file, int line) {
     return true;
 }
 
+QString SimWindow::addBreakpointCommand(const LineBreakpoint& b) const {
+    const QString command =
+        lineBreakpointCommand(kernelFileName(b.file), b.line, b.condition, b.stopHits, b.command);
+    // A simulator without conditions refuses it: that is shown at the breakpoint, not as an error of the
+    // shell.
+    return b.plain() ? command : quietCommand(command);
+}
+
+void SimWindow::setLineBreakpointProperties(const QString& file, int line, const QString& condition,
+                                            int stopHits, const QString& command) {
+    if (file.isEmpty() || line <= 0)
+        return;
+    LineBreakpoint& b = lineBps_[lineBps_.add(file, line)];
+    const bool known =
+        b.state == LineBreakpoint::State::Verified || b.state == LineBreakpoint::State::Pending;
+    if (known && b.condition == condition && b.stopHits == stopHits && b.command == command)
+        return;
+    for (int id : std::as_const(b.ids)) // the simulator has no command to change one
+        deleteKernelBreakpoint(id);
+    b.ids.clear();
+    b.hits = 0;
+    b.note.clear();
+    b.condition = condition;
+    b.stopHits = stopHits;
+    b.command = command;
+    b.state = LineBreakpoint::State::Planned;
+    if (b.enabled)
+        sendLineBreakpoint(file, line);
+    lineBreakpointsChanged();
+}
+
 void SimWindow::sendLineBreakpoint(const QString& file, int line) {
     const int i = lineBps_.indexOf(file, line);
     if (i < 0)
@@ -1365,9 +1420,10 @@ void SimWindow::sendLineBreakpoint(const QString& file, int line) {
     }
     lineBps_[i].state = LineBreakpoint::State::Pending;
     const QString abs = lineBps_[i].file;
+    const int serial = ++lineBps_[i].sent;
     request(
-        lineBreakpointCommand(kernelFileName(abs), line),
-        [this, abs, line](const QString& json) { lineBreakpointAdded(abs, line, json); },
+        addBreakpointCommand(lineBps_[i]),
+        [this, abs, line, serial](const QString& json) { lineBreakpointAdded(abs, line, serial, json); },
         [this, abs, line](const QString& error) {
             if (const int k = lineBps_.indexOf(abs, line); k >= 0) {
                 lineBps_[k].state = LineBreakpoint::State::Rejected;
@@ -1377,7 +1433,20 @@ void SimWindow::sendLineBreakpoint(const QString& file, int line) {
         });
 }
 
-void SimWindow::lineBreakpointAdded(const QString& file, int line, const QString& json) {
+void SimWindow::lineBreakpointAdded(const QString& file, int line, int serial, const QString& json) {
+    if (const auto error = quietError(json)) {
+        if (const int k = lineBps_.indexOf(file, line); k >= 0 && lineBps_[k].sent == serial) {
+            lineBps_[k].state = LineBreakpoint::State::Rejected;
+            lineBps_[k].note = inspector_->features().conditions || !inspector_->features().objects
+                                   ? *error
+                                   : tr("this simulator has no breakpoint properties: %1").arg(*error);
+            transcript_->appendNote(
+                tr("** Breakpoint at %1:%2 not set: %3")
+                    .arg(QFileInfo(file).fileName(), QString::number(line), lineBps_[k].note));
+            lineBreakpointsChanged();
+        }
+        return;
+    }
     const auto r = parseLineBreakpointAdded(json);
     if (!r.ok()) {
         transcript_->appendNote(
@@ -1385,8 +1454,8 @@ void SimWindow::lineBreakpointAdded(const QString& file, int line, const QString
         return;
     }
     const int k = lineBps_.indexOf(file, line);
-    if (k < 0 || !lineBps_[k].enabled) {
-        // Removed or disabled while the add was on its way: take it back out of the kernel.
+    if (k < 0 || !lineBps_[k].enabled || lineBps_[k].sent != serial) {
+        // Removed, disabled or changed while the add was on its way: take it back out of the kernel.
         deleteKernelBreakpoint(r.value().id);
         return;
     }
@@ -1474,6 +1543,13 @@ void SimWindow::onRunReply(const QString& json) {
         break;
     case RunStatus::Breakpoint: {
         const QString at = formatFemtoseconds(run.breakpoint->timeFs);
+        if (!run.when.isEmpty()) {
+            stopText_ = tr("Condition %1 at %2").arg(run.breakpoint->id).arg(at);
+            note = tr("# Condition %1 became true at %2, delta %3: %4")
+                       .arg(QString::number(run.breakpoint->id), at, QString::number(run.delta), run.when);
+            refreshBreakpoints(); // hit counts
+            break;
+        }
         stopText_ = tr("Breakpoint %1 at %2").arg(run.breakpoint->id).arg(at);
         note = tr("# Breakpoint %1 hit at %2 (now %3, delta %4)")
                    .arg(run.breakpoint->id)
@@ -1526,6 +1602,7 @@ void SimWindow::refreshBreakpoints() {
                 listed.push_back(b);
         lineBps_.mergeKernelList(listed, [this](const QString& f) { return resolveSourceFile(f); });
         lineBreakpointsChanged();
+        inspector_->mergeConditions(json);
     });
 }
 
@@ -1585,6 +1662,7 @@ void SimWindow::deleteAllBreakpoints() {
             deletedIds_.insert(id);
     lineBps_.clear();
     lineBreakpointsChanged();
+    inspector_->deleteAllConditions();
     request("breakpoint delete -json all", [this](const QString& json) {
         if (!parseDeleted(json).ok()) {
             transcript_->appendNote(tr("** Unreadable reply: %1").arg(json));
@@ -1920,6 +1998,7 @@ void SimWindow::onFinished(int exitCode) {
     locator_.reset();
     lineBps_.resetKernelState(); // sent again at the next start
     lineBreakpointsChanged();
+    inspector_->ended();
     pending_.clear();
     failures_.clear();
     pollNow();
@@ -2036,6 +2115,7 @@ void SimWindow::updateStatus() {
     stepOverAction_->setEnabled(stopped && idle);
     stepOutAction_->setEnabled(stopped && idle);
     stopLabel_->setText(stopText_);
+    inspector_->updateActions();
 }
 
 void SimWindow::closeEvent(QCloseEvent* e) {
@@ -2190,10 +2270,12 @@ void SimWindow::applyDefaultLayout() {
     QDockWidget* projectDock = dock("projectDock");
     QDockWidget* problemsDock = dock("problemsDock");
     QDockWidget* regressionDock = dock("regressionDock");
-    const QList<QDockWidget*> all = {libraryDock,   structureDock,   objectsDock,   transcriptDock,
-                                     processesDock, breakpointsDock, sourceDock,    listDock,
-                                     memoryDock,    stackDock,       localsDock,    coverageDock,
-                                     projectDock,   problemsDock,    regressionDock};
+    QDockWidget* watchDock = dock("watchDock");
+    QDockWidget* forcesDock = dock("forcesDock");
+    const QList<QDockWidget*> all = {
+        libraryDock, structureDock, objectsDock,    transcriptDock, processesDock, breakpointsDock,
+        sourceDock,  listDock,      memoryDock,     stackDock,      localsDock,    coverageDock,
+        projectDock, problemsDock,  regressionDock, watchDock,      forcesDock};
     for (QDockWidget* d : all) {
         d->setFloating(false);
         removeDockWidget(d); // also hides it; makes this usable for a reset
@@ -2211,6 +2293,8 @@ void SimWindow::applyDefaultLayout() {
     splitDockWidget(processesDock, localsDock, Qt::Horizontal); // before tabify, as above
     tabifyDockWidget(processesDock, breakpointsDock);
     tabifyDockWidget(processesDock, stackDock);
+    tabifyDockWidget(processesDock, forcesDock);
+    tabifyDockWidget(localsDock, watchDock);
     addDockWidget(Qt::RightDockWidgetArea, sourceDock);
     addDockWidget(Qt::RightDockWidgetArea,
                   listDock); // hidden; showListDock() puts it in a tab next to Source
@@ -2222,12 +2306,14 @@ void SimWindow::applyDefaultLayout() {
     addDockWidget(Qt::BottomDockWidgetArea, regressionDock);
     for (QDockWidget* d : all)
         if (d != listDock && d != memoryDock && d != coverageDock && d != problemsDock &&
-            d != regressionDock) // on demand (add list, add mem, View menu, compile errors, regression)
+            d != regressionDock &&
+            d != forcesDock) // on demand (add list, add mem, View menu, compile errors, regression)
             d->show();
 
     // Library is in front until a design is loaded (startSimulation raises Sim).
     libraryDock->raise();
     processesDock->raise();
+    localsDock->raise();
     sourceDock->raise();
 
     resizeDocks({libraryDock, objectsDock}, {320, 240}, Qt::Vertical);
@@ -2238,9 +2324,9 @@ void SimWindow::applyDefaultLayout() {
 }
 
 // Bump when docks are added or removed: a saved layout of another version is ignored, not half applied.
-constexpr int kLayoutVersion =
-    8; // 8: Project, Problems, Regression docks; 7: Coverage dock, 6: Call Stack and Locals, 5: Memory dock,
-       // 4: List dock (3: Objects below Library|Sim; 2: Processes, Breakpoints, Source)
+constexpr int kLayoutVersion = 9; // 9: Watch and Forces docks; 8: Project, Problems, Regression docks; 7:
+                                  // Coverage dock, 6: Call Stack and Locals, 5: Memory dock, 4: List dock (3:
+                                  // Objects below Library|Sim; 2: Processes, Breakpoints, Source)
 
 void SimWindow::saveSession() {
     auto s = openGuiSettings(settingsFile_);

@@ -49,8 +49,18 @@ add_library(lvdgui_app STATIC
     sim/tool_text.cpp
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
+    sim/parsers/object_replies.cpp
+    sim/shell_queries.cpp
+    sim/value_text.cpp
     sim/parsers/vhdl_aggregate.cpp
     app/line_breakpoints.cpp
+    app/condition_list.cpp
+    app/breakpoint_dialogs.cpp
+    app/force_commands.cpp
+    app/force_dialogs.cpp
+    app/forces_pane.cpp
+    app/watch_pane.cpp
+    app/source_names.cpp
     app/call_stack_pane.cpp
     app/locals_pane.cpp
     app/console_text.cpp
@@ -59,6 +69,7 @@ add_library(lvdgui_app STATIC
     app/console_input.cpp
     app/transcript_widget.cpp
     app/objects_pane.cpp
+    app/objects_pane_live.cpp
     app/port_icons.cpp
     app/library_pane.cpp
     app/structure_pane.cpp
@@ -87,6 +98,7 @@ add_library(lvdgui_app STATIC
     app/gui_options.cpp
     app/startup_actions.cpp
     app/sim_window.cpp
+    app/sim_inspector.cpp
     app/sim_window_coverage.cpp
     app/sim_window_source.cpp
     app/sim_window_wave_setup.cpp

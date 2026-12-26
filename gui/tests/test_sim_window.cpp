@@ -1068,7 +1068,7 @@ private slots:
         for (QTabBar* b : w.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
             if (b->isVisible() && b->count() > 0)
                 bars.push_back(b);
-        QCOMPARE(bars.size(), 2); // Library/Objects/Sim and Processes/Breakpoints
+        QCOMPARE(bars.size(), 3); // Library/Sim/Project, Processes/Breakpoints/Call Stack and Locals/Watch
         const QRect status = w.statusBar()->geometry();
         const QRect inside = QRect(QPoint(0, 0), w.size()).adjusted(0, 0, 0, -status.height());
         for (QTabBar* b : bars) {

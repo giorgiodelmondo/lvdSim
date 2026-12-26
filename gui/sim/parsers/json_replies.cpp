@@ -67,6 +67,8 @@ lvd::Result<LineBreakpointInfo> lineBreakpointFrom(const QJsonObject& o) {
     b.file = o.value(QLatin1String("file")).toString();
     b.line = static_cast<int>(*line);
     b.hits = static_cast<int>(integer(o, "hits").value_or(0));
+    b.condition = o.value(QLatin1String("condition")).toString();
+    b.stopHits = static_cast<int>(integer(o, "stop_hits").value_or(0));
     return b;
 }
 
@@ -130,6 +132,7 @@ lvd::Result<RunReply> parseRunReply(const QString& line) {
         if (!b.ok())
             return lvd::Result<RunReply>::failure(b.error());
         out.breakpoint = b.value();
+        out.when = o.value(QLatin1String("breakpoint")).toObject().value(QLatin1String("when")).toString();
     }
     return out;
 }
