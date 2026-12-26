@@ -8,6 +8,9 @@
 #else
 #include <csignal>
 #include <fcntl.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -115,6 +118,36 @@ private:
     std::vector<Saved> saved_;
 };
 
+// A job object that ends its processes when the last handle to it is closed, so also when this process ends
+// in whatever way. nullptr when there is none to be had.
+HANDLE newJob() {
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job == nullptr)
+        return nullptr;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info);
+    return job;
+}
+
+HANDLE putIntoNewJob(HANDLE process) {
+    HANDLE job = newJob();
+    if (job != nullptr && !AssignProcessToJobObject(job, process)) {
+        CloseHandle(job);
+        job = nullptr;
+    }
+    return job;
+}
+
+// Closes the handle and lets the processes live that still run.
+void releaseJob(HANDLE job) {
+    if (job == nullptr)
+        return;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info);
+    CloseHandle(job);
+}
+
 } // namespace
 
 ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOptions& options) {
@@ -165,7 +198,8 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     PROCESS_INFORMATION pi{};
     const std::wstring cwd = widen(options.workingDir);
     const ConsoleBreakGuard ignoreBreaks;
-    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr,
+    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
+                                   options.endWithParent ? CREATE_SUSPENDED : 0, nullptr,
                                    cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
     if (writeEnd != nullptr)
         CloseHandle(writeEnd);
@@ -176,6 +210,11 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
         return result;
     }
     result.started = true;
+    HANDLE job = nullptr;
+    if (options.endWithParent) {
+        job = putIntoNewJob(pi.hProcess);
+        ResumeThread(pi.hThread);
+    }
 
     if (readEnd != nullptr) {
         char buf[4096];
@@ -192,6 +231,7 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
     result.exitCode = static_cast<int>(code);
+    releaseJob(job); // what a script has left running on purpose goes on
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
     return result;
@@ -259,16 +299,7 @@ bool ChildProcess::start(const std::vector<std::string>& argv, const ProcessOpti
         return false;
     }
     // A job object, so that kill() also ends what the child started.
-    HANDLE job = CreateJobObjectW(nullptr, nullptr);
-    if (job != nullptr) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info);
-        if (!AssignProcessToJobObject(job, pi.hProcess)) {
-            CloseHandle(job);
-            job = nullptr;
-        }
-    }
+    HANDLE job = putIntoNewJob(pi.hProcess);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     process_ = pi.hProcess;
@@ -300,6 +331,8 @@ void ChildProcess::kill() {
     exitCode_ = -1;
     ended_ = true;
 }
+
+void endWithParentProcess() {}
 
 std::string executablePath() {
     wchar_t buf[MAX_PATH * 4];
@@ -341,6 +374,15 @@ std::string environmentValue(const char* name) {
 
 namespace {
 
+// Called in a new process: the kernel ends it when `parent` ends, also when that is killed.
+void dieWithParent([[maybe_unused]] pid_t parent) {
+#ifdef __linux__
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() != parent) // it has ended already
+        _exit(1);
+#endif
+}
+
 // As system(): the parent ignores SIGINT while it waits, the child (which keeps the default) decides what it
 // means (nvc ends a run of its shell); this process must not end and leave it running.
 struct SigintGuard {
@@ -379,12 +421,15 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
     }
     fcntl(errPipe[1], F_SETFD, FD_CLOEXEC);
 
+    const pid_t self = getpid();
     const pid_t pid = fork();
     if (pid < 0) {
         result.error = "fork failed";
         return result;
     }
     if (pid == 0) {
+        if (options.endWithParent)
+            dieWithParent(self);
         if (piped) {
             dup2(fds[1], STDOUT_FILENO);
             dup2(fds[1], STDERR_FILENO);
@@ -465,6 +510,7 @@ bool ChildProcess::start(const std::vector<std::string>& argv, const ProcessOpti
         *error = "pipe failed";
         return false;
     }
+    const pid_t self = getpid();
     const pid_t pid = fork();
     if (pid < 0) {
         close(out);
@@ -474,6 +520,7 @@ bool ChildProcess::start(const std::vector<std::string>& argv, const ProcessOpti
         return false;
     }
     if (pid == 0) {
+        dieWithParent(self);
         setpgid(0, 0); // own process group: kill() ends the child's children too
         const int in = open("/dev/null", O_RDONLY);
         if (in >= 0)
@@ -540,6 +587,12 @@ void ChildProcess::kill() {
     waitpid(pid_, &status, 0);
     exitCode_ = -1;
     ended_ = true;
+}
+
+void endWithParentProcess() {
+    const pid_t parent = getppid();
+    if (parent != 1)
+        dieWithParent(parent);
 }
 
 std::string executablePath() {

@@ -228,6 +228,7 @@ void mergeCoverage(const std::vector<std::string>& dbs, const std::string& outDi
     const std::vector<std::string> m = cov::mergeArgs(dbs, merged);
     argv.insert(argv.end(), m.begin(), m.end());
     ProcessOptions po = env.processOptions();
+    po.endWithParent = true;
     po.capture = true;
     const ProcessResult r = runProcess(argv, po);
     if (!r.started || r.exitCode != 0) {
