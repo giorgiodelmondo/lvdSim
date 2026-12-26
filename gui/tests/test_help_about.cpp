@@ -115,6 +115,9 @@ private slots:
         for (const char* n : {"helpTutorial", "helpCommands", "helpAbout", "helpAboutQt"})
             QVERIFY2(w.findChild<QAction*>(n) != nullptr, n);
         QVERIFY(w.findChild<QAction*>("helpAbout")->isEnabled());
+        // Exit has a key of the keyboard: the standard key is a media key named "Exit" where there is no other.
+        const QList<QAction*> file = w.menuBar()->actions().first()->menu()->actions();
+        QCOMPARE(file.last()->shortcut(), QKeySequence("Ctrl+Q"));
         QAction* tutorial = w.findChild<QAction*>("helpTutorial");
         const bool installed =
             !findProgramDocument(QCoreApplication::applicationDirPath(), "tutorial.md").isEmpty();

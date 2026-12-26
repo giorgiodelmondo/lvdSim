@@ -66,7 +66,7 @@ public:
         file->addAction(tr("&Save layout..."), this, [this] { saveLayout(); });
         file->addAction(tr("&Load layout..."), this, [this] { loadLayout(); });
         file->addSeparator();
-        file->addAction(tr("E&xit"), QKeySequence::Quit, this, &QWidget::close);
+        file->addAction(tr("E&xit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
 
         auto* view = menuBar()->addMenu(tr("&View"));
         view->addAction(tr("Zoom &full"), this, [this] { wave_->zoomFull(); });

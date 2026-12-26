@@ -444,7 +444,7 @@ void SimWindow::buildUi() {
     file->addSeparator();
     addCoverageFileActions(file);
     file->addSeparator();
-    file->addAction(tr("E&xit"), QKeySequence::Quit, this, &QWidget::close);
+    file->addAction(tr("E&xit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
     addProjectMenu();
 
     // The Wave menu: arranging the rows (the same actions as the wave window's context menu).
