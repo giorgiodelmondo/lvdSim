@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   array, or the whole signal when the width is that of the port. The instances are called `u[3]` to `u[0]`.
 - The methods `first`, `last`, `next`, `prev`, `num` and `name` of enumerations; `$display("%s", state.name())` writes the name of the state.
 - Array parameters (`localparam logic [7:0] ROM [4] = '{...}`) can be read with a variable index and may have several dimensions.
+- Whole unpacked arrays: assignment, `==` and `!=`, slices (`a[0:1] = b[2:3]`), initial values, ports, arguments and results of functions and tasks,
+  `?:`. Assignment patterns for them take `default:`, index keys and replication (`'{4{8'h7}}`). Arrays with different sizes are an error.
+- Unpacked structures (`typedef struct { ... } s_t`) as variables, elements of arrays, ports, arguments and function results, with nested structures and
+  arrays as members. Libraries must be compiled again.
 - `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
   loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
@@ -78,7 +82,7 @@ All notable changes to this project are documented here. The format follows
 - SystemVerilog designs with many `always_comb` blocks and wide vectors run faster, 3.6 times on a processor core with a pipeline.
 - A Verilog port connected to a variable follows it in the next delta cycle: after a `force` while the simulation is stopped, it shows the value
   after the next `run`.
-- Operations on whole unpacked arrays that are not supported are errors; before, some of them used only the first element.
+- Unpacked arrays used as a whole where this is not allowed are errors; before, some operations used only the first element.
 - Ctrl-C while a script waits or computes raises the Tcl error `interrupted` instead of ending the simulator.
 - GUI: the transcript shows only the commands of the user and of the buttons, in the form a script would use (`run 100 ns`, not `run -json 100 ns`).
   The questions of the GUI itself and its start lines no longer appear.

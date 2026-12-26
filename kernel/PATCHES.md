@@ -254,8 +254,9 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 193 | `3012ec951` (2026-12-26) | Methods of enumerations: `first`, `last`, `next`, `prev`, `num`, `name` | src/vlog/{vlog-parse.c,vlog-sem.c,vlog-fold.c,vlog-simp.c,vlog-lower.c,vlog-util.c}, src/vpi/vpi-model.c | `enummeth1`, `instarr2` | prepared, not sent: `verilog-enum-methods` |
 | 194 | `3012ec951` (2026-12-26) | Array local parameters read from a constant table: variable index, several unpacked dimensions | src/vlog/{vlog-fold.c,vlog-lower.c,vlog-parse.c,vlog-sem.c,vlog-util.c} | `arrparam1`, `arrparam2`, `instarr2` | not prepared: mainline has no array parameters |
 | 195 | `3012ec951` (2026-12-26) | Width of a slice of a packed array whose elements are vectors (`$bits(v[2:1])` of `logic [2:0][1:0] v` was 2) | src/vlog/vlog-util.c | `packslice1` | not prepared |
+| 196 | `4517c7e03`, `68108bbc9`, `69ab8ede8` (2026-12-26) | Whole unpacked arrays (assignment, comparison, slices, initial values, ports, subroutine arguments and results, replication and defaults in patterns) and unpacked structures with vector members; the library format changed | src/vlog/{vlog-lower.c,vlog-parse.c,vlog-sem.c,vlog-util.c,vlog-util.h,vlog-node.c,vlog-inst.c,vlog-simp.c,vlog-trans.c} | `uarray1`, `uarray2`, `uarray3`, `ustruct1` | not prepared: needs the typed patterns and array types of the fork |
 
-Rows 66 to 195 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 196 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

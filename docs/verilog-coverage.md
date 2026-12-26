@@ -176,7 +176,7 @@ No case became worse. New: `--`, edges of vectors, shifts with x/z, signed funct
 members of packed structs, `.name` and `.*`, defaults of input ports, variables on output ports, `always_comb` with enum literals, members,
 loops and `return`.
 
-Still not supported, with a clear message: unpacked structs and unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
+Still not supported, with a clear message: unpacked unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
 the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths, `wand`/`wor`, forms of `$readmem` and
 notifiers of timing checks. x and z are not converted to 0 in two-state vectors above 64 bits.
 
@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 195); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 196); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -236,6 +236,16 @@ must be constant. A value that is not in the list gives an empty name, and `x` (
 **Array parameters.** A `localparam` with unpacked dimensions and a list of values can be read with constant and variable indexes. `default:`, index keys and
 replication in the list are refused, and arrays of `real` take only a constant index.
 
+**Whole unpacked arrays.** They can be assigned (blocking, non-blocking, continuous, `force`), compared with `==`, `!=`, `===` and `!==`, sliced, passed through
+ports, given to and returned from subroutines, used as arms of `?:` and initialised. The number of dimensions, the number of elements and the width of the elements
+must agree; when a size depends on a parameter this is checked when the design is loaded. Assignment patterns take positions, index keys, `default:` and
+replication (`'{4{v}}`), and need a type: that of the target or of the argument, or a type name in front. With an unknown condition `?:` merges the arrays bit
+by bit.
+
+**Unpacked structures.** Members may be vectors, enumerations, two-state types, structures and arrays of these; members of type `real`, `string`, `event` or class
+are refused when the design is loaded. Two variables are compatible only when they have the same type. A structure is one object of the design, with
+the first member at the left.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
@@ -245,11 +255,12 @@ What does not work:
 - An open `input logic` port is `x`; the standard gives `z`.
 - Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
-- Operations on whole unpacked arrays (`arr = '{1, 2, 3, 4}`, copies, comparisons) and their initial values; `force` with `'{default: v}` works.
-- `const'` and `string'` casts, replication in assignment patterns, `localparam string`, `%p`, `$dumpports`, `$system`.
-- Unpacked structs, dynamic and associative arrays, queues, classes, interfaces and modports, events, `fork`/`join`, concurrent assertions, covergroups, DPI.
+- Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
+- `const'` and `string'` casts, `localparam string`, `%p`, `$dumpports`, `$system`.
+- Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, events, `fork`/`join`, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
-- `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories.
+- `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
+  and two-state types are not written.
 
 **Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an
 `assign` must not be written by a procedure. A conflict that is certain is an error at elaboration. When it depends on an index (a RAM with byte
