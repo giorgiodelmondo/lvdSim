@@ -401,6 +401,7 @@ void DesignFlow::reloadMappings() {
     const std::string text = lvd::tools::readTextFile(window_->env_.iniPath).value_or("");
     if (iniRead_ && text != iniText_) {
         window_->env_.ctx.libs = lvd::tools::LibraryMap::parse(text);
+        window_->env_.ctx.optimized = lvd::tools::LibraryMap::parse(text, "optimized");
         window_->project_->setMappings(window_->env_.ctx.libs);
     }
     iniRead_ = true;

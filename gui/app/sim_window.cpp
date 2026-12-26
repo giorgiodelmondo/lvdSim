@@ -1688,7 +1688,7 @@ void SimWindow::onCommandEntered(const QString& command) {
     } else if (first == "quit" || first == "exit") {
         close();
     } else if (first == "vlib" || first == "vmap" || first == "vdir" || first == "vdel" || first == "vcom" ||
-               first == "vlog") {
+               first == "vlog" || first == "vopt") {
         transcript_->appendNote("> " + trimmed);
         runExternalTool(first, words.mid(1));
     } else {
