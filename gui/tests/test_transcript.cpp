@@ -203,6 +203,17 @@ private slots:
         QVERIFY(f.transcript.text().isEmpty());
     }
 
+    void aNoteStandsAboveAWaitingPrompt() {
+        Fixture f;
+        f.transcript.append("% run 10 ns\n% ");
+        f.transcript.appendNote("> force /a 1");
+        f.transcript.appendNote("> nowhen 1");
+        f.transcript.append("run 20 ns\nopen line");
+        f.transcript.appendNote("two\nlines");
+        QCOMPARE(f.transcript.text(),
+                 QString("% run 10 ns\n> force /a 1\n> nowhen 1\n% run 20 ns\nopen line\ntwo\nlines\n"));
+    }
+
     void linesBeforeTheWaveDataExistDoNotCrash() {
         Fixture f(false); // no store yet
         f.transcript.append("** Note: 100ns+0: early\n");

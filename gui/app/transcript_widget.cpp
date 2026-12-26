@@ -265,6 +265,20 @@ void TranscriptWidget::append(const QString& text) {
 }
 
 void TranscriptWidget::appendNote(const QString& text) {
+    // A prompt that waits for the next command stays below the note, so that the echo still follows it.
+    if (const QTextBlock last = view_->document()->lastBlock(); last.text() == QLatin1String("% ")) {
+        QTextCursor c(last);
+        c.beginEditBlock();
+        c.insertText(text + QLatin1Char('\n'), QTextCharFormat());
+        QTextBlock b = view_->document()->lastBlock();
+        for (qsizetype i = 0; i <= text.count(QLatin1Char('\n')) && b.previous().isValid(); ++i) {
+            b = b.previous();
+            decorateLine(b);
+        }
+        c.endEditBlock();
+        view_->verticalScrollBar()->setValue(view_->verticalScrollBar()->maximum());
+        return;
+    }
     if (!view_->document()->lastBlock().text().isEmpty())
         append(QStringLiteral("\n"));
     append(text + QLatin1Char('\n'));
