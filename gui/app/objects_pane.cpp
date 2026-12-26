@@ -39,6 +39,10 @@ public:
 
 protected:
     void startDrag(Qt::DropActions) override { owner_->startSignalDrag(); }
+    void resizeEvent(QResizeEvent* e) override {
+        QTreeWidget::resizeEvent(e);
+        owner_->fitNameColumn();
+    }
     void keyPressEvent(QKeyEvent* e) override {
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && e->modifiers() == Qt::NoModifier) {
             owner_->activateSelection();

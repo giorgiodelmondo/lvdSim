@@ -175,11 +175,15 @@ void ObjectsPane::buildLiveUi() {
     h->setStretchLastSection(false);
     h->setSectionsClickable(true);
     h->setSectionResizeMode(QHeaderView::Interactive);
-    h->setSectionResizeMode(kNameColumn, QHeaderView::Stretch);
+    h->setSectionResizeMode(kNameColumn, QHeaderView::Fixed); // see fitNameColumn
     h->setSectionResizeMode(kWidthColumn, QHeaderView::ResizeToContents);
     h->resizeSection(kTypeColumn, 60);
     h->resizeSection(kValueColumn, 90);
     h->resizeSection(kKindColumn, 70);
+    connect(h, &QHeaderView::sectionResized, this, [this](int column, int, int) {
+        if (column != kNameColumn)
+            fitNameColumn();
+    });
     // The title sorts: ascending, descending, order of the source. The tree's own sorting would move rows at
     // every value that is set.
     h->setSortIndicatorClearable(true);
@@ -230,6 +234,18 @@ void ObjectsPane::buildLiveUi() {
     layout->addWidget(tree_, 1);
     updateFilterButtons();
     setLiveObjects(false);
+}
+
+void ObjectsPane::fitNameColumn() {
+    // The names take the room the other columns leave, but never so little that a nested name is cut to
+    // nothing: a narrow pane scrolls sideways instead.
+    constexpr int kLeastNameWidth = 160;
+    QHeaderView* h = tree_->header();
+    int others = 0;
+    for (int c = 0; c < h->count(); ++c)
+        if (c != kNameColumn)
+            others += h->sectionSize(c);
+    h->resizeSection(kNameColumn, std::max(kLeastNameWidth, tree_->viewport()->width() - others));
 }
 
 void ObjectsPane::updateFilterButtons() {

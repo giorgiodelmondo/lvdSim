@@ -208,6 +208,8 @@ private:
     QString memoryPathOf(const QTreeWidgetItem* item) const;
 
 public:
+    /// Gives the Name column the room the other columns leave (called when the tree changes its size).
+    void fitNameColumn();
     /// Dotted path of the memory under the current item, empty if it is no memory (for the context menu).
     QString currentMemoryPath() const;
     /// The tree item of a memory, or nullptr.

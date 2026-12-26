@@ -428,6 +428,30 @@ private slots:
         QCOMPARE(names(pane), (QStringList{"b", "a", "width", "lim"}));
     }
 
+    void namesStayReadableInANarrowPane() {
+        ObjectsPane pane;
+        pane.setLiveObjects(true);
+        const auto store = makeStore();
+        pane.setStore(store.get());
+        pane.show();
+        const auto name = [&] { return pane.tree()->columnWidth(0); };
+        const auto others = [&] {
+            int w = 0;
+            for (int c = 1; c < pane.tree()->columnCount(); ++c)
+                w += pane.tree()->columnWidth(c);
+            return w;
+        };
+        pane.resize(200, 300);
+        QTRY_VERIFY(pane.tree()->viewport()->width() < 200);
+        QVERIFY(name() >= 160);
+        pane.resize(900, 300);
+        QTRY_VERIFY(pane.tree()->viewport()->width() > 800);
+        QCOMPARE(name() + others(), pane.tree()->viewport()->width());
+        // Another column that is made wider takes the room from the names.
+        pane.tree()->setColumnWidth(3, 300);
+        QCOMPARE(name() + others(), pane.tree()->viewport()->width());
+    }
+
     void thousandsOfObjects() {
         const auto st = std::make_shared<WaveStore>();
         const ScopeId top = st->addScope(kRootScope, "t");
