@@ -22,6 +22,14 @@
 #include <QTreeWidget>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <csignal>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 using namespace lvd::gui;
 using lvd::gui::testing::findNvc;
 namespace proj = lvd::tools::proj;
@@ -342,6 +350,88 @@ private slots:
         put(d.file, ours);
         QTRY_VERIFY(!pane.diskBar()->isVisibleTo(&pane));
         QVERIFY(s.save());
+    }
+
+#ifdef Q_OS_WIN
+    void savingWhileAnotherProgramReadsTheFile() {
+        Demo d;
+        ProjectSession s(environment());
+        QVERIFY(s.open(d.file));
+        QVERIFY(s.addLibrary("x"));
+        const auto hold = [&](DWORD share) {
+            return CreateFileW(reinterpret_cast<const wchar_t*>(d.file.utf16()), GENERIC_READ, share, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+        };
+        // Nobody may write: the save fails, and nothing has changed.
+        HANDLE h = hold(FILE_SHARE_READ);
+        QVERIFY(h != INVALID_HANDLE_VALUE);
+        QVERIFY(!s.save());
+        QVERIFY(s.modified());
+        QVERIFY(!s.lastError().isEmpty());
+        QCOMPARE(get(d.file), QByteArray(kProject));
+        CloseHandle(h);
+        // It cannot be replaced, but written: as long as the other program likes.
+        h = hold(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        QVERIFY(h != INVALID_HANDLE_VALUE);
+        QVERIFY2(s.save(), qPrintable(s.lastError()));
+        QVERIFY(!s.modified());
+        QVERIFY(get(d.file).contains("[library x]"));
+        QVERIFY(s.removeLibrary(static_cast<int>(s.project().libraries.size()) - 1)); // shorter again
+        QVERIFY(s.save());
+        QCOMPARE(get(d.file), QByteArray(kProject));
+        CloseHandle(h);
+        QCOMPARE(QDir(d.root).entryList(QDir::Files), QStringList{"demo.lvdproj"}); // no copies left
+    }
+#endif
+
+#ifdef Q_OS_UNIX
+    void savingInAFolderThatCannotBeWritten() {
+        if (geteuid() == 0)
+            QSKIP("root can write everywhere");
+        Demo d;
+        ProjectSession s(environment());
+        QVERIFY(s.open(d.file));
+        QVERIFY(s.addLibrary("x"));
+        const auto folder = [&](bool writable) {
+            QFile::setPermissions(d.root,
+                                  QFileDevice::ReadOwner | QFileDevice::ExeOwner |
+                                      (writable ? QFileDevice::WriteOwner : QFileDevice::Permissions()));
+        };
+        folder(false);
+        // The disk is full in the middle of it: the old content is there again.
+        struct rlimit was {};
+        getrlimit(RLIMIT_FSIZE, &was);
+        struct rlimit small = was;
+        small.rlim_cur = qstrlen(kProject) + 4;
+        const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &small);
+        const bool saved = s.save();
+        setrlimit(RLIMIT_FSIZE, &was);
+        std::signal(SIGXFSZ, handler);
+        const QByteArray after = get(d.file);
+        const bool again = s.save();
+        folder(true);
+        QVERIFY(!saved);
+        QCOMPARE(after, QByteArray(kProject));
+        QVERIFY2(again, qPrintable(s.lastError()));
+        QVERIFY(get(d.file).contains("[library x]"));
+    }
+#endif
+
+    void savingAsThatFailsChangesNothing() {
+        Demo d;
+        ProjectSession s(environment());
+        QVERIFY(s.open(d.file));
+        QVERIFY(s.addLibrary("x"));
+        const std::string before = proj::writeProject(s.project());
+        QVERIFY(!s.saveAs(d.root + "/no/such/folder/q.lvdproj"));
+        QVERIFY(!s.lastError().isEmpty());
+        QCOMPARE(QFileInfo(s.path()), QFileInfo(d.file));
+        QCOMPARE(QDir(s.dir()), QDir(d.root));
+        QCOMPARE(proj::writeProject(s.project()), before);
+        QVERIFY(s.modified());
+        QVERIFY(s.save());
+        QVERIFY(get(d.file).contains("[library x]"));
     }
 
     void savingAsInAnotherFolderRewritesThePaths() {
