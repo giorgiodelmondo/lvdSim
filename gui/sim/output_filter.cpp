@@ -59,64 +59,99 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     data.replace(QByteArray("\x02", 1), QByteArray());
     data.replace("\r\n", "\n");
     auto show = [marker](QByteArray b) { return decodeToolText(b.replace(QByteArray(1, marker), "% ")); };
-    auto stripMarkers = [marker](QByteArray b) {
-        while (b.startsWith(marker))
-            b = b.mid(1);
-        return b;
-    };
 
     const QByteArray& prefix = noticePrefix_;
     const QByteArray json(kReplyPrefix);
+
+    // Where a notice or a reply starts in `line`, or -1. The simulator's own text can stand in front of it
+    // when the design wrote a line without an end. After a prompt it must follow at once: other text there is
+    // the repeated command, which may contain the prefixes too. `complete`: the line has its end; otherwise
+    // what could still become a notice or a reply counts as well.
+    auto findSpecial = [&](const QByteArray& line, bool complete) -> qsizetype {
+        auto startsAt = [&](qsizetype pos) {
+            const QByteArrayView rest = QByteArrayView(line).sliced(pos);
+            const bool isJson = rest.startsWith(json);
+            const bool whole = isJson || rest.startsWith(prefix);
+            const bool begun = !complete && (prefix.startsWith(rest) || json.startsWith(rest));
+            if ((!whole && !begun) || rest.contains(marker))
+                return false;
+            const bool alone = pos == 0 ? lineState_ != LineState::Text : line.at(pos - 1) == marker;
+            return !complete || !isJson || alone || rest.endsWith('}');
+        };
+        LineState state = lineState_;
+        for (qsizetype i = 0; i < line.size(); ++i) {
+            if (line.at(i) == marker) {
+                state = LineState::Prompt;
+                continue;
+            }
+            if (state != LineState::Command && (line.at(i) == prefix.at(0) || line.at(i) == json.at(0)) &&
+                startsAt(i))
+                return i;
+            if (state == LineState::Prompt)
+                state = LineState::Command;
+            else if (state == LineState::Start)
+                state = LineState::Text;
+        }
+        return -1;
+    };
+    auto advance = [&](const QByteArray& shown) {
+        for (const char c : shown) {
+            if (c == marker)
+                lineState_ = LineState::Prompt;
+            else if (lineState_ == LineState::Prompt)
+                lineState_ = LineState::Command;
+            else if (lineState_ == LineState::Start)
+                lineState_ = LineState::Text;
+        }
+    };
+
     int start = 0;
     for (;;) {
         const int nl = data.indexOf('\n', start);
         if (nl < 0)
             break;
         const QByteArray line = data.mid(start, nl - start);
-
-        // The shell prints its prompt before the command runs, so a notice produced by that command
-        // follows the prompt on the same line. The prompt stays visible, the notice does not.
-        const QByteArray rest = stripMarkers(line);
-        const QByteArray lead = line.left(line.size() - rest.size());
+        const qsizetype at = findSpecial(line, true);
+        if (at < 0) {
+            out.text += show(line) + '\n';
+            lineState_ = LineState::Start;
+            start = nl + 1;
+            continue;
+        }
+        // What stands before it stays visible: the prompt, or text of the design. A reply belongs to the
+        // command whose prompt was the last one before it, so the prompts that are still ahead in this data
+        // do not count.
+        const QByteArray rest = line.mid(at);
+        const int prompt = promptsTotal_ - static_cast<int>(data.mid(start + at).count(marker));
+        out.text += show(line.left(at));
+        advance(line.left(at)); // the text goes on in the same line, the notice took its line end with it
         if (rest.startsWith(prefix)) {
             QStringList words;
             for (const std::string& w : lvd::wave::parseTclList(rest.mid(prefix.size()).toStdString()))
                 words << QString::fromStdString(w);
             out.notices.push_back(words);
-            out.noticePrompts.push_back(promptsTotal_ -
-                                        static_cast<int>(data.mid(start + lead.size()).count(marker)));
-            out.text += show(lead);
-        } else if (rest.startsWith(json)) {
-            // A -json reply: its own line, cut out of the text. It belongs to the command whose prompt was
-            // the last one before it, so count the prompts that are still ahead in this data.
-            // The prompts on this line before the reply are not ahead of it.
+            out.noticePrompts.push_back(prompt);
+        } else {
             JsonLine r;
             r.text = decodeToolText(rest);
-            r.prompt = promptsTotal_ - static_cast<int>(data.mid(start + lead.size()).count(marker));
-            out.text += show(lead);
+            r.prompt = prompt;
             r.textOffset = out.text.size();
             out.replies.push_back(std::move(r));
-        } else {
-            out.text += show(line) + '\n';
         }
         start = nl + 1;
     }
 
     // An unfinished line. The shell's prompt never ends in a newline, so it must be shown at once;
-    // only a line that could still become a notice or a reply is held back.
-    const QByteArray tail = data.mid(start);
-    const QByteArray tailRest = stripMarkers(tail);
-    auto couldBe = [&tailRest](const QByteArray& p) {
-        return !tailRest.isEmpty() && (p.startsWith(tailRest) || tailRest.startsWith(p));
-    };
-    if (!tail.isEmpty()) {
+    // only a part that could still become a notice or a reply is held back.
+    QByteArray tail = data.mid(start);
+    if (const qsizetype at = findSpecial(tail, false); at >= 0) {
         // Held back in front of what is already pending (half a prompt or a CR): losing half a prompt would
         // leave the session busy for ever.
-        if (couldBe(prefix) || couldBe(json))
-            pending_ = tail + pending_;
-        else
-            out.text += show(tail);
+        pending_ = tail.mid(at) + pending_;
+        tail.truncate(at);
     }
+    out.text += show(tail);
+    advance(tail);
     return out;
 }
 
