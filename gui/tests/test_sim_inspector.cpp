@@ -873,7 +873,9 @@ private slots:
         QVERIFY(settle(w));
         QCOMPARE(w.objects()->valueOf("/A"), QString("1100"));
         QCOMPARE(w.objects()->valueOf("/a"), QString("0001"));
-        // The instances u and U, too.
+        // The instances u and U, too. A port follows its variable in the next delta cycle.
+        w.sendCommand("run 1 ns");
+        QVERIFY(settle(w));
         w.objects()->setScope("v.U");
         QVERIFY(settle(w));
         QCOMPARE(w.objects()->valueOf("/U/A"), QString("0001"));
