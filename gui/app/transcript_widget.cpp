@@ -99,7 +99,7 @@ TranscriptWidget::TranscriptWidget(QWidget* parent)
     view_->setContextMenuPolicy(Qt::CustomContextMenu);
 
     input_ = new ConsoleInput(this);
-    input_->setPlaceholderText(tr(
+    input_->setHint(tr(
         "Command (Tcl and simulator commands: run 100 ns, add wave -r /*, examine /sig ...); Tab completes"));
     input_->viewport()->installEventFilter(this);
 

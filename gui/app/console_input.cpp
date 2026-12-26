@@ -71,8 +71,22 @@ void ConsoleInput::updateHeight() {
     updateGeometry();
 }
 
+void ConsoleInput::setHint(const QString& hint) {
+    hint_ = hint;
+    updateHint();
+}
+
+void ConsoleInput::updateHint() {
+    // A placeholder that is too long wraps, and the upper half of its second line shows.
+    const int room = viewport()->width() - 2 * static_cast<int>(document()->documentMargin()) - 1;
+    const QString cut = fontMetrics().elidedText(hint_, Qt::ElideRight, qMax(0, room));
+    if (cut != placeholderText())
+        setPlaceholderText(cut);
+}
+
 void ConsoleInput::resizeEvent(QResizeEvent* e) {
     QPlainTextEdit::resizeEvent(e);
+    updateHint();
     const QRect cr = contentsRect();
     margin_->setGeometry(QRect(cr.left(), cr.top(), promptWidth(), cr.height()));
 }

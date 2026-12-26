@@ -86,6 +86,23 @@ struct Shown {
 class TestConsole : public QObject {
     Q_OBJECT
 private slots:
+    void theHintStaysOnOneLine() {
+        ConsoleInput in;
+        const QString hint =
+            "Command (Tcl and simulator commands: run 100 ns, add wave -r /*); Tab completes";
+        in.setHint(hint);
+        const int full = in.fontMetrics().horizontalAdvance(hint);
+        in.show();
+        in.resize(full + 100, in.height());
+        QCOMPARE(in.placeholderText(), hint);
+        in.resize(full / 2, in.height());
+        QVERIFY(in.placeholderText().startsWith("Command (Tcl"));
+        QVERIFY(in.placeholderText().size() < hint.size());
+        QVERIFY(in.fontMetrics().horizontalAdvance(in.placeholderText()) <= in.viewport()->width());
+        in.resize(full + 100, in.height());
+        QCOMPARE(in.placeholderText(), hint);
+    }
+
     // ---- multi-line input ---------------------------------------------------------------------------------
     void unfinishedCommandsContinueOnTheNextLine() {
         Shown s;

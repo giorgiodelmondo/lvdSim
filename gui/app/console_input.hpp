@@ -24,6 +24,9 @@ public:
     /// Replaces the text and puts the cursor at its end.
     void setText(const QString& text);
 
+    /// The hint of the empty command line: one line, cut with "..." where the window is narrow.
+    void setHint(const QString& hint);
+
     /// While this popup (of a completer) is visible, Enter, Tab, Escape, Up and Down are left to it.
     void setCompletionPopup(QWidget* popup) noexcept { popup_ = popup; }
 
@@ -47,8 +50,10 @@ private:
     friend class PromptMargin;
     void paintPrompts(QPaintEvent* e);
     void updateHeight();
+    void updateHint();
 
     QWidget* margin_ = nullptr;
+    QString hint_;
     QPointer<QWidget> popup_;
 };
 
