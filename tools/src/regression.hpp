@@ -11,6 +11,7 @@
 #include "diagnostics.hpp"
 #include "process.hpp"
 #include "project.hpp"
+#include "translate.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -33,10 +34,9 @@ struct Job {
     std::vector<std::string> nvcArgs; ///< after the nvc executable
     std::string dir;                  ///< output directory of the run (absolute)
     std::string logFile;
-    std::string waveFile;   ///< empty without waveform
-    std::string coverFile;  ///< empty without coverage
-    std::string scriptFile; ///< inline commands are written here before the start (empty: none)
-    std::string scriptContents;
+    std::string waveFile;        ///< empty without waveform
+    std::string coverFile;       ///< empty without coverage
+    std::vector<TempFile> files; ///< written before the start: the commands, and what starts a script
     int timeoutSec = 600;
     std::string expect; ///< regular expression the output must contain
 };
@@ -46,6 +46,7 @@ struct PlanOptions {
     std::string outDir;                     ///< absolute; empty: <projectDir>/<regression_dir>
     std::vector<std::string> nvcGlobalArgs; ///< for example -L <nvc library directory>
     std::string compatTcl;                  ///< command compatibility script, sourced before a do script
+    std::string toolExe;                    ///< lvdsim-cli, for vcom, vsim and the others in a do script
     /// Library name -> absolute directory for --work/--map: the project's libraries and the external ones.
     std::vector<std::pair<std::string, std::string>> libraries;
     std::vector<std::string> only; ///< test names or job ids to run; empty: all

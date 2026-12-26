@@ -96,6 +96,14 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx);
 /// names may be hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
 
+/// The scripts nvc runs, added to `scripts`: the command compatibility layer, what it has to know from here,
+/// then the user's scripts (files, or the commands given as they are). They run through the `do` command of
+/// the layer, so that each command's result is printed like at the prompt; several run in the order given,
+/// from one script, so that whatever ends that one (quit, abort, an error) ends the rest. The files to write
+/// come in plan.files. vsim and the tests of a project both start their scripts with this.
+void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan& plan,
+                std::vector<std::string>& scripts, bool gui = false);
+
 /// True for a plus argument that vsim hands to the design, false for one of its own and any other word.
 bool isDesignPlusarg(const std::string& arg);
 

@@ -327,6 +327,7 @@ int runRegressCommand(const std::vector<std::string>& args, const Environment& e
     po.outDir = opts.out.empty() ? std::string() : fs::absolute(opts.out).lexically_normal().generic_string();
     po.nvcGlobalArgs = env.ctx.nvcGlobalArgs;
     po.compatTcl = env.ctx.compatTcl;
+    po.toolExe = env.ctx.toolExe;
     const Context pctx = build::projectContext(lp.project, lp.dir, env.ctx);
     po.libraries = build::projectLibraries(lp.project, lp.dir, pctx);
     po.only = opts.tests;

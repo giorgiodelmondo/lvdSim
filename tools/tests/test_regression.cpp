@@ -97,12 +97,16 @@ TEST_CASE("regression plan: one job per seed with nvc arguments", "[regress]") {
     CHECK(s7.coverFile == "/p/lvdsim_regression/scripted_s7/coverage.ncdb");
     CHECK(s7.waveFile.empty());
     CHECK(s7.timeoutSec == 5);
-    CHECK(s7.scriptContents == "run -all\n");
+    REQUIRE(s7.files.size() == 2); // as for vsim -c -do: the commands, and the script that runs them with do
+    CHECK(s7.files[0].path == "/p/lvdsim_regression/scripted_s7/lvdsim_vsim_cmds.do");
+    CHECK(s7.files[0].contents == "run -all\n");
+    CHECK(s7.files[1].contents.find("do {" + s7.files[0].path + "}\n") != std::string::npos);
     CHECK(contains(s7.nvcArgs, "--seed=7"));
     CHECK(contains(s7.nvcArgs, "-gSEED=7"));
     CHECK(contains(s7.nvcArgs, "--cover-file=/p/lvdsim_regression/scripted_s7/coverage.ncdb"));
     CHECK(indexOf(s7.nvcArgs, "--do") < indexOf(s7.nvcArgs, "/x/lvdcompat.tcl"));
-    CHECK(indexOf(s7.nvcArgs, s7.scriptFile) < indexOf(s7.nvcArgs, "+n=1")); // plus arguments come last
+    CHECK(indexOf(s7.nvcArgs, "/x/lvdcompat.tcl") < indexOf(s7.nvcArgs, s7.files[1].path));
+    CHECK(indexOf(s7.nvcArgs, s7.files[1].path) < indexOf(s7.nvcArgs, "+n=1")); // plus arguments come last
     CHECK(indexOf(s7.nvcArgs, "+n=1") + 1 == indexOf(s7.nvcArgs, "+t=a b"));
     CHECK(s7.nvcArgs.back() == "+t=a b");
     CHECK(r.jobs[2].id == "scripted@9");

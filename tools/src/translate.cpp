@@ -620,12 +620,10 @@ bool mentionsTranscriptFile(const std::string& script, const Context& ctx, std::
     return false;
 }
 
-/// The scripts nvc runs: the command compatibility layer, what it has to know from here, then the user's
-/// scripts (files, or the commands given on the command line). They run through the `do` command of the
-/// layer, so that each command's result is printed like at the prompt; several run in the order given, from
-/// one script, so that whatever ends that one (quit, abort, an error) ends the rest.
+} // namespace
+
 void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan& plan,
-                std::vector<std::string>& scripts, bool gui = false) {
+                std::vector<std::string>& scripts, bool gui) {
     if (ctx.compatTcl.empty())
         plan.warnings.push_back("(lvdsim) Command compatibility script not found: quit, run -all, add "
                                 "wave and similar commands are unavailable");
@@ -681,6 +679,8 @@ void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan
         plan.files.push_back(std::move(w));
     }
 }
+
+namespace {
 
 // ---------------------------------------------------------------------------------------------
 // Generic overrides (vsim -g / -G)

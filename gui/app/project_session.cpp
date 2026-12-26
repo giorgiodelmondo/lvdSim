@@ -584,6 +584,7 @@ regress::PlanOptions ProjectSession::planOptions() const {
     o.projectDir = dir_.toStdString();
     o.nvcGlobalArgs = env_.ctx.nvcGlobalArgs;
     o.compatTcl = env_.ctx.compatTcl;
+    o.toolExe = env_.ctx.toolExe;
     o.libraries = libraryMappings();
     return o;
 }

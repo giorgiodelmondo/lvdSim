@@ -238,6 +238,49 @@ TEST_CASE("project regress: plus arguments of plain and scripted tests", "[proje
     CHECK(countLines(r.output, "FAIL") >= 1);
 }
 
+TEST_CASE("project regress: a script behaves as with vsim -c -do", "[project-it]") {
+    Sandbox s("scripts");
+    if (!s.found)
+        SKIP("nvc not found at " + s.nvc);
+    s.write("k.tcl", "puts \"have [info commands when]\"\n");
+    ProcessOptions probe;
+    probe.capture = true;
+    probe.workingDir = s.dir.string();
+    if (!s.dllDir.empty())
+        probe.pathPrepend.push_back(s.dllDir);
+    if (runProcess({s.nvc, "-L", s.libDir, "--do", "k.tcl"}, probe).output.find("have when") ==
+        std::string::npos)
+        SKIP("this nvc has no conditions: " + s.nvc);
+    s.write("t.vhd", "entity t is end;\narchitecture a of t is type st is (IDLE, ERR); signal state : st;\n"
+                     "begin state <= ERR after 62 ns; end;\n");
+    s.write("other.vhd",
+            "entity other is end;\narchitecture a of other is signal o : integer := 5; begin end;\n");
+    s.write("good.do",
+            "onbreak {puts \"broke $now\"; resume}\nwhen {/state = ERR}\nrun 100 ns\n"
+            "transcript file t.log\nputs logged\ntranscript file {}\nputs [examine /state]\n"
+            "vlib mine\nvcom -work mine other.vhd\nvsim mine.other\nputs \"o [examine /o]\"\nquit -f\n");
+    s.write("p.lvdproj", "[project]\nname = p\n[library work]\nfile = t.vhd\n"
+                         "[test break]\ntop = t\ncommands = onbreak {puts BAD; quit -code 1}; when {/state = "
+                         "ERR}; run 100 ns; "
+                         "quit -f\n"
+                         "[test error]\ntop = t\ncommands = onerror {puts BAD; abort}; nosuch 1; quit -f\n"
+                         "[test good]\ntop = t\ndo = good.do\nexpect = o 5\n"
+                         "[test missing]\ntop = t\ndo = gone.do\n");
+    ProcessResult r = s.cli({"regress", "p.lvdproj"});
+    INFO(r.output);
+    INFO(s.read("lvdsim_regression/good/run.log"));
+    CHECK(r.exitCode == 1);
+    CHECK(countLines(r.output, "FAIL    break") == 1);
+    CHECK(countLines(r.output, "FAIL    error") == 1);
+    CHECK(countLines(r.output, "PASS    good") == 1);
+    CHECK(countLines(r.output, "FAIL    missing") == 1);
+    CHECK(s.read("t.log") == "logged\n");
+    const std::string log = s.read("lvdsim_regression/good/run.log");
+    CHECK(countLines(log, "broke 62000000") == 1);
+    CHECK(countLines(log, "logged") == 1);
+    CHECK(countLines(log, "@@lvd") == 0);
+}
+
 TEST_CASE("project import: a compile script gives a project that compiles", "[project-it]") {
     Sandbox s("import");
     if (!s.found)
