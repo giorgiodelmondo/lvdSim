@@ -248,6 +248,7 @@ private:
     QTreeWidgetItem* rowOf(const QString& shellPath) const;
     QHash<QString, QTreeWidgetItem*> byShellPath_;         ///< the first row of each path (comparablePath)
     QHash<QString, QTreeWidgetItem*> byFoldedPath_;        ///< the same by the path in lower case
+    QHash<QString, QTreeWidgetItem*> byObjectPath_;        ///< rows by the path the simulator gave
     QSet<QString> ambiguous_;                              ///< paths of several objects of one region
     QToolButton* kindButton_ = nullptr;
     QToolButton* radixButton_ = nullptr;

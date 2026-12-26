@@ -77,6 +77,29 @@ SimInspector::SimInspector(SimWindow& window)
 
 SimInspector::~SimInspector() = default;
 
+void SimInspector::askObjects(const QString& region) {
+    quiet(objectsQuery(regionInKernel_.value(region, region)), [this, region](const QString& json) {
+        // The simulator prefers its own paths: ask again for the instance the waveform has at this one.
+        if (const QString other = otherRegionOf(json);
+            !other.isEmpty() && !regionInKernel_.contains(region)) {
+            regionInKernel_.insert(region, other);
+            askObjects(region);
+            return;
+        }
+        auto r = parseObjectsReply(json);
+        if (!r.ok()) {
+            w_.objects_->setRegionFailed(region);
+            return;
+        }
+        QVector<SimObject> objects = r.value();
+        if (const QString there = regionInKernel_.value(region); !there.isEmpty())
+            for (SimObject& o : objects)
+                if (o.inside.isEmpty() && o.path.startsWith(there))
+                    o.inside = o.path.mid(there.size());
+        w_.objects_->setRegionObjects(region, objects);
+    });
+}
+
 void SimInspector::connectPanes() {
     ObjectsPane* objects = w_.objects_;
     {
@@ -89,17 +112,9 @@ void SimInspector::connectPanes() {
         s->sync();
     });
     objects->setForceGate([this] { return forceBlocker(); });
-    connect(objects, &ObjectsPane::regionWanted, this, [this](const QString& region) {
-        quiet(objectsQuery(region), [this, region](const QString& json) {
-            const auto r = parseObjectsReply(json);
-            if (r.ok())
-                w_.objects_->setRegionObjects(region, r.value());
-            else
-                w_.objects_->setRegionFailed(region);
-        });
-    });
+    connect(objects, &ObjectsPane::regionWanted, this, &SimInspector::askObjects);
     connect(objects, &ObjectsPane::valuesWanted, this, [this](const QString& region) {
-        quiet(objectValuesQuery(region), [this, region](const QString& json) {
+        quiet(objectValuesQuery(regionInKernel_.value(region, region)), [this, region](const QString& json) {
             const auto r = parseValuesReply(json);
             if (r.ok())
                 w_.objects_->setRegionValues(region, r.value());
@@ -207,6 +222,7 @@ void SimInspector::addStartCommands(QStringList& commands, bool again) {
     conditions_.resetKernelState();
     deletedIds_.clear();
     startKeys_.clear();
+    regionInKernel_.clear();
     features_ = {};
     ready_ = false;
     for (const WhenCondition& c : conditions_.items()) {

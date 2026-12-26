@@ -94,6 +94,7 @@ public:
 
 private:
     int quiet(const QString& command, std::function<void(const QString& json)> done);
+    void askObjects(const QString& region);
     void askWatch();
     void askForces();
     void showForceDialog(ForceDialogBase* dialog);
@@ -121,6 +122,7 @@ private:
     bool designKnown_ = false; ///< as SimWindow::designKnown_
     QStringList savedConditions_;
     int hoverSerial_ = 0;
+    QHash<QString, QString> regionInKernel_; ///< instances the simulator has under another path
 };
 
 } // namespace lvd::gui

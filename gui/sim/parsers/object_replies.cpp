@@ -90,6 +90,8 @@ lvd::Result<QVector<SimObject>> parseObjectsReply(const QString& text) {
     const auto list = arrayOf(text, "objects");
     if (!list.ok())
         return R::failure(list.error());
+    const QJsonObject reply = parseReply(text).value();
+    const QString region = str(reply, "region"), block = str(reply, "block");
     QVector<SimObject> out;
     out.reserve(list.value().size());
     for (const QJsonValue& v : list.value()) {
@@ -99,6 +101,11 @@ lvd::Result<QVector<SimObject>> parseObjectsReply(const QString& text) {
         s.path = str(o, "path");
         if (s.path.isEmpty())
             return R::failure("object without \"path\"");
+        for (const QString& start : {block, region}) // the block is inside the region
+            if (!start.isEmpty() && s.path.startsWith(start)) {
+                s.inside = s.path.mid(start.size());
+                break;
+            }
         s.kind = kindFrom(str(o, "kind"));
         s.mode = portModeFromString(str(o, "mode"));
         s.type = str(o, "type");
@@ -111,6 +118,11 @@ lvd::Result<QVector<SimObject>> parseObjectsReply(const QString& text) {
         out.push_back(std::move(s));
     }
     return out;
+}
+
+QString otherRegionOf(const QString& objectsReply) {
+    const auto r = parseReply(objectsReply);
+    return r.ok() ? str(r.value(), "child") : QString();
 }
 
 lvd::Result<QVector<std::optional<QString>>> parseValuesReply(const QString& text) {

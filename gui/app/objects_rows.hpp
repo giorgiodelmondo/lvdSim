@@ -18,6 +18,7 @@ constexpr int kRegionRole = Qt::UserRole + 5; // region of a scope row, "/dut/"
 constexpr int kObjectRole = Qt::UserRole + 6; // SimObject::Kind of a row that only the simulator knows
 constexpr int kShellRole = Qt::UserRole + 7;  // path in the simulator of such a row
 constexpr int kTipRole = Qt::UserRole + 8;    // tool tip without the value
+constexpr int kRowRole = Qt::UserRole + 9;    // path of the row in the waveform (see SimObject::inside)
 
 /// Rows sort by the column's text (numbers by value), instances always first.
 class ObjectsItem : public QTreeWidgetItem {

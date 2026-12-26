@@ -357,7 +357,8 @@ void ObjectsPane::attachRegion(const QString& region) {
     if (regionRows_.contains(region)) { // asked again: the rows made for it before go
         for (QTreeWidgetItem* row : regionRows_.take(region))
             if (row != nullptr && row->data(0, kObjectRole).isValid()) {
-                const QString path = comparablePath(row->data(0, kShellRole).toString());
+                const QString path = comparablePath(row->data(0, kRowRole).toString());
+                byObjectPath_.remove(comparablePath(row->data(0, kShellRole).toString()));
                 if (byShellPath_.value(path) == row)
                     byShellPath_.remove(path);
                 if (byFoldedPath_.value(path.toLower()) == row)
@@ -374,19 +375,27 @@ void ObjectsPane::attachRegion(const QString& region) {
     // row.
     QSet<const QTreeWidgetItem*> taken;
     QSet<QString> all, seen;
+    const auto rowPath = [&region](const SimObject& o) {
+        return o.inside.isEmpty() ? o.path : region + o.inside;
+    };
+    const auto pathOfRow = [this](const QTreeWidgetItem* item) {
+        const QString p = item->data(0, kRowRole).toString();
+        return p.isEmpty() ? shellPathOf(item) : p;
+    };
     for (const SimObject& o : r.objects)
-        all.insert(comparablePath(o.path));
+        all.insert(comparablePath(rowPath(o)));
     for (const SimObject& o : r.objects) {
-        const QString key = comparablePath(o.path);
+        const QString key = comparablePath(rowPath(o));
+        const QString object = comparablePath(o.path);
         QTreeWidgetItem* known = byShellPath_.value(key);
         if (known == nullptr) { // the row of a name that differs in case, unless that is another object
             known = byFoldedPath_.value(key.toLower());
-            if (known != nullptr && all.contains(comparablePath(shellPathOf(known))))
+            if (known != nullptr && all.contains(comparablePath(pathOfRow(known))))
                 known = nullptr;
         }
-        if (seen.contains(key))
+        if (seen.contains(object))
             ambiguous_.insert(o.path);
-        seen.insert(key);
+        seen.insert(object);
         QTreeWidgetItem* item = known;
         if (item != nullptr && (item->data(0, kObjectRole).isValid() || taken.contains(item)))
             item = nullptr;
@@ -400,11 +409,14 @@ void ObjectsPane::attachRegion(const QString& region) {
             item->setData(0, kOrderRole, nextOrder_++);
             item->setIcon(0, o.isSignal() ? portModeIcon(o.mode) : objectKindIcon(o.kind));
             if (known == nullptr)
-                insertRow(o.path, item);
+                insertRow(rowPath(o), item);
             added << item;
         } else {
             item->setData(0, kShellRole, o.path); // as the simulator spells it
         }
+        item->setData(0, kRowRole, rowPath(o));
+        if (!byObjectPath_.contains(object))
+            byObjectPath_.insert(object, item);
         if (known == item && item->data(0, kIsSignalRole).toBool() && o.mode != PortMode::Unknown) {
             applyMode(item, o.mode);
         }
@@ -574,6 +586,8 @@ void ObjectsPane::insertRow(const QString& shellPath, QTreeWidgetItem* item) {
 
 QTreeWidgetItem* ObjectsPane::rowOf(const QString& shellPath) const {
     const QString key = comparablePath(shellPath);
+    if (QTreeWidgetItem* row = byObjectPath_.value(key))
+        return row;
     if (QTreeWidgetItem* row = byShellPath_.value(key))
         return row;
     return byFoldedPath_.value(key.toLower());

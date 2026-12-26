@@ -97,6 +97,8 @@ All notable changes to this project are documented here. The format follows
 - Elements of arrays of records have paths of their own (`/ra(0)/x`, also written `/ra(0).x`), and Verilog names that differ only in case are told apart.
 - A port connected to a part of a signal shows and forces only that part. `UNSIGNED` and `SIGNED` values print as `"0101"` in VHDL-2008 designs. Values
   of integer types without negative values are no longer printed as negative numbers. `describe -json` gives the direction of Verilog ports.
+- Verilog modules and VHDL entities instantiated as a component: `examine`, `force`, `describe`, `when` and breakpoints find what is inside by the path
+  of the wave window (`/filt/d1`; `/filt/avg_filter/d1` still works), and Objects shows the values. The ports of such modules print as bits, not as numbers.
 - Ending `vsim -c` from outside no longer leaves its simulator running.
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
 - At some zoom positions the traces had a gap of one pixel column every 256 pixels.

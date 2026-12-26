@@ -557,6 +557,137 @@ private slots:
         QCOMPARE(o->valueOf("/dut/n"), QString("4"));
     }
 
+    void modulesInsideVhdl() {
+        // The simulator has a block with the name of the module inside the component instance, the waveform
+        // does not: /filt/avg/d1 and /filt/d1.
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY(d.prepare(
+            "module avg #(parameter W = 4) (input clk, input [W-1:0] din, output reg [W-1:0] dout);\n"
+            "  localparam TOP = W - 1;\n"
+            "  reg [W-1:0] d1 = 0;\n"
+            "  integer cnt = 0;\n"
+            "  genvar i;\n"
+            "  generate for (i = 0; i < 2; i = i + 1) begin : g\n"
+            "    reg n = 0;\n"
+            "    always @(posedge clk) n <= d1[i];\n"
+            "  end endgenerate\n"
+            "  always @(posedge clk) begin d1 <= din; dout <= d1; cnt = cnt + 1; end\n"
+            "endmodule\n"
+            "module same (input clk);\n"
+            "  reg [3:0] v = 1;\n"
+            "  leaf same (.clk(clk));\n"
+            "endmodule\n"
+            "module leaf (input clk);\n"
+            "  reg [3:0] v = 2;\n"
+            "endmodule\n",
+            "m.v"));
+        QVERIFY(d.prepare("library ieee; use ieee.std_logic_1164.all;\n"
+                          "entity t is end entity;\n"
+                          "architecture sim of t is\n"
+                          "  component avg is\n"
+                          "    generic (W : integer := 4);\n"
+                          "    port (clk : in std_logic; din : in std_logic_vector(W-1 downto 0);\n"
+                          "          dout : out std_logic_vector(W-1 downto 0));\n"
+                          "  end component;\n"
+                          "  component same is port (clk : in std_logic); end component;\n"
+                          "  signal clk : std_logic := '0';\n"
+                          "  signal din, dout : std_logic_vector(3 downto 0) := \"0011\";\n"
+                          "begin\n"
+                          "  clk <= not clk after 5 ns;\n"
+                          "  filt : avg port map (clk, din, dout);\n"
+                          "  two : same port map (clk);\n"
+                          "end architecture;\n"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(objects);
+        ObjectsPane* o = w.objects();
+        o->setScope("t.filt");
+        QVERIFY(settle(w));
+        shot(&w, "mixed.png");
+        if (o->itemOfObject("/filt/avg/d1") == nullptr)
+            QSKIP("this nvc lists only the ports of a component instance");
+        QCOMPARE(o->valueOf("/filt/d1"), QString("0000"));
+        QCOMPARE(o->valueOf("/filt/top"), QString("3"));
+        QCOMPARE(o->valueOf("/filt/w"), QString("4"));
+        // one row for each, and that is the one of the waveform
+        QStringList rows;
+        for (int i = 0; i < o->tree()->topLevelItemCount(); ++i)
+            if (o->tree()->topLevelItem(i)->text(ObjectsPane::kValueColumn) != QString())
+                rows << o->tree()->topLevelItem(i)->text(0).section(QLatin1Char('['), 0, 0);
+        rows.sort();
+        QCOMPARE(rows, (QStringList{"clk", "cnt", "d1", "din", "dout", "top", "w"}));
+        QCOMPARE(o->declarationPathOf(o->itemOfObject("/filt/avg/d1")), QString("t.filt.d1[3:0]"));
+
+        w.sendCommand("run 12 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/filt/d1"), QString("0011"));
+        QVERIFY(o->changedObjects().contains("/filt/avg/d1"));
+
+        // Force, Watch and Release from the row
+        const auto menuAt = [&](const char* path) {
+            QTreeWidgetItem* row = o->itemOfObject(QLatin1String(path));
+            o->tree()->clearSelection();
+            o->tree()->setCurrentItem(row);
+            row->setSelected(true);
+            return std::unique_ptr<QMenu>(o->createContextMenu());
+        };
+        auto menu = menuAt("/filt/d1");
+        QVERIFY(!entry(menu.get(), "clock")->isEnabled()); // a vector
+        entry(menu.get(), "addToWatch")->trigger();
+        entry(menu.get(), "force")->trigger();
+        auto* dialog = qobject_cast<ForceDialog*>(w.inspector()->forceDialog());
+        QVERIFY(dialog != nullptr);
+        dialog->valueEdit()->setText("1010");
+        dialog->okButton()->click();
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/filt/d1"), QString("1010"));
+        QCOMPARE(w.inspector()->watch()->valueOf("/filt/avg/d1"), QString("1010"));
+        QCOMPARE(w.inspector()->forces()->forces().size(), 1);
+        w.sendCommand("run 20 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/filt/d1"), QString("1010"));
+        entry(menuAt("/filt/d1").get(), "release")->trigger();
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->forces()->forces().size(), 0);
+
+        // a condition with the path of the waveform, then a restart
+        QVERIFY(w.inspector()->addCondition("/filt/cnt = 6", {}) > 0);
+        QVERIFY(settle(w));
+        w.sendCommand("run 1 us");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/filt/cnt"), QString("00000000000000000000000000000110"));
+        w.restartSimulation();
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/filt/d1"), QString("0000"));
+        w.sendCommand("examine {/filt/g[1]/n} /filt/d1");
+        QVERIFY(settle(w));
+        QVERIFY(w.transcript()->text().contains("0 0000"));
+        QVERIFY(!w.transcript()->text().contains("** Error"));
+
+        // the tool tip of a name in the source of the module
+        QVERIFY(w.showSource(d.file("m.v"), 3));
+        for (const auto& [name, text] : {std::pair("d1", "d1 = 0000"), std::pair("TOP", "TOP = 3")}) {
+            QString tip;
+            w.inspector()->valueOfName(name, [&tip](const QString& t) { tip = t; });
+            QVERIFY(w.waitUntilIdle());
+            QCOMPARE(tip, QString(text));
+        }
+
+        // an instance with the name of the module around it
+        o->setScope("t.two");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/two/v"), QString("0001"));
+        o->setScope("t.two.same");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/two/same/same/v"), QString("0010"));
+        QCOMPARE(o->declarationPathOf(o->itemOfObject("/two/same/same/v")), QString("t.two.same.v[3:0]"));
+        w.sendCommand("run 12 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(o->valueOf("/two/same/same/v"), QString("0010"));
+    }
+
     void scriptsKeepTheirConditionsToThemselves_data() {
         QTest::addColumn<QByteArray>("when");
         QTest::newRow("plain") << QByteArray("when {/dut/count == 3} {incr ::n}");

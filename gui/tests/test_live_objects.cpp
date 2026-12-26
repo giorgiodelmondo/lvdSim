@@ -167,6 +167,39 @@ private slots:
     }
 
     // ---- values -----------------------------------------------------------------------------------------
+    void objectsOfAComponentInstance() {
+        const QString json = QStringLiteral(
+            "{\"v\":1,\"region\":\"/u5/inner/u/\",\"block\":\"/u5/inner/u/cell/\",\"objects\":["
+            "{\"name\":\"a\",\"path\":\"/u5/inner/u/a\",\"kind\":\"signal\"},"
+            "{\"name\":\"x\",\"path\":\"/u5/inner/u/cell/r/x\",\"kind\":\"signal\"}]}");
+        const auto o = parseObjectsReply(json);
+        QVERIFY(o.ok());
+        QCOMPARE(o.value()[0].inside, QString("a"));
+        QCOMPARE(o.value()[1].inside, QString("r/x"));
+        QVERIFY(otherRegionOf(json).isEmpty());
+        QVERIFY(otherRegionOf("nonsense").isEmpty());
+        QCOMPARE(otherRegionOf("{\"v\":1,\"child\":\"/a/b/b/\",\"objects\":[]}"), QString("/a/b/b/"));
+
+        // rows of the waveform take the objects of the block, however often they are asked for
+        ObjectsPane pane;
+        pane.setLiveObjects(true);
+        const auto store = makeStore();
+        pane.setStore(store.get());
+        pane.setScope("t.dut");
+        QVector<SimObject> objects{object("/dut/m/b", SimObject::Kind::Signal, "wire", "1"),
+                                   object("/dut/m/k", SimObject::Kind::Parameter, "integer", "7")};
+        objects[0].inside = "b";
+        objects[1].inside = "k";
+        for (int again = 0; again < 3; ++again) {
+            pane.setRegionObjects("/dut/", objects);
+            QCOMPARE(pane.valueOf("/dut/b"), QString("1"));
+            QCOMPARE(pane.valueOf("/dut/m/b"), QString("1"));
+            QCOMPARE(pane.valueOf("/dut/m/k"), QString("7"));
+            QCOMPARE(names(pane).count("b"), 1);
+            QCOMPARE(names(pane).count("k"), 1);
+        }
+    }
+
     void radixOfValues_data() {
         QTest::addColumn<QString>("value");
         QTest::addColumn<QString>("type");

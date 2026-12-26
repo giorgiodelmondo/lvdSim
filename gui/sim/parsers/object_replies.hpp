@@ -28,6 +28,9 @@ struct SimObject {
     enum class Kind { Signal, Generic, Constant, Parameter, Localparam, Variable, Other };
     QString name;
     QString path; ///< as `examine` takes it
+    /// The path below the instance that was asked for, when the waveform does not have all of `path`: the
+    /// block of the unit bound to a component is left out there. Empty otherwise.
+    QString inside;
     Kind kind = Kind::Other;
     PortMode mode = PortMode::Unknown;
     QString type;
@@ -42,6 +45,9 @@ struct SimObject {
 QString simObjectKindName(SimObject::Kind kind);
 
 lvd::Result<QVector<SimObject>> parseObjectsReply(const QString& text);
+/// The instance that has the path that was asked for in the waveform, when the simulator answered for the
+/// block of a component with the same path. Empty when there is just one.
+QString otherRegionOf(const QString& objectsReply);
 /// `examine -all -json`: one value per object, nothing for one that cannot be shown.
 lvd::Result<QVector<std::optional<QString>>> parseValuesReply(const QString& text);
 
