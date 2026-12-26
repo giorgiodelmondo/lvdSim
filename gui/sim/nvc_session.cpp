@@ -165,6 +165,8 @@ bool NvcSession::start(const Config& config) {
         startupIndices_.push_back(send(c));
     for (const QString& s : config.startupScripts)
         send("source " + tclPath(s));
+    for (const QString& c : config.commandsBeforeDo)
+        startupIndices_.push_back(send(c));
     if (!config.startupDo.isEmpty())
         send("do " + tclPath(config.startupDo));
     emit busyChanged(true);

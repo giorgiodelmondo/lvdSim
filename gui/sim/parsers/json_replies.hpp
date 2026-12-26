@@ -30,7 +30,9 @@ struct LineBreakpointInfo {
     int id = 0;
     QString file; ///< as given to `breakpoint add`
     int line = 0; ///< 1 or more
-    int hits = 0; ///< how often a process stopped there
+    int hits = 0; ///< how often a process stopped there (with a condition: how often it was true there)
+    QString condition;
+    int stopHits = 0; ///< member "stop_hits": stops from this hit on, 0 for every one
 };
 
 /// Interrupted (change set 41): the run was ended by a break request (Ctrl-C, Ctrl-Break, the Break button)
@@ -43,6 +45,7 @@ struct RunReply {
     qint64 delta = 0;
     RunStatus status = RunStatus::Paused;
     std::optional<BreakpointInfo> breakpoint; ///< set when status is Breakpoint
+    QString when; ///< the condition (`when`) that ended the run; empty for a time breakpoint
 };
 
 struct ProcessInfo {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sim/output_filter.hpp"
 
+#include "sim/shell_queries.hpp"
+
 #include <lvdwave/wave_commands.hpp>
 
 namespace lvd::gui {
@@ -40,7 +42,11 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     data.replace(QByteArray("\x01", 1), QByteArray());
     data.replace(QByteArray("\x02", 1), QByteArray());
     data.replace("\r\n", "\n");
-    auto show = [marker](QByteArray b) { return QString::fromUtf8(b.replace(QByteArray(1, marker), "% ")); };
+    auto show = [this, marker](QByteArray b) {
+        for (qsizetype at = 0; hiddenPrompts_ > 0 && (at = b.indexOf(marker, at)) >= 0; --hiddenPrompts_)
+            b.remove(at, 1);
+        return QString::fromUtf8(b.replace(QByteArray(1, marker), "% "));
+    };
     auto stripMarkers = [marker](QByteArray b) {
         while (b.startsWith(marker))
             b = b.mid(1);
@@ -49,6 +55,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
 
     const QByteArray prefix(kNoticePrefix);
     const QByteArray json(kReplyPrefix);
+    const QByteArray quiet(kQuietPrefix);
     int start = 0;
     for (;;) {
         const int nl = data.indexOf('\n', start);
@@ -60,7 +67,14 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         // follows the prompt on the same line. The prompt stays visible, the notice does not.
         const QByteArray rest = stripMarkers(line);
         const QByteArray lead = line.left(line.size() - rest.size());
-        if (rest.startsWith(prefix)) {
+        if (rest.startsWith(quiet)) {
+            // Its prompt is on this line, or was shown before the command came: then the next one replaces
+            // it.
+            if (lead.isEmpty())
+                ++hiddenPrompts_;
+            else
+                out.text += show(lead.chopped(1));
+        } else if (rest.startsWith(prefix)) {
             QStringList words;
             for (const std::string& w : lvd::wave::parseTclList(rest.mid(prefix.size()).toStdString()))
                 words << QString::fromStdString(w);
@@ -94,7 +108,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     if (!tail.isEmpty()) {
         // Held back in front of what is already pending (half a prompt or a CR): losing half a prompt would
         // leave the session busy for ever.
-        if (couldBe(prefix) || couldBe(json))
+        if (couldBe(prefix) || couldBe(json) || couldBe(quiet))
             pending_ = tail + pending_;
         else
             out.text += show(tail);

@@ -45,6 +45,9 @@ add_library(lvdgui_app STATIC
     sim/nvc_tool.cpp
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
+    sim/parsers/object_replies.cpp
+    sim/shell_queries.cpp
+    sim/value_text.cpp
     sim/parsers/vhdl_aggregate.cpp
     app/line_breakpoints.cpp
     app/call_stack_pane.cpp
