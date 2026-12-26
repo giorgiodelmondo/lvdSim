@@ -7,7 +7,7 @@ on that same running session. (Live means the viewer follows the kernel; the sim
 as the kernel can.) The simulation kernel is a small fork of the [NVC](https://github.com/nickg/nvc) VHDL simulator, always run as a
 **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
 scratch (a GPU renderer by default, with a QPainter tile renderer as the always-working fallback), the classic simulator command names
-`vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
+`vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
 
 ![lvdsim main window simulating the mixed_language example: analog row, buses, cursors with a delta label, stopped at a source-line breakpoint with call stack and locals](docs/images/hero.png)
 
@@ -29,7 +29,7 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
   and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
   runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, interfaces, UVM and testbench features are not supported
   (see Status).
-- **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
+- **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
   `lvdsim.ini` maps libraries. The Tcl package `tcl/compat/lvdcompat.tcl` provides `add wave`, `force`, `noforce`, `examine`, `log` and friends.
   See [docs/command-compat.md](docs/command-compat.md).
 - **GUI** (`lvdsim-gui`): Library, Sim (structure), Project, Objects (with in/out/inout/buffer/internal icons), Processes, Source,
@@ -81,7 +81,7 @@ Download `lvdsim-<version>-linux-x86_64.run` and run it with sh (no root needed,
 
     sh lvdsim-0.2.1-linux-x86_64.run
 
-It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vsim` to
+It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vopt vsim` to
 `~/.local/bin`, and a menu entry with an icon. It does **not** edit your `PATH` or shell startup files unless asked: if `~/.local/bin`
 is not on your `PATH` it prints the line to add (or install with `--add-path`). Useful options: `--prefix DIR`, `--yes`, `--no-symlinks`,
 `--no-desktop`, `--add-path`, `--uninstall`, `--extract DIR` (unpack only), `--check`, `--list`, `--license`, `--help`. Everything is
@@ -210,11 +210,11 @@ lvdsim is at version 0.2.1. What does not work yet:
   `altera_lnsim.sv` and `tennm_atoms.sv` do not analyse yet (strings, classes). Tested with Quartus Pro 24.2 only ([docs/libraries.md](docs/libraries.md)).
 - **SDF**: Verilog module path delays (IOPATH, INTERCONNECT) and `$width`/`$period` are not annotated yet; INCREMENT, COND and bus
   bit selects are skipped with a warning ([docs/sdf.md](docs/sdf.md)).
-- **Debugger**: no conditional breakpoints; locals of functions and of procedures that cannot wait are not shown; Verilog variables
-  are read with `examine` rather than Locals.
+- **Debugger**: locals of functions and of procedures that cannot wait are not shown and cannot be used in the condition of a breakpoint;
+  Verilog variables are read with `examine` rather than Locals.
 - **OSVVM, UVVM and cocotb** are untested; their flows were deferred.
-- **Kernel features still open**: runtime dump control; `when` conditions; reloading a recompiled design without a new process;
-  encrypted IP (IEEE 1735) is out of scope. `examine` cannot print `real` signals; look at them in the wave window.
+- **Kernel features still open**: runtime dump control; reloading a recompiled design without a new process;
+  encrypted IP (IEEE 1735) is out of scope.
 - **GPU renderer**: tested on Direct3D 11 only (on Linux it is untested and falls back to QPainter in WSL); on high-DPI screens it is
   slightly softer than the QPainter renderer.
 - Big runs are slow: the 10 000 signal stress example takes about 90 s for 20 ms of simulated time at 50 MHz.

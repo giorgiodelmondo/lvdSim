@@ -15,7 +15,22 @@ All notable changes to this project are documented here. The format follows
 - GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
 - GUI: projects are edited in the window: libraries, order, options of files, tests with generics, seeds and time limit, and settings.
 
+- Plus arguments for the design: `vsim +FAST "+NAME=two words" work.tb` hands them to `$test$plusargs` and `$value$plusargs`, in batch mode, in
+  the GUI (kept by Restart, a field in Start simulation) and in the tests of a project. Options of vsim such as `+acc` are taken out first.
+- `when {condition} {commands}`, `nowhen` and `stop`; `bp file line -cond {condition} -hits n`. Names and values are written as in `force`.
+- `onbreak`, `onerror`, `resume` and `abort` decide what a script does after a break or an error. `run -continue` goes on to the end of the
+  run that a break ended, and a script can use `step` and look at values while a process is stopped.
+- `vsim -c -do script.do` without a design: the script can call `vlib`, `vmap`, `vcom`, `vlog` and `vopt`, load a design with `vsim`, and
+  load another one after it.
+- `vopt top -o name`: there is no optimisation step, but `vsim name` finds the design with its options.
+- `find signals` takes `-in`, `-out`, `-inout`, `-internal`, `-ports` and several patterns; `find instances`, `find blocks` and `find nets` are new.
+- `examine` prints slices (`/q(3 downto 0)`) and whole records. `radix define` gives values names.
+- `transcript on` and `off` show or hide the commands of a script; `transcript file` writes a log in batch mode.
+- GUI: the console completes the new commands and their options.
+
 ### Changed
+- `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
+- `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
 
 ### Fixed

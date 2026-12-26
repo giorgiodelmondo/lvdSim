@@ -49,7 +49,7 @@ runtime DLLs that clash with the Qt runtime of the other programs.
 `lvdsim-0.2.1-win64-setup.exe` installs the same folder, per user by default (`%LOCALAPPDATA%\Programs\lvdsim`, no administrator
 rights) or for all users if you choose that in the first dialog. The **Select Additional Tasks** page has two check boxes:
 
-- **Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
+- **Add lvdsim to the PATH (vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim and lvdsim-cli)**: ticked by default. It appends the install folder (never
   `nvc\bin`) to the user `PATH`, or to the system `PATH` for an all-users install, once; reinstalling does not add it twice and
   uninstalling removes only that entry. Untick it if you prefer to set `PATH` per terminal as above. Terminals that were already open
   keep the old `PATH`: open a new one after the installer finishes.
@@ -82,7 +82,7 @@ sh lvdsim-0.2.1-linux-x86_64.run
 ```
 
 It prints the licence summary (GPL-3.0-or-later), checks its checksum and installs into `~/.local/opt/lvdsim`. It creates symlinks
-for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
+for `lvdsim-gui`, `lvdsim-cli`, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` and `vsim` in `~/.local/bin`, a menu entry `lvdsim` and its icon under
 `~/.local/share`. Your `PATH` and shell startup files are **not** changed; if `~/.local/bin` is not on your `PATH` the installer says so
 and prints the line to add:
 
@@ -108,7 +108,7 @@ cmake --build --preset mingw-debug
 ctest --preset mingw-debug
 ```
 
-Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vdir vdel vcom vlog vsim`). A build-tree run has
+Everything lands in `build/mingw-debug/bin` (`lvdsim-gui`, `lvdsim-cli` and its copies `vlib vmap vdir vdel vcom vlog vopt vsim`). A build-tree run has
 to be told where nvc is. Set this up once per shell; the rest of this tutorial assumes it whenever it says "build tree":
 
 ```sh
@@ -147,7 +147,7 @@ vcom -2008 -work work src/adc_model.vhd src/tb_mixed.vhd
 
 `vlib` prints `Creating library 'work'.` (`Library 'work' already exists.` if you run it again); the compilers print nothing when
 everything is fine. This is all the preparation there is: you do **not** run a simulation at this point. (Once a simulation is
-running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom` and `vlog` can also be typed in the transcript line of the window; they run the same tools and the
+running, `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog` and `vopt` can also be typed in the transcript line of the window; they run the same tools and the
 Library dock refreshes.)
 
 The example folder has `run.sh` and `run.bat` that do this compile step and then start the window of section 2.2 with `sim.do` in one go
@@ -467,8 +467,8 @@ the simulation time it has reached: the kernel finishes the current time step, t
 the Memory windows show everything up to that time. Nothing is lost: **Run** (or `run 100 ns`) goes on from there, Run -all to the end,
 and time breakpoints you had set still apply, as after a breakpoint. Commands typed in the transcript while the run was going wait in the
 simulator's input and run right after the break. Break is only enabled while a run (or step) is going; at the prompt, and while a process is
-stopped at a source line (use Continue or the steps there), the simulator ignores it. In `vsim` scripts `run -continue` after a break is the
-default run, as after a time breakpoint.
+stopped at a source line (use Continue or the steps there), the simulator ignores it. `run -continue` after a break goes on to
+the end of the run that was broken; so it does after a time breakpoint and in `vsim` scripts.
 
 A process that loops without ever reaching a `wait` never gives control back to the kernel, so the run cannot end there. Pressing Break a
 second time then asks: **Wait** (press Break again later) or **Kill** the simulator (the waveform up to then stays on screen).
@@ -696,7 +696,18 @@ and in the transcript (or with `--send` from a script):
 
 ![Breakpoints dock listing pending breakpoints at 1500 ns and 1800 ns after running 1 us](images/breakpoints.png)
 
-`when` conditions are not implemented ([command-compat.md](command-compat.md)). Source line breakpoints are, see the next section.
+**Conditions** on signals are commands, typed in the transcript or in a startup script. The commands in the second pair of braces run
+each time the condition becomes true; without them the run ends there:
+
+```
+% when {/state = ERROR and /count > 5} {puts "error at $now, count [examine /count]"}
+% when -label full {/level = 16#40}
+% run 1 ms
+% nowhen full
+```
+
+`when` alone lists the conditions, `nowhen all` removes them, and `run -continue` goes on to the end of the 1 ms. Names, values and more
+examples: [command-compat.md](command-compat.md), "Conditions". Source line breakpoints can have a condition too, see the next section.
 
 ### The source debugger: line breakpoints, stepping, call stack and variables
 
@@ -713,7 +724,8 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   Debug > Toggle breakpoint). A red dot appears; a second click removes it. Breakpoints belong to the design (working directory and top
   unit) and are kept in the settings: they come back the next time the design is started, and they are set again at every start and
   Restart, before the startup script runs (so `vsim -do "run -all"` stops at them). Without a simulation the dot is planned and sent
-  when one starts. `breakpoint add tb.vhd:28` typed in the transcript works too and shows up in the gutter and the list.
+  when one starts. `breakpoint add tb.vhd:28` typed in the transcript works too and shows up in the gutter and the list, and so does
+  `bp tb.vhd 28 -cond {count > 100} -hits 3`, which stops only when the condition is true there, from the third time on.
 - **Looks**: red dot - set; red ring - disabled (kept, not in the simulator); grey dot - the simulator refused it (the tooltip and the
   Breakpoints list say why) or the line has no statement (empty or only a comment), so it is never reached.
 - **When a process reaches the line** the run is suspended. The Source dock opens the file at that line with a **yellow arrow** and a
