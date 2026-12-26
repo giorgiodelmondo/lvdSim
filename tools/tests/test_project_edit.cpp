@@ -160,8 +160,89 @@ TEST_CASE("sections are added, removed, renamed and moved", "[project-edit]") {
     CHECK(writeProject(parsed(t)) == writeProject(p));
 }
 
+TEST_CASE("removing a section keeps the comments of its neighbours", "[project-edit]") {
+    const auto edited = [](const std::string& text, auto change) {
+        Project p = parsed(text);
+        change(p);
+        return updateProjectText(text, p);
+    };
+    CHECK(edited("[project]\nname = d\n\n[library work]\nfile = a.vhd\n# file = old.vhd  (switched off)\n\n"
+                 "# the smoke test\n[test smoke]\ntop = tb\n\n[test two]\ntop = tb2\n",
+                 [](Project& p) { p.tests.erase(p.tests.begin()); }) ==
+          "[project]\nname = d\n\n[library work]\nfile = a.vhd\n# file = old.vhd  (switched off)\n\n"
+          "[test two]\ntop = tb2\n");
+    CHECK(edited("# Copyright header\n# of the project file\n\n[library work]\nfile = a.vhd\n\n[library "
+                 "b]\nfile=b.vhd\n",
+                 [](Project& p) { p.libraries.erase(p.libraries.begin()); }) ==
+          "# Copyright header\n# of the project file\n\n[library b]\nfile=b.vhd\n");
+    // a note between two sections, and the last section
+    const std::string note =
+        "[library a]\nfile = a.vhd\n# of a\n\n# --- tests from here ---\n\n# t\n[test t]\ntop = x\n";
+    CHECK(edited(note, [](Project& p) { p.libraries.clear(); }) ==
+          "# --- tests from here ---\n\n# t\n[test t]\ntop = x\n");
+    CHECK(edited(note, [](Project& p) { p.tests.clear(); }) ==
+          "[library a]\nfile = a.vhd\n# of a\n\n# --- tests from here ---\n");
+    CHECK(edited(note, [](Project& p) {
+              p.tests.clear();
+              p.libraries.clear();
+          }) == "# --- tests from here ---\n");
+    // moved: blank lines stay between the sections
+    CHECK(edited("[test a]\ntop = x\n\n[test b]\ntop = y\n", [](Project& p) {
+              std::swap(p.tests[0], p.tests[1]);
+          }) == "[test b]\ntop = y\n\n[test a]\ntop = x\n");
+    // the last file goes; what is set apart stays
+    CHECK(edited("[library work]\n# a list\n\n# about a\nfile = a.vhd\n",
+                 [](Project& p) { p.libraries[0].files.clear(); }) == "[library work]\n# a list\n");
+}
+
+TEST_CASE("repeated keys and sections keep their comments", "[project-edit]") {
+    const std::string seeds =
+        "[project]\nname = d\n[test t]\ntop = x\n# first seed\nseed = 1\n# second seed\nseed = 2\n";
+    Project p = parsed(seeds);
+    CHECK(updateProjectText(seeds, p) == seeds);
+    p.settings.name = "e"; // another change does not touch them
+    CHECK(updateProjectText(seeds, p) == "[project]\nname = e\n" + seeds.substr(19));
+    p = parsed(seeds);
+    p.tests[0].seeds.push_back(3);
+    CHECK(updateProjectText(seeds, p) ==
+          "[project]\nname = d\n[test t]\ntop = x\n# first seed\n# second seed\nseeds = 1 2 3\n");
+
+    const std::string twice = "[test t]\n# m\ntop = x\n# one\ntimeout = 5\n# two\ntimeout = 7\n";
+    p = parsed(twice);
+    CHECK(updateProjectText(twice, p) == twice);
+    p.tests[0].timeoutSec = 5;
+    CHECK(updateProjectText(twice, p) == "[test t]\n# m\ntop = x\n# one\n# two\ntimeout = 5\n");
+
+    const std::string sections =
+        "# top\n\n[project]\nname = d\n# c1\n[project]\n# c2\njobs = 2\n\n# apart\n\n[test t]\ntop = x\n";
+    p = parsed(sections);
+    CHECK(updateProjectText(sections, p) == sections);
+    p.tests[0].top = "y";
+    CHECK(updateProjectText(sections, p) == sections.substr(0, sections.size() - 2) + "y\n");
+    p.settings.jobs = 3;
+    const std::string t = updateProjectText(sections, p);
+    for (const char* c : {"# top\n", "# c1\n", "# c2\njobs = 3\n", "\n# apart\n\n[test t]\ntop = y\n"})
+        CHECK(has(t, c));
+    CHECK(writeProject(parsed(t)) == writeProject(p));
+}
+
+TEST_CASE("a file without a project section gets one only when it is needed", "[project-edit]") {
+    const std::string was = "# header\n\n[library work]\n# keep\nfile = a.vhd\n\n[test t]\ntop = x\n";
+    Project p = parsed(was);
+    p.tests[0].top = "y";
+    CHECK(updateProjectText(was, p) == was.substr(0, was.size() - 2) + "y\n");
+    p = parsed(was);
+    p.settings.jobs = 3;
+    CHECK(updateProjectText(was, p) == "# header\n\n[project]\njobs = 3\n\n" + was.substr(10));
+}
+
 TEST_CASE("a text that cannot be read is written anew", "[project-edit]") {
     const Project p = parsed();
-    CHECK(updateProjectText("", p) == writeProject(p));
-    CHECK(updateProjectText("[nonsense\nx", p) == writeProject(p));
+    bool rewritten = true;
+    CHECK(updateProjectText("", p, &rewritten) == writeProject(p));
+    CHECK_FALSE(rewritten); // nothing was lost
+    CHECK(updateProjectText("[nonsense\nx", p, &rewritten) == writeProject(p));
+    CHECK(rewritten);
+    updateProjectText(kText, p, &rewritten);
+    CHECK_FALSE(rewritten);
 }

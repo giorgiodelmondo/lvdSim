@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <map>
-#include <optional>
+#include <set>
 #include <vector>
 
 namespace lvd::tools::proj {
@@ -25,11 +25,16 @@ struct Line {
 struct Section {
     std::string kind; ///< project, library, test; empty for the lines before the first header
     std::string name;
-    Line header;
+    Line header; ///< with the comment directly above it
     std::vector<Line> lines;
+    std::vector<std::string>
+        trailer;       ///< comments and blank lines up to the last blank one before the next header
+    bool apart = true; ///< there is a blank line before the header
 };
 
 struct Text {
+    std::vector<std::string>
+        head; ///< comments at the start that a blank line sets apart from the first header
     std::vector<Section> sections;
     std::vector<std::string> tail; ///< comments and blank lines at the end of the file
 };
@@ -73,12 +78,17 @@ Text split(std::string_view input) {
         line.raw = std::move(raw);
         const std::string_view body = trim(line.raw);
         if (body.front() == '[') {
+            // What a blank line sets apart from the header is not about this section.
+            const auto blank = std::find_if(line.above.rbegin(), line.above.rend(), isBlank).base();
+            std::vector<std::string> before(line.above.begin(), blank);
+            line.above.erase(line.above.begin(), blank);
             const std::vector<std::string> w = text::splitWords(body.substr(1, body.size() - 2));
             Section sec;
             sec.kind = w.empty() ? std::string() : lower(w[0]);
             sec.name = w.size() > 1 ? w[1] : std::string();
-            // What is separated from the header by a blank line ends the section before it.
             sec.header = std::move(line);
+            sec.apart = !before.empty() || t.sections.empty();
+            (t.sections.empty() ? t.head : t.sections.back().trailer) = std::move(before);
             t.sections.push_back(std::move(sec));
         } else {
             line.key = lower(trim(body.substr(0, body.find('='))));
@@ -126,29 +136,66 @@ std::string pathOf(const Line& l) {
     return w.empty() ? std::string() : w[0];
 }
 
-/// New canonical lines matched to the lines the user wrote.
-void updateSection(Section& old, const Section& now) {
+/// Keys of which only one value counts, however many lines give one (`seeds` adds up over its lines).
+bool isSingle(const std::string& key) {
+    static const std::set<std::string> kSingle = {
+        "name",           "vhdl",      "library_root",  "jobs", "timeout",  "wave",  "coverage",
+        "coverage_kinds", "path",      "top",           "do",   "commands", "seeds", "seed_generic",
+        "expect",         "stop_time", "regression_dir"};
+    return kSingle.count(key) != 0;
+}
+
+using Values = std::map<std::string, std::vector<std::string>>;
+
+Values valuesOf(const Section& canonicalSection) {
+    Values v;
+    for (const Line& l : canonicalSection.lines)
+        v[l.key].push_back(l.raw);
+    return v;
+}
+
+void append(std::vector<std::string>& to, const std::vector<std::string>& more) {
+    to.insert(to.end(), more.begin(), more.end());
+}
+
+bool hasComment(const std::vector<std::string>& lines) {
+    return std::any_of(lines.begin(), lines.end(), [](const std::string& s) { return !isBlank(s); });
+}
+
+/// The new canonical lines written into the lines of the user. `before` is the canonical form of the old
+/// text: the lines of a key with the same values as before are not touched at all.
+void updateSection(Section& old, const Section& now, const Section& before) {
     const std::string& kind = now.kind;
+    const Values wasValues = valuesOf(before), nowValues = valuesOf(now);
+    const auto changed = [&](const std::string& key) {
+        const auto a = wasValues.find(key), b = nowValues.find(key);
+        const bool noA = a == wasValues.end(), noB = b == nowValues.end();
+        return noA || noB ? noA != noB : a->second != b->second;
+    };
+    std::vector<Line> lines; // the new lines of the keys that changed
     std::vector<std::string> oldMeaning, newMeaning;
     for (const Line& l : old.lines)
-        oldMeaning.push_back(meaning(kind, l));
+        oldMeaning.push_back(changed(l.key) ? meaning(kind, l) : std::string());
     for (const Line& l : now.lines)
-        newMeaning.push_back(l.key + "=" + valueOf(l));
+        if (changed(l.key)) {
+            lines.push_back(l);
+            newMeaning.push_back(l.key + "=" + valueOf(l));
+        }
 
     // match[i]: the old line that new line i continues, -1 for a line that is really new.
-    std::vector<int> match(now.lines.size(), -1);
+    std::vector<int> match(lines.size(), -1);
     std::vector<bool> used(old.lines.size(), false);
     const auto take = [&](auto same) {
-        for (std::size_t i = 0; i < now.lines.size(); ++i)
+        for (std::size_t i = 0; i < lines.size(); ++i)
             for (std::size_t k = 0; match[i] < 0 && k < old.lines.size(); ++k)
-                if (!used[k] && old.lines[k].key == now.lines[i].key && same(i, k)) {
+                if (!used[k] && old.lines[k].key == lines[i].key && same(i, k)) {
                     match[i] = static_cast<int>(k);
                     used[k] = true;
                 }
     };
     take([&](std::size_t i, std::size_t k) { return oldMeaning[k] == newMeaning[i]; });
     take([&](std::size_t i, std::size_t k) {
-        return now.lines[i].key == "file" && pathOf(now.lines[i]) == pathOf(old.lines[k]);
+        return lines[i].key == "file" && pathOf(lines[i]) == pathOf(old.lines[k]);
     });
     // The same file seen from another folder ("save as" elsewhere), or moved to another one.
     take([&](std::size_t i, std::size_t k) {
@@ -156,27 +203,33 @@ void updateSection(Section& old, const Section& now) {
             const std::string p = pathOf(l);
             return p.substr(p.find_last_of("/\\") + 1);
         };
-        return now.lines[i].key == "file" && nameOf(now.lines[i]) == nameOf(old.lines[k]);
+        return lines[i].key == "file" && nameOf(lines[i]) == nameOf(old.lines[k]);
     });
     // `generic = N=1` changed to `generic = N=2` is the same line.
     take([&](std::size_t i, std::size_t k) {
-        if (now.lines[i].key != "generic" && now.lines[i].key != "map")
+        if (lines[i].key != "generic" && lines[i].key != "map")
             return false;
-        const std::string a = valueOf(now.lines[i]), b = valueOf(old.lines[k]);
+        const std::string a = valueOf(lines[i]), b = valueOf(old.lines[k]);
         const auto cut = [](const std::string& s) { return s.substr(0, s.find_first_of("= ")); };
         return cut(a) == cut(b);
     });
-    take([&](std::size_t i, std::size_t) { return now.lines[i].key != "file"; });
+    take([&](std::size_t i, std::size_t) { return lines[i].key != "file"; });
 
     // Keys that repeat keep their new order: their lines are written where the lines of that key were.
     std::map<std::string, std::vector<Line>> byKey;
     std::vector<std::string> keyOrder;
-    for (std::size_t i = 0; i < now.lines.size(); ++i) {
-        Line l = now.lines[i];
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        Line l = lines[i];
         l.above.clear();
         if (match[i] >= 0) {
             const Line& was = old.lines[static_cast<std::size_t>(match[i])];
-            l.above = was.above;
+            if (isSingle(l.key)) { // several lines become one: it gets all their comments
+                for (const Line& o : old.lines)
+                    if (o.key == l.key)
+                        append(l.above, o.above);
+            } else {
+                l.above = was.above;
+            }
             if (oldMeaning[static_cast<std::size_t>(match[i])] == newMeaning[i])
                 l.raw = was.raw;
             else
@@ -192,57 +245,115 @@ void updateSection(Section& old, const Section& now) {
     std::map<std::string, std::size_t> left; // old lines of the key still to come
     for (const Line& l : old.lines)
         ++left[l.key];
-    std::vector<std::string> orphan; // section comments above a line that goes, kept when set apart
+    std::vector<std::string> orphan; // comments above a line that goes, kept when set apart
+    const auto put = [&](Line l) {
+        l.above.insert(l.above.begin(), orphan.begin(), orphan.end());
+        orphan.clear();
+        out.push_back(std::move(l));
+    };
     for (std::size_t k = 0; k < old.lines.size(); ++k) {
         const std::string& key = old.lines[k].key;
-        std::vector<Line>& lines = byKey[key];
+        if (!changed(key)) {
+            put(old.lines[k]);
+            continue;
+        }
+        const std::vector<Line>& fresh = byKey[key];
         std::size_t& n = next[key];
         --left[key];
-        if (!used[k]) {
-            // A setting written with its default value is no difference: keep it.
-            if (oldMeaning[k] == key + "=" && lines.empty()) {
-                out.push_back(old.lines[k]);
-                continue;
-            }
+        if (!used[k] && (fresh.empty() || !isSingle(key))) {
             // The line goes, with the comment directly above it; what a blank line sets apart stays.
             std::vector<std::string> keep = old.lines[k].above;
             while (!keep.empty() && !isBlank(keep.back()))
                 keep.pop_back();
-            if (std::any_of(keep.begin(), keep.end(), [](const std::string& s) { return !isBlank(s); }))
-                orphan.insert(orphan.end(), keep.begin(), keep.end());
+            if (hasComment(keep))
+                append(orphan, keep);
         }
-        const auto put = [&] {
-            Line l = lines[n++];
-            if (!orphan.empty()) {
-                l.above.insert(l.above.begin(), orphan.begin(), orphan.end());
-                orphan.clear();
-            }
-            out.push_back(std::move(l));
-        };
-        if (used[k] && n < lines.size())
-            put();
-        while (left[key] == 0 && n < lines.size())
-            put(); // new lines go after the last one of their key
+        if (used[k] && n < fresh.size())
+            put(fresh[n++]);
+        while (left[key] == 0 && n < fresh.size())
+            put(fresh[n++]); // new lines go after the last one of their key
     }
     for (const std::string& key : keyOrder) // keys that were not there at all
         for (std::size_t& n = next[key]; n < byKey[key].size(); ++n)
-            out.push_back(byKey[key][n]);
-    if (!orphan.empty() && !out.empty())
-        out.front().above.insert(out.front().above.begin(), orphan.begin(), orphan.end());
+            put(byKey[key][n]);
+    old.trailer.insert(old.trailer.begin(), orphan.begin(), orphan.end());
     old.lines = std::move(out);
+}
+
+/// Several [project] sections made one, with the comments of all of them.
+void joinProjectSections(Text& t) {
+    std::size_t first = t.sections.size();
+    for (std::size_t k = 0; k < t.sections.size(); ++k) {
+        if (t.sections[k].kind != "project")
+            continue;
+        if (first == t.sections.size()) {
+            first = k;
+            continue;
+        }
+        Section& to = t.sections[first];
+        Section from = std::move(t.sections[k]);
+        t.sections.erase(t.sections.begin() + static_cast<std::ptrdiff_t>(k));
+        append(t.sections[k - 1].trailer, from.header.above);
+        if (k - 1 == first && !from.lines.empty()) {
+            std::vector<std::string>& above = from.lines.front().above;
+            above.insert(above.begin(), to.trailer.begin(), to.trailer.end());
+            to.trailer.clear();
+        }
+        to.lines.insert(to.lines.end(), from.lines.begin(), from.lines.end());
+        append(t.sections[k - 1].trailer, from.trailer);
+        --k;
+    }
+}
+
+/// The section goes, with the comments directly after its last line; what a blank line sets apart from it
+/// stays in the text.
+void keepTrailer(Text& t, std::size_t k) {
+    std::vector<std::string>& mine = t.sections[k].trailer;
+    mine.erase(mine.begin(), std::find_if(mine.begin(), mine.end(), isBlank));
+    std::vector<std::string>& to = k == 0 ? t.head : t.sections[k - 1].trailer;
+    if (!hasComment(mine))
+        return;
+    if (to.empty() ? k == 0 : isBlank(to.back()))
+        mine.erase(mine.begin());
+    append(to, mine);
+    mine.clear();
 }
 
 } // namespace
 
-std::string updateProjectText(std::string_view original, const Project& project) {
+std::string updateProjectText(std::string_view original, const Project& project, bool* rewritten) {
+    if (rewritten != nullptr)
+        *rewritten = false;
     const std::string plain = writeProject(project);
+    if (trim(original).empty())
+        return plain;
+    const auto giveUp = [&] {
+        if (rewritten != nullptr)
+            *rewritten = true;
+        return plain;
+    };
+    const ParseResult parsed = parseProject(original);
+    if (!parsed.ok())
+        return giveUp();
+    if (writeProject(parsed.project) == plain)
+        return std::string(original);
+
     const bool crlf = original.find("\r\n") != std::string_view::npos;
     const bool bom = text::startsWith(original, "\xEF\xBB\xBF");
-    if (trim(original).empty() || !parseProject(original).ok())
-        return plain;
-
     Text was = split(bom ? original.substr(3) : original);
-    const Text now = canonical(project);
+    const Text before = canonical(parsed.project);
+    Text now = canonical(project);
+    const auto oldForm = [&before](const Section& s) -> const Section& {
+        return *std::find_if(before.sections.begin(), before.sections.end(), [&](const Section& b) {
+            return b.kind == s.kind && lower(b.name) == lower(s.name);
+        });
+    };
+    // The canonical form always has a [project] section, the first one.
+    const bool sameSettings = valuesOf(now.sections[0]) == valuesOf(before.sections[0]);
+    if (sameSettings)
+        now.sections.erase(now.sections.begin()); // whatever the file has of it stays
+    else
+        joinProjectSections(was);
 
     // Sections by kind and name; what is left over in the same number and alike was renamed.
     std::vector<int> match(now.sections.size(), -1);
@@ -270,35 +381,44 @@ std::string updateProjectText(std::string_view original, const Project& project)
         }
     }
 
+    for (std::size_t k = was.sections.size(); k-- > 0;)
+        if (!used[k] && !(sameSettings && was.sections[k].kind == "project"))
+            keepTrailer(was, k);
+
     std::vector<Section> out;
+    std::vector<int> slots; // position in the file per section
+    for (std::size_t k = 0; sameSettings && k < was.sections.size(); ++k)
+        if (was.sections[k].kind == "project") {
+            out.push_back(was.sections[k]);
+            slots.push_back(static_cast<int>(k));
+        }
     for (std::size_t i = 0; i < now.sections.size(); ++i) {
         const Section& n = now.sections[i];
         if (match[i] < 0) {
             Section fresh = n;
-            fresh.header.above = {""};
+            fresh.header.above.clear();
+            fresh.trailer.clear();
+            if (n.kind == "project") // only what is not the default
+                std::erase_if(fresh.lines, [&](const Line& l) {
+                    return l.key == "vhdl" && project.settings.vhdl == Settings{}.vhdl;
+                });
             out.push_back(std::move(fresh));
+            slots.push_back(n.kind == "project" ? -1 : static_cast<int>(was.sections.size() + i));
             continue;
         }
         Section s = was.sections[static_cast<std::size_t>(match[i])];
-        // The canonical form always writes the standard; a file that leaves the default out keeps it so.
-        Section wanted = n;
-        if (n.kind == "project" &&
-            std::none_of(s.lines.begin(), s.lines.end(), [](const Line& l) { return l.key == "vhdl"; }) &&
-            project.settings.vhdl == Settings{}.vhdl)
-            std::erase_if(wanted.lines, [](const Line& l) { return l.key == "vhdl"; });
-        updateSection(s, wanted);
+        updateSection(s, n, oldForm(s));
         if (s.name != n.name)
             s.header.raw = n.header.raw;
         out.push_back(std::move(s));
+        slots.push_back(match[i]);
     }
 
     // Sections keep the order of the file unless the project has another one within a kind.
-    std::vector<std::size_t> slots; // position in the file per matched section
-    for (std::size_t i = 0; i < out.size(); ++i)
-        slots.push_back(match[i] >= 0 ? static_cast<std::size_t>(match[i]) : was.sections.size() + i);
-    std::vector<std::size_t> order(out.size());
+    std::vector<int> order(out.size());
     for (const char* kind : {"project", "library", "test"}) {
-        std::vector<std::size_t> mine, places;
+        std::vector<std::size_t> mine;
+        std::vector<int> places;
         for (std::size_t i = 0; i < out.size(); ++i)
             if (out[i].kind == kind) {
                 mine.push_back(i);
@@ -314,25 +434,32 @@ std::string updateProjectText(std::string_view original, const Project& project)
     std::stable_sort(index.begin(), index.end(),
                      [&](std::size_t a, std::size_t b) { return order[a] < order[b]; });
 
-    std::string result;
-    const auto put = [&](const std::string& s) { result += s + (crlf ? "\r\n" : "\n"); };
-    const auto putLine = [&](const Line& l) {
-        for (const std::string& a : l.above)
-            if (!(result.empty() && a.empty()))
-                put(a);
-        put(l.raw);
-    };
+    std::vector<std::string> lines = was.head;
+    const auto endsBlank = [&lines] { return !lines.empty() && isBlank(lines.back()); };
     for (const std::size_t i : index) {
-        putLine(out[i].header);
-        for (const Line& l : out[i].lines)
-            putLine(l);
+        const Section& s = out[i];
+        if (s.apart && !lines.empty() && !endsBlank())
+            lines.emplace_back();
+        append(lines, s.header.above);
+        lines.push_back(s.header.raw);
+        for (const Line& l : s.lines) {
+            append(lines, l.above);
+            lines.push_back(l.raw);
+        }
+        append(lines, s.trailer);
     }
-    for (const std::string& a : was.tail)
-        put(a);
+    if ((index.empty() || !out[index.back()].trailer.empty()) &&
+        (was.tail.empty() || isBlank(was.tail.front())))
+        while (endsBlank())
+            lines.pop_back();
+    append(lines, was.tail);
 
+    std::string result;
+    for (const std::string& l : lines)
+        result += l + (crlf ? "\r\n" : "\n");
     const ParseResult check = parseProject(result);
     if (!check.ok() || writeProject(check.project) != plain)
-        return plain;
+        return giveUp();
     return bom ? "\xEF\xBB\xBF" + result : result;
 }
 

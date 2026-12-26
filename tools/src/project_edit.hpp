@@ -11,9 +11,9 @@
 namespace lvd::tools::proj {
 
 /// The text of `original` changed so that it describes `project`. A comment directly above a line belongs to
-/// it: it moves with the line and goes when the line goes. The result is checked by reading it again; should
-/// it not give the same project (a text with errors, for example), the canonical text of writeProject() is
-/// returned.
-std::string updateProjectText(std::string_view original, const Project& project);
+/// it: it moves with the line and goes when the line goes. A comment that a blank line sets apart stays. The
+/// result is checked by reading it again; should it not give the same project (a text with errors, for
+/// example), the canonical text of writeProject() is returned and *rewritten is true: comments are lost.
+std::string updateProjectText(std::string_view original, const Project& project, bool* rewritten = nullptr);
 
 } // namespace lvd::tools::proj
