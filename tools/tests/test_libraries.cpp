@@ -4,6 +4,12 @@
 #include <fstream>
 #include <libraries.hpp>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 using namespace lvd::tools;
 namespace fs = std::filesystem;
 
@@ -182,6 +188,24 @@ TEST_CASE("only a directory that is an nvc library is deleted") {
         put("lib/sub/WORK.T", "FBUFZ-");
         REQUIRE_FALSE(deleteLibrary(path("lib")).empty());
         REQUIRE(fs::exists(t.root / "lib/WORK.T"));
+    }
+    SECTION("nvc works with it: nothing is deleted") {
+#ifdef _WIN32
+        // as nvc opens it: others may read and write it
+        std::ifstream held(t.root / "lib/_NVC_LIB", std::ios::binary);
+#else
+        const int fd = open((t.root / "lib/_NVC_LIB").c_str(), O_RDONLY);
+        REQUIRE(flock(fd, LOCK_SH) == 0);
+#endif
+        REQUIRE(deleteLibrary(path("lib")).find("another program") != std::string::npos);
+        REQUIRE(fs::exists(t.root / "lib/WORK.T"));
+        REQUIRE(fs::exists(t.root / "lib/_index"));
+#ifdef _WIN32
+        held.close();
+#else
+        close(fd);
+#endif
+        REQUIRE(deleteLibrary(path("lib")).empty());
     }
     SECTION("no marker, not there, not a directory") {
         put("plain/WORK.T", "FBUFZ-");
