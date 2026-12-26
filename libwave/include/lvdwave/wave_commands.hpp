@@ -67,7 +67,9 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words);
 /// start with the top's name as common simulator scripts do (`/tb/dut/clk`). `*` matches any characters and
 /// `?` one, case-insensitively (VHDL). With recursive set, the last component also matches in all scopes
 /// below the ones it was found in. A file can have several tops: a relative pattern then names signals of the
-/// first top with a match. Signals outside every scope match by their name.
+/// first top with a match. Signals outside every scope match by their name. An escaped name with '.' or '/'
+/// in it
+/// ("\a.b") is found by its whole path, as commandPath() writes it.
 std::vector<std::string> expandWavePattern(const WaveStore& store, const std::string& pattern,
                                            bool recursive);
 

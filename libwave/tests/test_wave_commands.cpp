@@ -741,3 +741,35 @@ TEST_CASE("a fixed point radix in commands and formats") {
     REQUIRE(layout.ok());
     CHECK(layout.value().root().children[0].radix == s8);
 }
+
+TEST_CASE("rows with escaped names load again from a wave format") {
+    WaveStore st;
+    const ScopeId t = st.addScope(kRootScope, "t");
+    const ScopeId odd = st.addScope(t, "\\u.1/x");
+    st.addSignal(t, "\\a.b", SignalKind::Logic, 1);
+    st.addSignal(t, "\\bus[3][7:0]", SignalKind::Logic, 8);
+    st.addSignal(t, "\\x/y[3:0]", SignalKind::Logic, 4);
+    st.addSignal(t, "\\end\\", SignalKind::Logic, 1); // the VHDL form ends with a backslash too
+    st.addSignal(t, "\\b{c", SignalKind::Logic, 1);
+    st.addSignal(odd, "clk", SignalKind::Logic, 1);
+    st.addSignal(t, "plain", SignalKind::Logic, 1);
+
+    DisplayModel m;
+    AddWaveRequest all;
+    all.patterns = {"*"};
+    all.recursive = true;
+    REQUIRE(applyAddWave(m, st, all) == 7);
+    const std::string script = exportDoScript(m);
+    INFO(script);
+    DisplayModel back;
+    const ImportResult r = importDoScript(script, back, st);
+    CHECK(r.errors.empty());
+    REQUIRE(back.root().children.size() == 7);
+    for (std::size_t i = 0; i < 7; ++i)
+        CHECK(back.root().children[i].path == m.root().children[i].path);
+    CHECK(script.find("/t/\\\\end\\\\\n") != std::string::npos); // what the Tcl shell reads as the name
+
+    CHECK(expandWavePattern(st, "/t/\\x/y", false).size() == 1); // without the range
+    CHECK(expandWavePattern(st, "/\\a.b", false).size() == 1);   // below the top
+    CHECK(expandWavePattern(st, "/t/a/b", false).empty());
+}

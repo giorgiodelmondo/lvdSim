@@ -104,6 +104,40 @@ struct Matcher {
     }
 };
 
+/// Signals whose path holds a name with '.' or '/' in it (escaped identifiers: "\a.b", "\x/y"), which cannot
+/// be split at the separators: the pattern is compared with the whole path.
+std::vector<SignalId> matchWholePath(const WaveStore& store, const std::string& pattern) {
+    const auto odd = [](const std::string& name) { return name.find_first_of("./") != std::string::npos; };
+    const auto slashed = [](std::string s) {
+        std::replace(s.begin(), s.end(), '.', '/');
+        return s;
+    };
+    const std::string wanted =
+        slashed(pattern.substr(std::min(pattern.find_first_not_of('/'), pattern.size())));
+    std::vector<bool> oddScope(store.scopeCount(), false); // a scope comes after its parent
+    for (ScopeId i = 1; i < store.scopeCount(); ++i)
+        oddScope[i] = oddScope[store.scope(i).parent] || odd(store.scope(i).name);
+    std::vector<SignalId> out;
+    for (SignalId i = 0; i < store.signalCount(); ++i) {
+        const Signal& s = store.entry(i);
+        if (!oddScope[s.scope()] && !odd(s.name()))
+            continue;
+        const std::string path = slashed(store.pathOf(i));
+        ScopeId top = s.scope();
+        while (top != kRootScope && store.scope(top).parent != kRootScope)
+            top = store.scope(top).parent;
+        const std::size_t below = top == kRootScope ? 0 : store.scope(top).name.size() + 1;
+        const std::size_t range = s.name().size() - withoutRange(s.name()).size();
+        const std::string_view whole(path);
+        for (const std::string_view p : {whole, whole.substr(below)})
+            if (p == wanted || p.substr(0, p.size() - range) == wanted) {
+                out.push_back(i);
+                break;
+            }
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<std::string> parseTclList(std::string_view text) {
@@ -309,6 +343,8 @@ std::vector<std::string> expandWavePattern(const WaveStore& store, const std::st
             if (globMatch(segs[0], store.scope(c).name))
                 m.walk(c, segs, 1);
     }
+    if (m.out.empty())
+        m.out = matchWholePath(store, pattern);
     for (SignalId id : m.out)
         result.push_back(store.pathOf(id));
     return result;
@@ -664,6 +700,22 @@ namespace {
 std::string tclWord(const std::string& s) {
     if (s.empty())
         return "{}";
+    // Braces cannot hold every text: a backslash at the end would escape the closing one.
+    int depth = 0;
+    bool braces = s.back() != '\\';
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        depth += s[i] == '{' ? 1 : s[i] == '}' ? -1 : 0;
+        braces = braces && depth >= 0 && !(s[i] == '\\' && (s[i + 1] == '{' || s[i + 1] == '}'));
+    }
+    if (!braces || depth != 0) {
+        std::string word;
+        for (const char c : s) {
+            if (c == ' ' || std::string_view("{}[]$\";\\").find(c) != std::string_view::npos)
+                word += '\\';
+            word += c;
+        }
+        return word;
+    }
     for (unsigned char c : s)
         if (std::isspace(c) || std::string("{}[]$\";\\").find(static_cast<char>(c)) != std::string::npos)
             return "{" + s + "}";
@@ -831,7 +883,8 @@ ImportResult importDoScript(std::string_view script, DisplayModel& model, const 
                 line.pop_back();
             if (cur.empty())
                 startLine = physical;
-            if (!line.empty() && line.back() == '\\') {
+            const std::size_t text = line.find_last_not_of('\\') + 1; // two of them are one that is meant
+            if ((line.size() - text) % 2 != 0) {
                 line.pop_back();
                 cur += line + " ";
             } else {
