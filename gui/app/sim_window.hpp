@@ -39,6 +39,7 @@ class BreakpointPane;
 class CallStackPane;
 class CompileLibsDialog;
 class CoveragePane;
+class DesignFlow;
 class DocumentViewer;
 class LibraryPane;
 class ListWindow;
@@ -146,6 +147,10 @@ public:
     /// Gutter click: sets a line breakpoint, or removes the one on that line. Kept in the settings for the
     /// design and sent to the simulator when it runs (else at the next start). Returns true when it was set.
     bool toggleLineBreakpoint(const QString& file, int line);
+    /// Sets a line breakpoint in a file named as `breakpoint add` takes it: a path, or the last components of
+    /// one ("dut.vhd"). A file that is not found from the current directory is looked up by the simulator, or
+    /// among the files of the open project; a name nobody knows is reported in the transcript.
+    void addLineBreakpoint(const QString& file, int line);
     void setLineBreakpointEnabled(const QString& file, int line, bool enabled);
     void deleteLineBreakpoint(const QString& file, int line);
     const LineBreakpointList& lineBreakpoints() const noexcept { return lineBps_; }
@@ -266,6 +271,9 @@ public:
     QStringList recentProjects() const;
     static constexpr const char* kRecentProjectsKey = "project/recent";
     static constexpr int kRecentProjectsLimit = 8;
+
+    /// The Compile and Start Simulation dialogs and the work on libraries (Tools menu, Library pane).
+    DesignFlow* flow() const noexcept { return flow_; }
 
     LibraryPane* library() const noexcept { return library_; }
     StructurePane* structure() const noexcept { return structure_; }
@@ -423,6 +431,7 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    friend class DesignFlow;
     /// The wait policy of the session: a Wait / Kill dialog, or the automatic answer when dialogs are off.
     NvcSession::WaitDecision askWaitOrKill(NvcSession::Unresponsive what, int waitedMs);
     void applyRenderDecision(const RenderDecision& d);
@@ -478,7 +487,6 @@ private:
     bool saveWaveFormatDialog();
     void loadWaveFormatDialog();
     void loadLayout();
-    void startDialog();
     void cleanupTemp();
     void openDatasetDialog();
     // waveform file without a simulation (sim_window_wavefile.cpp)
@@ -533,6 +541,7 @@ private:
     void addProjectMenu();
     void addRecentProject(const QString& path);
     bool maybeSaveProject();
+    bool saveProject();
     void newProjectDialog();
     void openProjectDialog();
     void importProjectDialog();
@@ -571,6 +580,7 @@ private:
     QStringList writtenFiles_; ///< waveform files the running simulation writes (never opened as datasets)
     bool dialogs_ = true;
     LibraryPane* library_ = nullptr;
+    DesignFlow* flow_ = nullptr;
     StructurePane* structure_ = nullptr;
     QString settingsFile_;
     WaveToolBar* waveToolBar_ = nullptr;

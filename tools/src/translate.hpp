@@ -86,6 +86,16 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx);
 using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);
 Planner plannerFor(const std::string& tool);
 
+/// The words of a tool's command line in groups: an option together with its values ({"-L", "ieee"}), any
+/// other word alone.
+std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
+                                                   const std::vector<std::string>& args);
+
+/// The value of a generic (vsim -g, a project's `generic`) as nvc expects it: surrounding double quotes
+/// removed (a doubled quote inside stands for one), based integers converted to decimal. Everything else
+/// (integers, reals, enumeration literals, x"..") is passed as is.
+std::string genericValue(const std::string& value);
+
 /// What `<tool> -help` prints, made from the tool's option table; empty for an unknown tool.
 std::string toolHelp(const std::string& tool);
 

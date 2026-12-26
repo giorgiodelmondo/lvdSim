@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "text_util.hpp"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <map>
@@ -695,4 +696,11 @@ TEST_CASE("vcom and vlog accept +cover with a note") {
     REQUIRE(planVcom({"-strict", "+cover", "a.vhd"}, makeCtx()).ok()); // known, so strict mode takes it
     auto other = planVcom({"+coverage_typo", "a.vhd"}, makeCtx());     // only +cover and +cover=...
     REQUIRE(other.warnings.size() == 1);
+}
+
+TEST_CASE("tclAsciiWord") {
+    namespace text = lvd::tools::text;
+    CHECK(text::tclAsciiWord("a b") == text::tclWord("a b"));
+    CHECK(text::tclAsciiWord("D:/pr\xC3\xB6va [1]/$x.do") == R"("D:/pr\u00f6va \[1\]/\$x.do")");
+    CHECK(text::tclAsciiWord("\xE2\x82\xAC") == R"("\u20ac")");
 }

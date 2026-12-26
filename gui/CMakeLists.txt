@@ -46,6 +46,7 @@ add_library(lvdgui_app STATIC
     sim/output_filter.cpp
     sim/nvc_session.cpp
     sim/nvc_tool.cpp
+    sim/tool_text.cpp
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
     sim/parsers/vhdl_aggregate.cpp
@@ -68,6 +69,14 @@ add_library(lvdgui_app STATIC
     app/unit_source.cpp
     app/coverage_pane.cpp
     app/compile_libs_dialog.cpp
+    app/dialog_parts.cpp
+    app/generics_table.cpp
+    app/unit_finder.cpp
+    app/start_sim_dialog.cpp
+    app/compile_job.cpp
+    app/compile_dialog.cpp
+    app/library_dialog.cpp
+    app/design_flow.cpp
     app/palette_repair.cpp
     app/portable_mode.cpp
     app/vhdl_highlighter.cpp
@@ -86,6 +95,7 @@ add_library(lvdgui_app STATIC
     app/wave_file.cpp
     app/sim_window_help.cpp
     app/project_session.cpp
+    app/project_dialogs.cpp
     app/project_pane.cpp
     app/problems_pane.cpp
     app/regression_pane.cpp

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -70,6 +71,23 @@ LibraryInfo scan(const std::string& name, const fs::path& dir) {
 }
 
 } // namespace
+
+std::vector<UnitKindEntry> parseUnitList(const std::string& text) {
+    std::vector<UnitKindEntry> out;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())) != 0)
+            line.pop_back();
+        // "WORK.TB-A                       : Architecture"
+        const std::size_t colon = line.rfind(" : ");
+        const std::size_t dot = line.find('.');
+        const std::size_t end = line.find(' ');
+        if (colon == std::string::npos || dot == std::string::npos || dot == 0 || end < dot || line[0] == '*')
+            continue;
+        out.push_back({lower(line.substr(dot + 1, end - dot - 1)), line.substr(colon + 3)});
+    }
+    return out;
+}
 
 std::vector<LibraryInfo> scanLibraries(const Context& ctx, const std::string& root) {
     std::vector<std::pair<std::string, fs::path>> found;

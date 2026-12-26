@@ -7,8 +7,8 @@
 #include "translate.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <regex>
 #include <thread>
 
@@ -41,11 +41,11 @@ std::optional<std::string> libraryDir(const PlanOptions& o, const std::string& n
     return std::nullopt;
 }
 
-// NAME=VALUE as nvc's -g wants it: a path /top/inst/NAME (the form vsim accepts) becomes inst.NAME.
+// NAME=VALUE as nvc's -g wants it, read as vsim -g reads it: a path /top/inst/NAME becomes inst.NAME.
 std::string nvcGeneric(const std::string& g) {
     const std::size_t eq = g.find('=');
     std::string name = g.substr(0, eq);
-    const std::string value = eq == std::string::npos ? std::string() : g.substr(eq);
+    const std::string value = eq == std::string::npos ? std::string() : "=" + genericValue(g.substr(eq + 1));
     if (name.find('/') != std::string::npos) {
         if (name.front() == '/') {
             const std::size_t second = name.find('/', 1);
@@ -485,10 +485,8 @@ void Runner::startJob(std::size_t i) {
         if (!f.empty())
             fs::remove(f, ec);
     if (!j.scriptFile.empty()) {
-        if (FILE* f = std::fopen(j.scriptFile.c_str(), "wb")) {
-            std::fwrite(j.scriptContents.data(), 1, j.scriptContents.size(), f);
-            std::fclose(f);
-        }
+        std::ofstream f(fs::path(j.scriptFile), std::ios::binary | std::ios::trunc);
+        f << j.scriptContents;
     }
     auto a = std::make_unique<Active>();
     a->index = i;

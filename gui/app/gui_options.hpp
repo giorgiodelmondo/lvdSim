@@ -32,6 +32,8 @@ struct GuiOptions {
     bool projectCompile = false, regress = false;
     QString showDialog, dialogVendor, dialogInstall, dialogOut;
     bool dialogRun = false;
+    int dialogPage = 0;
+    QSize dialogSize;
 
     // ---- only with --screenshot
     QString screenshot, transcriptFile, processName, openMenu, saveFormat, waveContextMenu, completeText,

@@ -6,12 +6,16 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QThread>
 
 #include <algorithm>
 #include <coverage.hpp>
+#include <filesystem>
 #include <fstream>
+#include <project_edit.hpp>
 #include <thread>
+#include <utility>
 
 namespace lvd::gui {
 
@@ -41,6 +45,20 @@ ProjectSession::ProjectSession(lvd::tools::Environment env, QObject* parent)
     connect(&compileTimer_, &QTimer::timeout, this, [this] { compileTick(); });
     regressionTimer_.setInterval(25);
     connect(&regressionTimer_, &QTimer::timeout, this, [this] { regressionTick(); });
+    // Editors write in several steps or replace the file: look when it is quiet again.
+    watchTimer_.setSingleShot(true);
+    watchTimer_.setInterval(300);
+    connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this] { watchTimer_.start(); });
+    connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this] { watchTimer_.start(); });
+    connect(&watchTimer_, &QTimer::timeout, this, [this] {
+        if (!open_)
+            return;
+        watch(); // a file that was replaced is no longer watched
+        const bool changed = changedOnDisk();
+        if (changed || toldChanged_)
+            emit diskChanged();
+        toldChanged_ = changed;
+    });
     tool_ = new NvcTool(this);
     NvcTool::Setup s;
     s.nvc = q(env_.nvc);
@@ -71,12 +89,15 @@ bool ProjectSession::open(const QString& path) {
         setError(q(lp.error));
         return false;
     }
+    const std::string text = lvd::tools::readTextFile(lp.path).value_or("");
     close();
+    text_ = text;
     project_ = lp.project;
     path_ = q(lp.path);
     dir_ = q(lp.dir);
     open_ = true;
     modified_ = false;
+    watch();
     for (const proj::ParseMessage& w : lp.warnings)
         emit message(tr("** Warning: %1:%2: %3").arg(path_).arg(w.line).arg(q(w.text)));
     refreshStatus();
@@ -97,16 +118,57 @@ bool ProjectSession::create(const QString& path, const QString& name) {
     return open(path);
 }
 
-bool ProjectSession::save() {
+void ProjectSession::watch() {
+    if (!watcher_.files().isEmpty())
+        watcher_.removePaths(watcher_.files());
+    if (!watcher_.directories().isEmpty())
+        watcher_.removePaths(watcher_.directories());
+    if (open_)
+        watcher_.addPaths({path_, dir_});
+}
+
+bool ProjectSession::changedOnDisk() const {
     if (!open_)
         return false;
-    std::string err;
-    if (!proj::saveProject(project_, path_.toStdString(), &err)) {
-        setError(q(err));
+    const auto now = lvd::tools::readTextFile(path_.toStdString());
+    return now && *now != text_ && now != overridden_; // a file that is gone is simply written again
+}
+
+bool ProjectSession::reload() {
+    return open_ && open(path_);
+}
+
+void ProjectSession::keepMine() {
+    overridden_ = lvd::tools::readTextFile(path_.toStdString());
+    toldChanged_ = false;
+    modified_ = true;
+    emit projectChanged();
+    emit diskChanged();
+}
+
+bool ProjectSession::save(bool overwrite) {
+    if (!open_)
+        return false;
+    if (!overwrite && changedOnDisk()) {
+        setError(tr("%1 was changed by another program since it was read; nothing was written")
+                     .arg(QDir::toNativeSeparators(path_)));
         return false;
     }
+    const std::string text = proj::updateProjectText(text_, project_);
+    QSaveFile f(path_);
+    f.setDirectWriteFallback(true); // a folder that only lets the file itself be written
+    const QByteArray bytes = QByteArray::fromStdString(text);
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
+        setError(tr("cannot write %1: %2").arg(QDir::toNativeSeparators(path_), f.errorString()));
+        return false;
+    }
+    text_ = text;
+    overridden_.reset();
     modified_ = false;
+    watch();
     emit projectChanged();
+    if (std::exchange(toldChanged_, false))
+        emit diskChanged();
     return true;
 }
 
@@ -134,10 +196,15 @@ bool ProjectSession::saveAs(const QString& path) {
             rebase(t.doScript);
         rebase(project_.settings.libraryRoot);
         rebase(project_.settings.regressionDir);
+        for (std::string& d : project_.settings.libraryFolders)
+            rebase(d);
+        for (auto& [name, d] : project_.settings.mappings)
+            rebase(d);
     }
     path_ = abs;
     dir_ = newDir;
-    return save();
+    refreshStatus();
+    return save(true);
 }
 
 void ProjectSession::close() {
@@ -148,6 +215,10 @@ void ProjectSession::close() {
     modified_ = false;
     path_.clear();
     dir_.clear();
+    text_.clear();
+    overridden_.reset();
+    toldChanged_ = false;
+    watch();
     statuses_.clear();
     problems_.clear();
     mergedCoverage_.clear();
@@ -229,13 +300,118 @@ bool ProjectSession::moveFile(int library, int file, int delta) {
     return true;
 }
 
+namespace {
+
+/// "old.tb old.other" with another library name; tops without a library stay.
+std::string withLibraryRenamed(const std::string& tops, const std::string& from, const std::string& to) {
+    std::string out;
+    for (const std::string& w : lvd::tools::text::splitWords(tops)) {
+        const std::size_t dot = w.find('.');
+        const bool match = dot != std::string::npos &&
+                           lvd::tools::text::lower(w.substr(0, dot)) == lvd::tools::text::lower(from);
+        out += (out.empty() ? "" : " ") + (match ? to + w.substr(dot) : w);
+    }
+    return out;
+}
+
+template <class T>
+bool moveBy(std::vector<T>& v, int from, int delta) {
+    const int to = from + delta;
+    if (from < 0 || from >= static_cast<int>(v.size()) || to < 0 || to >= static_cast<int>(v.size()) ||
+        delta == 0)
+        return false;
+    T x = std::move(v[static_cast<std::size_t>(from)]);
+    v.erase(v.begin() + from);
+    v.insert(v.begin() + to, std::move(x));
+    return true;
+}
+
+} // namespace
+
+bool ProjectSession::setLibrary(int library, const QString& name, const QString& path) {
+    if (library < 0 || library >= static_cast<int>(project_.libraries.size()))
+        return false;
+    proj::Library& lib = project_.libraries[static_cast<std::size_t>(library)];
+    const proj::Library* same = project_.findLibrary(name.toStdString());
+    if (!proj::isValidName(name.toStdString()) || (same != nullptr && same != &lib)) {
+        setError(tr("'%1' is not a new library name").arg(name));
+        return false;
+    }
+    const std::string old = std::exchange(lib.name, name.toStdString());
+    lib.path = path.toStdString();
+    if (old != lib.name)
+        for (proj::Test& t : project_.tests)
+            t.top = withLibraryRenamed(t.top, old, lib.name);
+    touched();
+    return true;
+}
+
+bool ProjectSession::moveLibrary(int library, int delta) {
+    if (!moveBy(project_.libraries, library, delta))
+        return false;
+    touched();
+    return true;
+}
+
+bool ProjectSession::editFiles(const QVector<std::pair<int, int>>& files,
+                               const std::function<void(proj::SourceFile&)>& change) {
+    int n = 0;
+    for (const auto& [l, f] : files)
+        if (fileIndex(l, f) >= 0) {
+            change(project_.libraries[static_cast<std::size_t>(l)].files[static_cast<std::size_t>(f)]);
+            ++n;
+        }
+    if (n > 0)
+        touched();
+    return n > 0;
+}
+
+bool ProjectSession::setSettings(const proj::Settings& settings) {
+    if (!open_)
+        return false;
+    project_.settings = settings;
+    touched();
+    return true;
+}
+
+QString ProjectSession::testProblem(int index, const proj::Test& test) const {
+    if (!proj::isValidName(test.name))
+        return tr("The name of a test has letters, digits, '_', '-' and '.'.");
+    for (int i = 0; i < static_cast<int>(project_.tests.size()); ++i)
+        if (i != index && project_.tests[static_cast<std::size_t>(i)].name == test.name)
+            return tr("There is a test %1 already.").arg(q(test.name));
+    if (lvd::tools::text::splitWords(test.top).empty())
+        return tr("Choose the design unit to simulate.");
+    return {};
+}
+
 bool ProjectSession::addTest(const proj::Test& test) {
-    if (!open_ || !proj::isValidName(test.name) || project_.findTest(test.name) != nullptr ||
-        test.top.empty()) {
-        setError(tr("a test needs a new name and a top level"));
+    if (!open_)
+        return false;
+    if (const QString why = testProblem(-1, test); !why.isEmpty()) {
+        setError(why);
         return false;
     }
     project_.tests.push_back(test);
+    touched();
+    return true;
+}
+
+bool ProjectSession::setTest(int index, const proj::Test& test) {
+    if (index < 0 || index >= static_cast<int>(project_.tests.size()))
+        return false;
+    if (const QString why = testProblem(index, test); !why.isEmpty()) {
+        setError(why);
+        return false;
+    }
+    project_.tests[static_cast<std::size_t>(index)] = test;
+    touched();
+    return true;
+}
+
+bool ProjectSession::moveTest(int test, int delta) {
+    if (!moveBy(project_.tests, test, delta))
+        return false;
     touched();
     return true;
 }
@@ -512,7 +688,8 @@ void ProjectSession::regressionDone() {
         passed += o.status == regress::Status::Passed ? 1 : 0;
     const int total = static_cast<int>(regression_->jobs().size());
     QDir().mkpath(outDir_);
-    std::ofstream(QDir(outDir_).filePath("results.txt").toStdString(), std::ios::binary | std::ios::trunc)
+    std::ofstream(std::filesystem::path(QDir(outDir_).filePath("results.txt").toStdString()),
+                  std::ios::binary | std::ios::trunc)
         << regress::writeResults(regression_->jobs(), regression_->outcomes());
     emit message(tr("Regression: %1 of %2 passed.").arg(passed).arg(total));
     emit regressionFinished(passed, total);

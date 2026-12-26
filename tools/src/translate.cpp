@@ -2,6 +2,7 @@
 #include "translate.hpp"
 
 #include "coverage.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -17,20 +18,6 @@ std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
-}
-
-/// One Tcl word holding text exactly (a file name in a generated script): braces when they are safe, else
-/// every special character escaped.
-std::string tclWord(const std::string& text) {
-    if (!text.empty() && text.find_first_of("{}\\") == std::string::npos && text.back() != '\\')
-        return "{" + text + "}";
-    std::string out;
-    for (char c : text) {
-        if (std::string_view("{}[]$\"\\; \t").find(c) != std::string_view::npos)
-            out += '\\';
-        out += c;
-    }
-    return out.empty() ? "{}" : out;
 }
 
 bool startsWith(const std::string& s, const std::string& prefix) {
@@ -530,9 +517,8 @@ std::optional<std::string> basedToDecimal(const std::string& text) {
     return (negative ? "-" : "") + std::to_string(sum);
 }
 
-// The value as nvc expects it: surrounding double quotes removed (a doubled quote inside stands for one),
-// based integers converted to decimal. Everything else (integers, reals, enumeration literals, x"..") is
-// passed as is.
+} // namespace
+
 std::string genericValue(const std::string& v) {
     if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
         std::string out;
@@ -547,6 +533,8 @@ std::string genericValue(const std::string& v) {
         return *d;
     return v;
 }
+
+namespace {
 
 struct GenericOverride {
     std::string name; ///< as nvc wants it: GENERIC or inst.inst.GENERIC (labels below the top level)
@@ -701,6 +689,24 @@ Planner plannerFor(const std::string& tool) {
         if (tool == t.name)
             return t.planner;
     return nullptr;
+}
+
+std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
+                                                   const std::vector<std::string>& args) {
+    std::vector<std::vector<std::string>> out;
+    for (const ToolSpec& t : toolSpecs()) {
+        if (tool != t.name)
+            continue;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            out.push_back({args[i]});
+            if (!looksLikeOption(args[i]))
+                continue;
+            const OptSpec* spec = findSpec(t.options(), args[i]);
+            for (int k = 0; spec != nullptr && k < spec->nargs && i + 1 < args.size(); ++k)
+                out.back().push_back(args[++i]);
+        }
+    }
+    return out;
 }
 
 std::string toolHelp(const std::string& tool) {
@@ -1111,7 +1117,7 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         } else {
             TempFile w;
             w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
-            w.contents = "do " + tclWord(userScript) + "\n";
+            w.contents = "do " + text::tclAsciiWord(userScript) + "\n";
             scripts.push_back(w.path);
             plan.files.push_back(std::move(w));
         }

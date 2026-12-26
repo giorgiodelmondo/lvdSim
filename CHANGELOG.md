@@ -18,13 +18,27 @@ All notable changes to this project are documented here. The format follows
 - GUI: fixed point radix, signed and unsigned (`-radix sfixed8`).
 - GUI: File > Export waveform image writes the wave window as a PDF (shapes and text) or PNG, with light colours for paper.
 - `wave zoom`, `wave cursor`, `configure wave`, `WaveRestoreZoom` and `WaveRestoreCursors` control the wave window.
+- GUI: **Start simulation** dialog: top units with their kinds (configurations and several tops too), generics with types and defaults, SDF files,
+  coverage, libraries, startup script and other options. It shows the `vsim` command and remembers the choices of each design. Library >
+  Simulate... opens it, Simulate now starts at once.
+- GUI: **Compile files** dialog (Tools menu) for VHDL, Verilog and SystemVerilog: order, library, standard, defines, include folders, options.
+  It shows the `vcom` and `vlog` commands, errors go to the Problems dock, and the last compilations can be repeated.
+- GUI: the Library dock creates, maps, unmaps and deletes libraries and compiles a unit again.
+- GUI: projects are edited in the window: libraries, order, options of files, tests with generics, seeds and time limit, and settings.
 
 ### Changed
 - A saved wave format also keeps the column widths, the cursors and the zoom. Version 0.2 still loads the rows of such a file.
+- GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
 
 ### Fixed
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
 - At some zoom positions the traces had a gap of one pixel column every 256 pixels.
+- GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
+- A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.
+- File and folder names with accented letters work on Windows in the tools and in the GUI; before, `vcom` and `vlib` could not find them.
+- `do` and `-do` accept scripts with accented letters in their names and contents (UTF-8 or the encoding of the system).
+- GUI: error lines are links also when the file name has spaces. The Library dock sees mappings that `vmap` changed without a restart.
+- GUI: `--breakpoint file.vhd:36` finds a source of the design by its file name, as `breakpoint add` does.
 
 ## [0.2.1] - 2026-12-25
 
