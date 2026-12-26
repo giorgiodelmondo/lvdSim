@@ -124,6 +124,116 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 63 | `6640cea3c` (2026-12-25) | Shell: Verilog nets and real signals can be forced and listed; a Verilog variable keeps the forced value after noforce | src/rt/printer.c, src/tcl/tcl-shell.c | `tclforce2`, `tclmem2` | local, PR 17 |
 | 64 | `e3c95639a` (2026-12-25) | Shell: `force` with a list of values and times, `-repeat` and `-cancel`; `run` without a time ends when nothing reacts to repeated lists | nvc.1, src/prim.h, src/rt/{model.[ch],structs.h}, src/tcl/ | `tclforce1`, `tclforce3`, `test_force3` | local, PR 17 |
 | 65 | `eadfa3b2a` (2026-12-25) | Shell: the list of forces and the help text keep their place among other output written to a file | src/tcl/tcl-shell.c | `tclforce3` | local, PR 17 |
+| 66 | `0deb5d21a` (2026-12-25) | Read system task arguments from the calling instance | src/jit/jit-ffi.c, src/vlog/vlog-lower.c, src/vpi/ | `systf1`, `systf2` | local |
+| 67 | `a25774ab9` (2026-12-25) | Complete the formats of $display and related tasks | src/vpi/{vpi-model.c,vpi-priv.h,vpi-systf.c,vpi-util.c} | - | local |
+| 68 | `51873c7fc` (2026-12-25) | Complete $readmemh and $readmemb, add $writememh and $writememb | src/vpi/{vpi-model.c,vpi-priv.h,vpi-systf.c} | `readmem1` | local |
+| 69 | `d86ffedcd` (2026-12-26) | Return $stime in the time unit of the module | src/vlog/{vlog-lower.c,vlog-parse.c,vlog-util.c}, src/vpi/{vpi-model.c,vpi-model.h,vpi-systf.c} | `stime1` | local |
+| 70 | `ce82175b2` (2026-12-26) | Add $strobe, $monitor and the tasks which write them to files | src/rt/{model.c,model.h}, src/vlog/vlog-lower.c, src/vpi/{vpi-model.c,vpi-model.h,vpi-priv.h,vpi-systf.c} | `strobe1` | local |
+| 71 | `4f0ea0797` (2026-12-26) | Complete the Verilog file input and output functions | src/vpi/{vpi-model.c,vpi-priv.h,vpi-systf.c} | `fileio1` | local |
+| 72 | `16ff662c1` (2026-12-26) | Add $sformat, $sformatf and $swrite | src/vlog/vlog-parse.c, src/vpi/{vpi-model.c,vpi-priv.h,vpi-systf.c} | `sformat1` | local |
+| 73 | `e9f0a71ee` (2026-12-26) | Update a test for the hexadecimal format of unknown bits | tests only | - | local |
+| 74 | `4bcf6f623` (2026-12-26) | Accept a Verilog top level name in the --do command | src/nvc.c | - | local |
+| 75 | `893b523bf` (2026-12-26) | Add $test$plusargs and $value$plusargs | src/nvc.c, src/vpi/{vpi-model.c,vpi-model.h,vpi-priv.h,vpi-systf.c} | `plusargs1`, `plusargs2` | local |
+| 76 | `66cf98054` (2026-12-26) | Add $urandom, $urandom_range and the $dist functions | src/vpi/vpi-systf.c | `urandom1` | local |
+| 77 | `de391ed9d` (2026-12-26) | Add $dumpvars and the other value change dump tasks | src/vlog/vlog-parse.c, src/vpi/{Makemodule.am,vpi-dump.c,vpi-priv.h,vpi-systf.c} | `dumpvars1` | local |
+| 78 | `14a8884f1` (2026-12-26) | Add $printtimescale | src/vpi/{vpi-model.c,vpi-priv.h,vpi-systf.c} | `printtimescale1` | local |
+| 79 | `a13cf9807` (2026-12-26) | Complete the test of $dumpvars | tests only | - | local |
+| 80 | `b9a1054da` (2026-12-26) | Find the time precision of generate blocks for $printtimescale | src/vpi/vpi-model.c | - | local |
+| 81 | `a5903ea3c` (2026-12-26) | Say whether an unknown system task or function was called | src/jit/jit-ffi.c | `unksys1` | local |
+| 82 | `fc80aa2f8` (2026-12-26) | Allow $strobe in a function that is evaluated at elaboration | src/vlog/vlog-lower.c, src/vpi/vpi-model.c | - | local |
+| 83 | `cb9b9928c` (2026-12-26) | Expand `__LINE__ to a number | src/vlog/vlog-pp.c | `line1`, test_vlog (unit) | local |
+| 84 | `c10b02e2c` (2026-12-26) | Restore a test that was replaced by the one for display formats | tests only | `display5` | local |
+| 85 | `04e3e0323` (2026-12-25) | Show only the connected part of a signal for collapsed ports in the shell | src/tcl/{tcl-shell.c,tcl-structs.h} | `tclalias1` | local |
+| 86 | `baabef79a` (2026-12-26) | Print arrays of std_ulogic as strings for unresolved numeric types | src/rt/printer.c | - | local |
+| 87 | `1743682a2` (2026-12-26) | Add find objects and values of generics, constants and variables | src/tcl/{tcl-shell.c,tcl-structs.h} | `tclobj1`, `tclobj2`, test_shell (unit) | local |
+| 88 | `403f447e7` (2026-12-26) | Report the mode of the ports of a Verilog instance in the shell | src/tcl/{tcl-shell.c,tcl-structs.h} | - | local |
+| 89 | `dede110fe` (2026-12-26) | Allow a Verilog top-level module in the VHPI assertion | src/vhpi/vhpi-model.c | - | local |
+| 90 | `9d998d502` (2026-12-26) | Print values of integer types without negative values as unsigned | src/rt/printer.c | test_shell (unit) | local |
+| 91 | `7cf0eff56` (2026-12-26) | Accept the index of a bit of a Verilog vector in the shell | src/tcl/tcl-shell.c | - | local |
+| 92 | `4f2088ee1` (2026-12-26) | Add when command to run a script when a condition becomes true | src/prim.h, src/rt/{model.c,model.h}, src/tcl/ | `tclwhen1`, `tclwhen2`, `tclwhen3`, test_shell (unit) | local |
+| 93 | `077d576ee` (2026-12-26) | Add conditions and hit counts to source line breakpoints | src/tcl/{tcl-shell.c,tcl-structs.h} | `tclcond1` | local |
+| 94 | `bfccc0d09` (2026-12-26) | Describe the when command in the manual | nvc.1 | - | local |
+| 95 | `dd6bd0b96` (2026-12-26) | Stop once at the line of an if or case statement | src/jit/jit-irgen.c, src/lower.c, src/vlog/vlog-lower.c | `tclbreak3` | local |
+| 96 | `7e4404a43` (2026-12-26) | Stop at statements executed by the kernel instead of the process | src/jit/{jit-core.c,jit-interp.c,jit-priv.h,jit.h}, src/rt/model.c | `tclbreak2` | local |
+| 97 | `ce40ae258` (2026-12-26) | Ignore debug information for stack traces in the line hook | src/jit/jit-interp.c | - | local |
+| 98 | `e4a08924a` (2026-12-25) | Number implicit enum values from the previous name | src/vlog/vlog-simp.c | `enum7` | local |
+| 99 | `fd119a1aa` (2026-12-25) | Do not sign-extend literals in unsigned expressions | src/vlog/vlog-lower.c | `signed9` | local |
+| 100 | `3ef8b05ed` (2026-12-25) | Extend case item expressions to the longest width | src/vlog/{vlog-lower.c,vlog-util.c,vlog-util.h} | `vcase1` | local |
+| 101 | `5bfa5b012` (2026-12-25) | Associate assignment pattern elements by position | src/vlog/{vlog-lower.c,vlog-parse.c} | `pattern2` | local |
+| 102 | `48467f7a6` (2026-12-25) | Parse unbased unsized literals | src/lexer.l, src/vlog/ | `unbased1` | local |
+| 103 | `a8862ff56` (2026-12-25) | Parse unique, unique0, and priority qualifiers | src/{lexer.l,scan.c,scan.h}, src/vlog/vlog-parse.c | `unique1` | local |
+| 104 | `e2359b68e` (2026-12-25) | Parse constants and lifetimes in variable declarations | src/vlog/ | `const1`, `lifetime1` | local |
+| 105 | `77b4fad36` (2026-12-26) | Move test for constant variables to the unit tests | tests only | test_vlog (unit) | local |
+| 106 | `39ce40d0c` (2026-12-26) | Set unknown bits when comparing two-state vectors | src/jit/jit-irgen.c | `twostate1` | local |
+| 107 | `00e3bff78` (2026-12-26) | Add break, continue, and foreach to Verilog loops | src/{lexer.l,scan.c,scan.h}, src/vlog/ | `vloop1`, test_vlog (unit) | local |
+| 108 | `df46f3b82` (2026-12-26) | Parse increment and decrement operators in expressions | src/vlog/{vlog-lower.c,vlog-parse.c,vlog-sem.c,vlog-util.c} | `incdec1`, test_vlog (unit) | local |
+| 109 | `993340630` (2026-12-26) | Delete nodes in unreachable blocks before optimising | src/mir/mir-optim.c | `vreturn1` | local |
+| 110 | `87a0c7e63` (2026-12-26) | Add wildcard equality and inside operators | src/jit/{jit-exits.c,jit-irgen.c,jit-priv.h}, src/{lexer.l,scan.c,scan.h}, src/mir/{mir-dump.c,mir-node.c,mir-node.h}, src/vlog/, src/vpi/vpi-model.c | `inside1`, `wildeq1`, test_vlog (unit) | local |
+| 111 | `533dc4805` (2026-12-26) | Elements of signed arrays are signed | src/vlog/{vlog-lower.c,vlog-util.c,vlog-util.h} | `signed10` | local |
+| 112 | `b753b9f7e` (2026-12-26) | Wait for changes to indexes of nested selects | src/vlog/vlog-lower.c | `vsens1` | local |
+| 113 | `66e1f0826` (2026-12-26) | Support array sizes, typedef dimensions, and packed arrays | src/vlog/ | `types1`, test_vlog (unit) | local |
+| 114 | `b0ec4a3ed` (2026-12-26) | Fix unsigned division of 64-bit vectors | src/jit/jit-irgen.c | `udiv64` | local |
+| 115 | `8511c6392` (2026-12-26) | Correct the types of real comparisons, realtime, and time | src/vlog/{vlog-lower.c,vlog-parse.c,vlog-sem.c} | `real15` | local |
+| 116 | `567876a5d` (2026-12-26) | Add type, signing, and size casts | src/vlog/ | `cast5`, test_vlog (unit) | local |
+| 117 | `7706a0403` (2026-12-26) | Correct the width of array elements in expressions | src/vlog/vlog-util.c | `elemwidth1` | local |
+| 118 | `f84af287c` (2026-12-26) | Allow $bits with data types and in constant expressions | src/vlog/ | `bits1`, test_vlog (unit) | local |
+| 119 | `1f420c1f2` (2026-12-26) | Treat none as an identifier outside of compiler directives | src/lexer.l, src/vlog/vlog-parse.c | `nettype1` | local |
+| 120 | `75a70a081` (2026-12-26) | Support void functions and typed, output, and named arguments | src/elab.c, src/vlog/ | `vfunc1`, test_vlog (unit) | local |
+| 121 | `095801336` (2026-12-26) | Warn about variables initialised on every entry to a block | src/vlog/vlog-sem.c | `blockvar1`, test_vlog (unit) | local |
+| 122 | `67c9ac4da` (2026-12-26) | Support typed and nested assignment patterns | src/vlog/, src/vpi/vpi-model.c | `pattern3` | local |
+| 123 | `b58ad891e` (2026-12-26) | Reject operations on whole unpacked arrays | src/vlog/{vlog-sem.c,vlog-util.c,vlog-util.h} | test_vlog (unit) | local |
+| 124 | `cc632811f` (2026-12-26) | Fix signedness of the elements of packed arrays | src/vlog/{vlog-node.c,vlog-parse.c,vlog-util.c} | `signed11` | local |
+| 125 | `129dc85a3` (2026-12-26) | Support declarations in packages and compilation units | src/elab.c, src/vlog/ | `vpkg1`, `vpkg2`, test_vlog (unit) | local |
+| 126 | `ecf569820` (2026-12-26) | Allow assignment operators in generate loops | src/vlog/vlog-parse.c | `vgenop1` | local |
+| 127 | `297f06145` (2026-12-26) | Report data types used as expressions | src/vlog/vlog-sem.c | test_vlog (unit) | local |
+| 128 | `f0fe35efb` (2026-12-26) | Check for conflicting drivers of variables | src/elab.c, src/vlog/{Makemodule.am,vlog-driver.c,vlog-phase.h,vlog-simp.c} | `vdriver1` | local |
+| 129 | `87ee92c99` (2026-12-26) | Add unit test for conflicting drivers | tests only | test_elab (unit) | local |
+| 130 | `92310b460` (2026-12-26) | Add test for new keywords used as identifiers | tests only | `vkeyword1` | local |
+| 131 | `db1bc40ea` (2026-12-26) | Accept forward type declarations | src/vlog/vlog-parse.c | `typedef2` | local |
+| 132 | `51abd0951` (2026-12-26) | Support ranges of enumeration names | src/vlog/vlog-parse.c | `enum8` | local |
+| 133 | `ca292f483` (2026-12-26) | Do not give constants in Verilog a source location | src/vlog/vlog-lower.c | - | local |
+| 134 | `09af8c920` (2026-12-26) | Support force and release of whole unpacked arrays | src/vlog/{vlog-lower.c,vlog-sem.c} | `force6`, test_vlog (unit) | local |
+| 135 | `5a7bf0364` (2026-12-26) | Keep all output of the shell in the order it was produced | src/tcl/{tcl-shell.c,tcl-structs.h} | `tclorder1` | local |
+| 136 | `da3ada82d` (2026-12-26) | Write $fdisplay output for stderr in order with stdout | src/vpi/vpi-systf.c | - | local |
+| 137 | `4c1ca739a` (2026-12-26) | Ignore the messages of debug builds in the output order test | tests only | - | local |
+| 138 | `20bdc167c` (2026-12-26) | Correct unary operators with unknown bits | src/jit/{jit-exits.c,jit-irgen.c}, src/vlog/{vlog-number.c,vlog-number.h} | `vunary1` | local |
+| 139 | `c684d7c88` (2026-12-26) | Fix insert that crosses a word in vectors over 64 bits | src/jit/jit-exits.c | `vinsert2` | local |
+| 140 | `afc2a2471` (2026-12-26) | Fix arithmetic right shift of vectors over 64 bits | src/vlog/vlog-number.c | `vasr1` | local |
+| 141 | `61deb9973` (2026-12-26) | Extend the result of unary operators to the context width | src/vlog/vlog-lower.c | `vunary2` | local |
+| 142 | `7a6386e60` (2026-12-26) | Do not extend unknown sign bits of literals in unsigned expressions | src/vlog/vlog-lower.c | `signed12` | local |
+| 143 | `07a0c8f3e` (2026-12-26) | Operands of logical operators are self-determined | src/vlog/vlog-lower.c | - | local |
+| 144 | `3884b66cf` (2026-12-26) | Add test for logical operators | tests only | `vlogical1` | local |
+| 145 | `0b222aaef` (2026-12-26) | Fix conditions with vectors over 64 bits or unknown bits | src/jit/jit-irgen.c | - | local |
+| 146 | `00c9fd752` (2026-12-26) | Add test for wide and unknown conditions | tests only | `vcond9` | local |
+| 147 | `cbe49df9a` (2026-12-26) | Extend unknown values to the full width of vectors over 64 bits | src/vlog/vlog-lower.c | `vunknown1` | local |
+| 148 | `ceb23cfa9` (2026-12-26) | Fix writes partly outside the bounds of variables in blocks | src/vlog/vlog-lower.c | `vpartial1` | local |
+| 149 | `11159f587` (2026-12-26) | Evaluate right operand of && if the left is unknown | src/vlog/vlog-lower.c | `vlogical2` | local |
+| 150 | `d8ae8e9bc` (2026-12-26) | Unsized literals with unknown digits are not signed | src/vlog/vlog-number.c | - | local |
+| 151 | `22e032b11` (2026-12-26) | Fix two-state vectors over 64 bits | src/vlog/vlog-lower.c | `twostate2` | local |
+| 152 | `e2c5a4ac1` (2026-12-26) | Add case item expressions to implicit sensitivity list | src/vlog/vlog-simp.c | `vsens2` | local |
+| 153 | `48dd9e02f` (2026-12-26) | Add initial values of local variables to sensitivity list | src/vlog/vlog-simp.c | `vsens3` | local |
+| 154 | `00c93c1fd` (2026-12-26) | Concatenation of one signed literal is unsigned | src/vlog/vlog-simp.c | `vconcat1` | local |
+| 155 | `fdc3dc573` (2026-12-26) | Print the sign of one bit signed vectors | src/vlog/vlog-number.c | `signed13` | local |
+| 156 | `5eb3ed7ce` (2026-12-26) | Do not store the drive strength in Verilog variables | src/vlog/{vlog-lower.c,vlog-util.c} | `mixed_var1` | local |
+| 157 | `f5a640490` (2026-12-26) | Evaluate constant expressions in driver check | src/elab.c, src/vlog/{vlog-driver.c,vlog-fold.c,vlog-phase.h} | - | local |
+| 158 | `85819dbec` (2026-12-26) | Only report certain driver conflicts as errors | src/vlog/vlog-driver.c | test_elab (unit) | local |
+| 159 | `f54a7105a` (2026-12-26) | Do not warn about always_comb procedures without inputs | src/vlog/vlog-simp.c | test_vlog (unit) | local |
+| 160 | `8a44a5590` (2026-12-26) | Allow calls to system tasks after $finish in the same step | src/vpi/vpi-model.c | `vfinish1` | local |
+| 161 | `207bacac9` (2026-12-26) | Convert port values for two-state variables over 64 bits | src/vlog/vlog-lower.c | - | local |
+| 162 | `fe4fb4741` (2026-12-26) | Keep unknown bits of operands in two-state assignments | src/vlog/vlog-lower.c | `twostate3` | local |
+| 163 | `f5b1a22c1` (2026-12-26) | Z in both operands of ?: with unknown condition is X | src/jit/{jit-exits.c,jit-irgen.c}, src/vlog/vlog-lower.c | `vcond10` | local |
+| 164 | `a3cf12f05` (2026-12-26) | Fix power operator with negative or wider exponent | src/jit/{jit-exits.c,jit-irgen.c,jit-priv.h}, src/vlog/{vlog-lower.c,vlog-number.c,vlog-number.h,vlog-util.c} | `vpower1` | local |
+| 165 | `afffd52f3` (2026-12-26) | Add test for division of two-state values by zero | tests only | `vdiv5` | local |
+| 166 | `07cc31113` (2026-12-26) | Give every object in the shell a path of its own | src/tcl/{tcl-shell.c,tcl-structs.h} | `tclpath1`, `tclpath2` | local |
+| 167 | `e82411e8d` (2026-12-26) | Keep the case of instances that only differ in case in waveforms | src/rt/wave.c | - | local |
+| 168 | `7156a7e93` (2026-12-26) | Read extended and escaped identifiers in conditions of the shell | src/tcl/{tcl-cond.c,tcl-cond.h,tcl-shell.c} | `tclcond2`, `tclcond3` | local |
+| 169 | `752dcf148` (2026-12-26) | Skip shell tests that need Tcl if it is disabled | tests only | - | local |
+| 170 | `5d99fb12c` (2026-12-26) | Raise an error in Tcl on Ctrl-C outside of a run | src/tcl/{tcl-shell.c,tcl-structs.h} | `shellbreak2` | local |
+
+Rows 66 to 170 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
+compiled with an earlier version must be compiled again. No pull request has been made of them; commits that correct an earlier row of this list should be
+joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
 
 Rows 4 to 42 are not commits yet: they are changes in the working tree of `kernel/nvc` on top of `53d41eeae`, left for the owner to commit.
 **Suggested commit split (since 2026-11-14): seven commits after 01 to 03**, one per pull request, in the order 04, 05, 06, 07, 08, 09, 10,

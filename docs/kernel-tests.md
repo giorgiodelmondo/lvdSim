@@ -69,6 +69,20 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `c9dad07a9` (2026-12-26, change sets 66 to 170, version 0.3)
+
+System tasks, objects and conditions of the shell, SystemVerilog syntax and packages; 1703 entries in `testlist.txt`. The library format changed.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1602 ok, 101 skipped (`disabled on windows`), 0 failed | 1703 ok, 0 failed |
+| unit tests | not run (no fork support) | 24 suites, 1208 checks, 0 failures |
+
+lvdsim: `ctest` on Windows 461 of 461, on Linux with the GUI 462 of 462, 0 warnings.
+
+Vendor libraries (Windows, at `7a50d9ab9`, before the last changes of the shell): the same counts as `eadfa3b2a`; the messages of the models now show the
+instance name for `%m`. The smoke tests pass, with libraries compiled by the new kernel. 469 language cases: 290 work (202 before), none is worse.
+
 ### Commit `eadfa3b2a` (2026-12-25, change sets 48 to 65)
 
 Verilog and SystemVerilog corrections and the timed `force` on `6c7e96dd1`; 1618 entries in `testlist.txt`.

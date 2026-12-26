@@ -380,6 +380,166 @@ How the GUI uses it (`gui/app/declaration_locator.*`, `gui/app/sim_window_source
   session, the libraries of the Library pane, the library folders setting) and their parents, the coverage folders and the current folder; a file
   found nowhere is reported in the transcript with the folders searched.
 
+## Objects, conditions and paths (0.3)
+
+`info commands when` gives `when` with kernels that have these commands. The schema version stays 1: there are only new commands, options and members.
+
+### A. Objects of an instance
+
+#### `find objects`
+
+    find objects [-r] [-kind <kind>,...] [-value] [-radix <r>] [-limit <n>] [-json] <region or pattern>
+
+- `<region>`: path of a region (`/uut/`, `/uut`, `/`): everything declared in that instance, block or generate iteration. That is its signals and
+  ports (elements of record signals one by one, `/uut/r/a`, as in `find signals`), generics, constants, parameters, shared variables, **and the
+  constants and variables of its processes**. Subregions only with `-r`.
+- `<region>/<process>` (`/uut/reg`): only the constants and variables of that process. A path of one object gives that object.
+- With `*` it is a pattern matched against whole paths of the whole design, as in `find signals` (`*` also matches `/` and stands for at least one
+  character). There is no `?`.
+- `-kind`: list of `signal`, `port` (a signal with a mode other than internal), `generic`, `constant`, `parameter`, `localparam`, `variable`.
+- `-value`: add the value. `-limit`: characters of a value before it is cut (default 1024, 0 is no limit); a cut value ends with `...` and may be
+  a little longer than the limit, because the last element is printed whole.
+- Plain reply: list of paths; with `-value` a list `path value path value ...`.
+
+```
+% find objects -json -value /uut/
+{"v":1,"now":15000000,"delta":1,"objects":[
+ {"name":"clk","path":"/uut/clk","kind":"signal","mode":"in","type":"STD_LOGIC","width":1,"value":"'1'"},
+ {"name":"count","path":"/uut/count","kind":"signal","mode":"out","type":"UNSIGNED","width":8,"ranges":["7 downto 0"],"value":"\"00000101\""},
+ {"name":"mem","path":"/uut/mem","kind":"signal","mode":"internal","type":"RAM_T","width":32,"ranges":["0 to 3","7 downto 0"],"value":"(\"00000000\", ...)"},
+ {"name":"width","path":"/uut/width","kind":"generic","type":"INTEGER","value":"8"},
+ {"name":"depth","path":"/uut/depth","kind":"parameter","type":"integer","value":"16"},
+ {"name":"total","path":"/uut/reg/total","kind":"variable","process":"reg","type":"INTEGER","value":"3"}]}
+```
+
+(one line in reality)
+
+| Member | Meaning |
+|--------|---------|
+| `now`, `delta` | only with `-value`: when the values were read |
+| `name`, `path` | as in `describe`; `path` works in `examine` and `describe` (and `force` for signals) |
+| `kind` | `signal`, `generic`, `constant`, `parameter`, `localparam`, `variable`. A port is a `signal` with `mode` `in`, `out`, ... as in `describe -json` |
+| `mode` | signals only (ports of Verilog instances too, since revision 2), as in `describe -json` (absent for a mode view port) |
+| `type` | as in `describe` |
+| `width` | signals only: number of scalar elements |
+| `ranges` | arrays: one text per dimension, outermost first, `7 downto 0`, `0 to 3`, Verilog `7:0`; absent for scalars and when not known |
+| `process` | objects of a process: its name as `processes` gives it |
+| `shared` | `true` for a shared variable, absent otherwise |
+| `value` | with `-value`: text as `examine` prints it, or `null` when it cannot be shown (access, file, protected types; ...) |
+
+#### `examine -all`: refresh the values
+
+    examine -all [-r] [-kind ...] [-radix <r>] [-limit <n>] [-json] <region or pattern>
+
+    {"v":1,"now":15000000,"delta":1,"values":["'1'","\"00000101\"",null,"8","16","3"]}
+
+The values only, **in the order of `find objects` with the same `-r`, `-kind` and pattern**. The order and number of objects do not change during a
+session, also not after `restart`. Use `find objects -json -value` once per instance and `examine -all -json` after every run.
+
+#### `examine`, `describe`
+
+Take the paths of all these objects: `examine /uut/width /uut/reg/total`. Elements: `/uut/reg/arr(3)`, `/uut/reg/rec.a`, and one bit of a Verilog
+vector or memory word: `/uut/q[3]`, `/uut/mem[2][0]`. Reply unchanged. Errors:
+`cannot find name '/uut/foo'`, `cannot display type LINE`, `index 9 is out of range for '/uut/reg/arr'`.
+VHDL values are VHDL literals (`3`, `"0101"`, `(a => 7, b => '1')`). Verilog parameters print as a decimal number when declared without a range
+(`8`), as a binary string with one (`00001000`), as `"text"` for strings, `1.5` for reals. `describe` also finds Verilog parameters.
+
+#### Paths
+
+- **Element of an array of records:** `/ra(0)/x`, nested `/na(-1)/a(1)/x`, two dimensions `/m(0,1)/x`, array of arrays `/aa(0)(1)/x`. The element
+  is also a region (`/ra(0)/`), below the region of the whole array (`/ra/`). An index of an enumeration type is printed as its position.
+  Accepted everywhere a path is read, patterns included: `/ra(0).x`, `/ra[0].x`, `/ra[0]/x`, `/e(green).x`.
+- **Verilog names that differ only in case** (`a` and `A` in one module, instances `u` and `U`): both keep their spelling in the paths. Every other path is in
+  lower case as before. A path finds the object with exactly that spelling; only without one the case is ignored, and then the object
+  declared first is taken. Pass paths on as the kernel printed them, never in lower case.
+- **Extended identifiers (VHDL):** `/\v(1) x\(2)`, `/\r and s\.\f = 1\`: the name ends at the closing backslash.
+- **Escaped identifiers (Verilog):** printed without backslash and space (`/a+b`, `/u.1/z!`). Every command also accepts the way they are written in
+  the source (`/\a+b `, `/\x[1] [2]`, `/\u.1 /\z! `, with the space).
+  In a **condition** a name with characters other than letters, digits, `_`, `$`, `.`, `/` must be written like that: `/\a+b == 1`, not
+  `/a+b == 1`. A Verilog name that itself ends with a backslash can be used if no other escaped name comes before it in the condition.
+
+| Waveform (live stream, FST) | Shell |
+|---|---|
+| scope `ra[0]`, `na[-1]` > `a[1]`, `aa[0][1]`, `e[1]` (position) | `/ra(0)/`, `/na(-1)/a(1)/`, `/aa(0)(1)/`, `/e(1)/` (`[0]` is accepted as input) |
+| arrays of records with two dimensions: not in the waveform | `/m(0,1)/x` |
+| Verilog signals: spelling of the source | lower case unless two differ only in case: compare exactly first, then without case |
+| instances: lower case, spelling of the source for names that differ only in case (new) | the same |
+
+#### Ctrl-C (Ctrl-Break on Windows)
+
+During a run as before. While another command or script runs it raises the Tcl error `interrupted`, which `catch` catches; `nvc --do` prints it
+and ends with exit code 1, `nvc -i` prints it and gives a new prompt. At the prompt it is ignored. A second one before the first took effect ends
+nvc with exit code 130. A command that waits for a child process returns when the child has ended.
+
+### B. Conditions
+
+#### `when`
+
+    when [-label <name>] [-json] <condition> [<script>]     add; without a script: stop
+    when [-json]                                            list
+    nowhen [-json] <id>|<label>|all
+    stop                                                    in a script: end the run here
+
+```
+% when -json {/uut/state == ERROR and /uut/count > 5} {puts "at $now: [examine /uut/count]"; stop}
+{"v":1,"id":3,"condition":"/uut/state == ERROR and /uut/count > 5","true":false}
+% run -json 1 us
+{"v":1,"now":245000000,"delta":2,"status":"breakpoint","breakpoint":{"id":3,"time":245000000,"when":"/uut/state == ERROR and /uut/count > 5"}}
+% when -json
+{"v":1,"whens":[{"id":3,"condition":"...","script":"puts ...","hits":1}]}
+% nowhen -json 3
+{"v":1,"deleted":1}
+```
+
+- Ids are shared with `breakpoint`: `breakpoint delete 3` works, `breakpoint delete all` and `restart -nobreakpoint` delete conditions as well.
+- `"label"` is a member of the replies and list entries when given. `"true":true` in the reply: the condition holds already; the script runs when it
+  becomes true the next time (the plain form prints a note).
+- **Condition:** comparisons joined by `and`, `or`, `not` (`&&`, `||`, `!`) and parentheses. A comparison is `<object> <op> <object or value>` with
+  `==` `=` `!=` `/=` `<` `<=` `>` `>=`. An object alone is true when it is `true`, `'1'` or a number other than 0. `<signal>'event` is true
+  in a delta cycle where the signal changed.
+- **Objects:** paths as in `examine`, elements included (`/uut/mem(5)`). Values of generics, constants and variables can be read too; a condition
+  with a variable is evaluated in every delta cycle.
+- **Values:** as `examine` prints them: `'1'`, `"0101"`, `5`, `1.5`, `5 ns`, `true`, `IDLE`, Verilog `0101`; also `X"A5"`, `8'hA5`, and a decimal number
+  for a vector (`/uut/count == 10`). A word of 0 1 x z digits with as many digits as the vector has bits is a bit string.
+  Vectors compare with `<` `>` as numbers (signed for `SIGNED` and signed Verilog); with X or Z in them `<` `>` are false.
+- **When it fires:** the kernel evaluates at the end of every simulation cycle (delta cycle) in which one of the signals changed, after all processes
+  of that cycle have run. The script runs when the condition is true and was not true before (with `'event`: each time). So a value held
+  for only one delta cycle is seen; a Verilog variable that changes twice in one cycle shows its last value.
+- **Script:** runs between two delta cycles, at the global level, conditions in order of their id. `force`, `noforce`, `deposit`, `examine`, `puts`,
+  `breakpoint`, `when`, `nowhen` work; `examine` sees a forced value at once, the processes see it in the next delta cycle of the same time.
+  `run` and `step` are refused.
+  `restart` ends the run and restarts. A script that fails ends the run like `stop` and its error is printed.
+- **`stop`:** the run ends after that delta cycle; the reply has the status `breakpoint` that exists since schema version 1, with the id of the condition and
+  the new member `when`. `now` is the present time, possibly in the middle of a time step; the next `run` goes on from there.
+
+#### Conditions and hit counts on source line breakpoints
+
+    breakpoint add [-condition <condition>] [-hits <n>] [-command <script>] [-json] <file>:<line>
+
+```
+% breakpoint add -json -condition {total > 100 and en = '1'} -hits 3 tb.vhd:42
+{"v":1,"id":4,"file":"tb.vhd","line":42,"condition":"total > 100 and en = '1'","stop_hits":3}
+% breakpoint list -json
+{"v":1,"breakpoints":[{"id":4,"file":"tb.vhd","line":42,"hits":2,"condition":"total > 100 and en = '1'","stop_hits":3}],
+ "whens":[{"id":3,"condition":"...","script":"...","hits":1}]}
+```
+
+- `hits` counts how often the line was reached with the condition true. With `-hits n` the process stops from the n-th time on.
+- Names without `/` are looked up in the stopped process: variables and constants of the subprogram and process (loop variables too), then
+  signals, generics and constants of its region and of the regions around it. Names with `/` are absolute.
+- Errors in the condition are reported by `breakpoint add`. If a name cannot be checked then (line in a subprogram) and turns out not to exist, the
+  process stops and a warning with the error is printed. `'event` is allowed. The parameters and variables of a **function** (and of a procedure
+  that keeps them in registers, the same that `locals` does not show) cannot be read: the process stops with `the value of 'x' is not known here`.
+- Members `condition` and `stop_hits` only when given. `whens` in `breakpoint list -json` only when there are any; they are **not** in the array
+  `breakpoints`, because GUIs up to 0.2 refuse entries without `time` or `file`.
+- To change a condition: delete and add.
+
+`restart` keeps conditions (hits back to 0) unless `-nobreakpoint`; its member `breakpoints` counts them too.
+
+#### Run to an absolute time
+
+No native option: `run @<time>` of the command layer (`tcl/compat`) does it for the console and for run-to-cursor.
+
 ## Quiet commands
 Commands the GUI sends on its own account to fill the Objects, Watch and Forces docks, tool tips and dialogs must not appear in the
 transcript, not even when they fail. They have this form (`gui/sim/shell_queries.cpp`):

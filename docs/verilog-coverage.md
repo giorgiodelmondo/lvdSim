@@ -189,12 +189,11 @@ that the corrections matter inside the models.
   set from VHDL; wrap the primitive in Verilog.
 - Hierarchical references into generate blocks (`gen_rd_b.clkb_int`), `defparam`, arrays of gate instances, `min:typ:max` in timing checks and
   `$realtobits` were missing; change sets 15 to 21 add them (2026-11-14); rise/fall delays on continuous assignments and unknown delays
-  treated as zero followed (24, 25). Still missing: `%m` in `$display` ("unknown format specifier"), delays on gate instances and net
+  treated as zero followed (24, 25). Still missing: delays on gate instances and net
   declarations (parsed and ignored), module path delays of `specify` blocks (parsed and dropped, so SDF `IOPATH` has no effect on Verilog
   cells), `$width`, `$period`, `$skew`, `$nochange`.
 - An ANSI input port without a separate net declaration (`module m(input a); assign a = ...;`) cannot be driven inside the module
   ("'a' cannot be driven by continuous assignment"); declare it as `input a; wire a;`.
-  The `%m` messages are noise in the unisim models and do not stop a run.
 - `$time` is rounded to the nearest unit of the calling module, ties round up (6.5 ns under a 1 ns unit gives 7), both in the fork and in the upstream branch `pr/verilog-timescale`; `$realtime` keeps the fraction. This matches the behaviour of the reference simulator xsim 2022.2 (measured: under `1ns/1ps` 0.4 ns gives 0, 0.5 gives 1, 16.4 gives 16, 16.5 gives 17, 16.6 gives 17, 17.5 gives 18; under `10ns/1ns` 1.5 units gives 2, 1.6 gives 2, 2.4 gives 2, 4.1 gives 4, 5.6 gives 6). The wording of the standard was not checked. Before 2026-11-07 the fork truncated.
 - The shell cannot see the signals of the second top level (`/glbl/GSR`).
 - The shell command `exit` (and so `quit`) does not return for some mixed designs: a VHDL signal vector connected to a Verilog `output [n:0]`
@@ -206,9 +205,37 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-Probe files (2026-11-06): `always_ff`, `always_comb`, `logic`, typedef enum, packed struct, generate loops, tasks and programs work;
-classes, interfaces, packages with `import`, queues and associative arrays, `fork`/`join`, concurrent assertions, covergroups and DPI do not.
-The XPM sources use only the first group (plus `assert property` under a parameter, which is not elaborated). The scope is: SystemVerilog is supported as far as vendor models need it, VHDL is the testbench language.
+State of version 0.3 (change sets 66 to 170), measured with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+
+| Result | 0.2.1 | 0.3 |
+|---|---|---|
+| works | 202 | 290 |
+| wrong result | 49 | 24 |
+| refused with a clear message | 57 | 62 |
+| refused with a message that does not name the reason | 161 | 93 |
+
+Besides, expressions of random widths (1 to 200 bits), signs and unknown bits are compared with an independent model; there is no known difference.
+
+What works: `logic`, `always_ff`, `always_comb`, `always_latch`, typedefs, enums with ranges, packed structs and arrays, packages with `import`, `p::x` and
+`export`, `'0 '1 'x 'z`, casts, `inside`, `==?`, assignment patterns, `unique` and `priority` (accepted, not checked at run time), `foreach`, `break`,
+`continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types.
+
+What does not work:
+- Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
+- Operations on whole unpacked arrays (`arr = '{1, 2, 3, 4}`, copies, comparisons) and their initial values; `force` with `'{default: v}` works.
+- `const'` and `string'` casts, replication in assignment patterns, `localparam string`, `$countones`, `$size`, `%p`, `$dumpports`, `$system`.
+- Unpacked structs, dynamic and associative arrays, queues, classes, interfaces and modports, events, `fork`/`join`, concurrent assertions, covergroups, DPI.
+- An integer is assigned to an enum without a cast and without a message.
+- `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories.
+
+**Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an
+`assign` must not be written by a procedure. A conflict that is certain is an error at elaboration. When it depends on an index (a RAM with byte
+enables in a generate loop) or when an `initial` writes a register, there is one warning for the variable. Hierarchical references and `force` are not checked.
+
+**Packages** are searched in the work library, then in the libraries given with `--map`. When a package is compiled again, the units that use it are
+out of date and the simulator says so.
+
+VHDL remains the testbench language of the project.
 
 ## Regression checks run
 

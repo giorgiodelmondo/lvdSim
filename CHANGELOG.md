@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- SystemVerilog: packages (`import`, `p::x`, `export`, across files and libraries), `'0 '1 'x 'z`, `unique`, `unique0` and `priority`, `inside`, `==?`, `!=?`,
+  casts of type, sign and size, `$bits` of types, packed arrays, `[N]` dimensions, typed and nested assignment patterns, `foreach`, `break`,
+  `continue`, `++` and `--` in expressions, `const`, `static` and `automatic` variables, void functions, output and named function arguments.
+- Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
+  `$value$plusargs`, `$urandom`, `$urandom_range`, `$dist_*`, `$dumpfile` and `$dumpvars` (a VCD file), `$printtimescale` and the missing file functions.
+  `$readmemh` and `$readmemb` take addresses, ranges and comments; the formats of `$display` follow the standard, `%m` included.
+- An error when two procedures, or a procedure and an `assign`, drive the same bit of a variable; a warning when they may.
+- `find objects` and `examine -all` list the signals, generics, constants, parameters and variables of an instance with their values; `examine` and
+  `describe` take them and their elements.
 - GUI: Objects shows generics, constants, parameters, localparams, shared and process variables besides the signals, and a Value column
   that follows every run, step, force and restart; changed values are marked. Radix, filter by kind, sorting and the choice of columns
   are kept. (Needs the simulator of this version; with an older one the pane shows the signals as before.)
@@ -18,7 +27,6 @@ All notable changes to this project are documented here. The format follows
   same list, with add, edit, enable and delete. Both are kept per design. A run ended by a condition says which one and when.
 - GUI: **Run to cursor** (Ctrl+F10, toolbar, Simulation and Wave menus, wave context menu).
 - GUI: the value of a name as a tool tip in the Source dock.
-
 - GUI: waveform files without a simulation, FST and VCD: File > Open waveform file, `lvdsim-gui run.vcd`, `vsim -view run.fst`, or a file
   dropped on the window. The file is read again when it changes; rows, cursors and zoom stay. Datasets can be VCD files too.
 - GUI: Ctrl+drag zooms to a range, `C` between two cursors, Backspace and Shift+Backspace go back and forth through the zooms.
@@ -51,6 +59,9 @@ All notable changes to this project are documented here. The format follows
 - GUI: the console completes the new commands and their options.
 
 ### Changed
+- **Libraries compiled with an earlier version must be compiled again.** The simulator says so when it finds an old one.
+- Operations on whole unpacked arrays that are not supported are errors; before, some of them used only the first element.
+- Ctrl-C while a script waits or computes raises the Tcl error `interrupted` instead of ending the simulator.
 - GUI: the transcript shows only the commands of the user and of the buttons, in the form a script would use (`run 100 ns`, not `run -json 100 ns`).
   The questions of the GUI itself and its start lines no longer appear.
 - GUI: line breakpoints set by a script are no longer stored with the design, the script sets them again.
@@ -69,6 +80,21 @@ All notable changes to this project are documented here. The format follows
   of the folder the program was started in no longer apply.
 
 ### Fixed
+- Verilog, wrong results without a message, all of them also in 0.2.1:
+  - `always @*` and `always_comb` did not react to signals that are used only in the items of a `case` (`case (1'b1) r[0]: ...`), in the initial
+    value of a local variable or in a nested index.
+  - The operands of `&&` and `||` had the width of the larger one: `~a && 1` was true for `a = 8'hff`.
+  - `(^a) << 3` and other reductions inside a wider expression, items of different widths in a `case`, elements of signed arrays, widths of array
+    elements, `{8'sb10000000}`, powers with a negative exponent, unsigned division of 64 bit vectors, division by zero of two-state values.
+  - Vectors wider than 64 bits: `>>>`, writing a part of a local variable, unknown bits in `|w`, `&w`, `!w` and in conditions, two-state variables.
+  - Variables of a named block lost their value between two activations.
+- Verilog system tasks in a second instance of a module printed the values of the first.
+- Output of the design and of a script comes in the order it was produced, also in a file or a pipe.
+- Breakpoints and steps stop at `if rising_edge(clk) then` when it is the only statement of a process, and at assignments of one signal to another. A
+  breakpoint at an `if` or `case` counts once per execution.
+- Elements of arrays of records have paths of their own (`/ra(0)/x`, also written `/ra(0).x`), and Verilog names that differ only in case are told apart.
+- A port connected to a part of a signal shows and forces only that part. `UNSIGNED` and `SIGNED` values print as `"0101"` in VHDL-2008 designs. Values
+  of integer types without negative values are no longer printed as negative numbers. `describe -json` gives the direction of Verilog ports.
 - Ending `vsim -c` from outside no longer leaves its simulator running.
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
 - At some zoom positions the traces had a gap of one pixel column every 256 pixels.

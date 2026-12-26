@@ -199,15 +199,17 @@ Thanks also to the authors of Qt, fstapi (libfst) and Catch2.
 lvdsim is at version 0.2.1. What does not work yet:
 
 - **Platforms**: Windows and Linux
-- **SystemVerilog** is supported for vendor models only: modules, `logic`, `always_ff` and `always_comb`, enums, packed structs, `.name` and
-  `.*` connections, generate, tasks, programs. Unpacked structs, dynamic arrays, classes, interfaces and modports, packages with `import`, queues, associative arrays, `fork`/`join`, concurrent assertions,
-  covergroups and DPI do not work; UVM is a non-goal. VHDL-2008 is the testbench language.
+- **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
+  `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks. Variables in packages, operations on whole
+  unpacked arrays, unpacked structs, dynamic arrays, queues, classes, interfaces, events, `fork`/`join`, concurrent assertions, covergroups and DPI
+  do not work; most of them give a clear error. Details: [docs/verilog-coverage.md](docs/verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the
+  testbench language.
 - **Xilinx models**: all 428 Verilog unisim files compile and 318 models run; about 110 are wrappers of encrypted secureip modules
   (transceivers, PCIe, hard IP) that cannot be simulated. `xpm_memory_*` and `xpm_fifo_*` with block memory work; MMCM/PLL output
   frequency is open ([docs/verilog-coverage.md](docs/verilog-coverage.md)). Tested with Vivado 2022.2 only.
 - **Altera models**: the VHDL libraries compile and the basic megafunctions behave; the Verilog `220model.v` (33 of 33 models) and `altera_mf.v`
   (113 of 113, including `altsyncram`) run; the `twentynm` and `cyclone10gx` atoms analyse (19 of 66 run, most others need encrypted modules).
-  `altera_lnsim.sv` and `tennm_atoms.sv` do not analyse yet (strings, classes). Tested with Quartus Pro 24.2 only ([docs/libraries.md](docs/libraries.md)).
+  `altera_lnsim.sv` and `tennm_atoms.sv` do not analyse yet (whole unpacked arrays, strings). Tested with Quartus Pro 24.2 only ([docs/libraries.md](docs/libraries.md)).
 - **SDF**: Verilog module path delays (IOPATH, INTERCONNECT) and `$width`/`$period` are not annotated yet; INCREMENT, COND and bus
   bit selects are skipped with a warning ([docs/sdf.md](docs/sdf.md)).
 - **Debugger**: locals of functions and of procedures that cannot wait are not shown and cannot be used in the condition of a breakpoint;
