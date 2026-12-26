@@ -181,6 +181,7 @@ bool SimWindow::openWaveFile(const QString& path) {
     pollTimer_.stop();
     finished_ = false;
     resetDebugState();
+    enterWaveSetup(QStringLiteral("file|") + QFileInfo(path).canonicalFilePath(), QFileInfo(path).fileName());
     wave_->clearEventMarkers();
     showFileStore(c.store, false);
     transcript_->setInputEnabled(true);
@@ -192,6 +193,7 @@ bool SimWindow::openWaveFile(const QString& path) {
     setWindowTitle(tr("lvdsim - %1").arg(QFileInfo(path).fileName()));
     if (auto* sd = findChild<QDockWidget*>("structureDock"); sd && !sd->isHidden())
         sd->raise();
+    restorePendingWaveSetup();
     updateStatus();
     return true;
 }
@@ -208,10 +210,7 @@ void SimWindow::showFileStore(const std::shared_ptr<WaveStore>& store, bool same
         // Rows of another design say nothing here; those of another run of the same design are what is
         // wanted.
         wave_->setStore(store_);
-        bool known = false;
-        for (int i = 0; i < wave_->rowCount() && !known; ++i)
-            known = wave_->rowSignal(i) != nullptr;
-        if (!known && wave_->rowCount() > 0) {
+        if (!wave_->rowsFitWaveform() && wave_->rowCount() > 0) {
             applyingScript_ = true;
             wave_->clearWave();
             applyingScript_ = false;
@@ -267,6 +266,8 @@ void SimWindow::leaveWaveFile() {
 void SimWindow::closeWaveFile() {
     if (!waveFileOpen())
         return;
+    storeWaveSetup();
+    waveSetupKey_.clear();
     transcript_->appendNote(tr("---- %1 closed ----").arg(QFileInfo(waveFile_->path()).fileName()));
     leaveWaveFile();
     updateStatus();

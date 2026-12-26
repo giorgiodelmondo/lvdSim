@@ -351,3 +351,21 @@ TEST_CASE("edge search agrees with brute force on random vectors") {
                 (rb == rises.begin() ? std::nullopt : std::optional<Time>(*(rb - 1))));
     }
 }
+
+TEST_CASE("a value in a fixed point radix") {
+    const Radix s4 = fixedRadix(true, 4);
+    WaveStore st;
+    const SignalId id = st.addSignal(kRootScope, "x", SignalKind::Logic, 8);
+    st.mutableSignal(id).appendLogic(0, "00000000");
+    st.mutableSignal(id).appendLogic(10, "11101000");
+    const auto matches = [&](const char* text, std::size_t change) {
+        const auto p = ValuePattern::parse(text, s4, SignalKind::Logic, 8);
+        REQUIRE(p.ok());
+        return p.value().matchesBits(st.signal(id).bits(change));
+    };
+    CHECK(matches("-1.5", 1));
+    CHECK_FALSE(matches("-1.5", 0));
+    CHECK(matches("0", 0));
+    CHECK_FALSE(ValuePattern::parse("8", s4, SignalKind::Logic, 8).ok()); // 7.94 is the largest
+    CHECK_FALSE(ValuePattern::parse("1.x", s4, SignalKind::Logic, 8).ok());
+}

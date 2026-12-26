@@ -430,6 +430,15 @@ Result<ValuePattern> ValuePattern::parse(std::string_view text, Radix radix, Sig
         return R::failure("\"" + t + "\" has more bits than the signal (" + std::to_string(w) + ")");
     };
     const auto isWild = [](char c) { return c == '?' || c == '-'; };
+    if (const int frac = fractionBits(radix); frac > 0) {
+        radix = baseRadix(radix);
+        if (v != "X" && v != "Z" && v != "U" && v != "?") {
+            const auto whole = fixedToInteger(v, frac);
+            if (!whole)
+                return R::failure("\"" + t + "\" is not a decimal number");
+            v = *whole;
+        }
+    }
 
     switch (radix) {
     case Radix::Binary: {

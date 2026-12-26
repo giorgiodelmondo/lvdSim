@@ -247,6 +247,9 @@ brought back with the **View** menu.
   drawn red.
 - **Radix**: `add wave -radix hexadecimal|binary|signed|unsigned|ascii ...` (shown above as `sample_hex`, `events_bin`,
   `avg_signed`). `-label` renames a row, `-divider` adds a yellow separator line.
+- **Fixed point**: Radix > Signed fixed point... (or `-radix sfixed8`, `ufixed12`) reads the low bits of a vector as a fraction: with 8
+  fraction bits `0180` is `1.500`. The value is rounded to as many decimals as tell neighbouring values apart; Find value takes the same
+  numbers.
 - **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` with a time in femtoseconds on the command line): the value column shows each signal at cursor 1.
   With two cursors, the band between the ruler and the first row carries the labels `C1 400 ns`, `C2 1.1 us` and the delta
   `700 ns`. The same band holds the report arrows of [section 4](#4-reports-in-the-transcript-and-the-event-band), so labels never cover a wave.
@@ -914,6 +917,12 @@ add wave -radix hex -label sample_hex {/tb_mixed/sample[7:0]}
 
 The end of the file keeps the column widths, the cursors with their names and the zoom, as `configure wave`, `wave cursor` and
 `wave zoom` commands. Versions before 0.3 load the rows and pass over these lines.
+
+You do not need a file only to find the window as you left it: rows, cursors, zoom, column widths and open datasets are kept for each
+design and each waveform file, and come back at its next start (**File > Restore the wave window of each design** switches it off). Rows
+that a startup script adds take the place of the restored ones, and so do the rows of a `do wave.do` as long as you have not changed the
+restored ones. When the window closes with changed rows, the question offers **Keep for the next start** beside saving to a file; with
+Discard the design comes back as it was before. The last 20 designs are kept.
 
 Loading it into a fresh session of the same design (the transcript says `Loaded 10 row(s) from ...mixed_wave.do`) restores all rows:
 

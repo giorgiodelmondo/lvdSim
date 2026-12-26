@@ -365,7 +365,7 @@ std::string formatAddress(std::int64_t address, Radix radix, int digits) {
     const bool neg = address < 0;
     std::uint64_t v = neg ? 0 - static_cast<std::uint64_t>(address) : static_cast<std::uint64_t>(address);
     unsigned base = 10;
-    switch (radix) {
+    switch (baseRadix(radix)) {
     case Radix::Binary:
         base = 2;
         break;
@@ -408,7 +408,7 @@ std::optional<std::int64_t> parseAddress(std::string_view text, Radix radix) {
         t.erase(0, 1);
     }
     int base = 10;
-    switch (radix) {
+    switch (baseRadix(radix)) {
     case Radix::Binary:
         base = 2;
         break;

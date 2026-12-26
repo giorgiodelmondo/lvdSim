@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -170,6 +171,7 @@ std::optional<std::uint32_t> parseColor(std::string_view text) {
 Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
     using R = Result<AddWaveRequest>;
     AddWaveRequest req;
+    int fraction = 0;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::string& w = words[i];
         auto value = [&](const char* opt, std::string& dst) -> bool {
@@ -191,6 +193,12 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
                 if (!parseRadix(v, r))
                     return R::failure("add wave: unknown radix '" + v + "'");
                 req.radix = r;
+            } else if (w.rfind("-fraction=", 0) == 0) { // one word: versions that do not know it skip it
+                const auto [end, ec] = std::from_chars(w.data() + 10, w.data() + w.size(), fraction);
+                if (ec != std::errc{} || end != w.data() + w.size() || fraction < 0 ||
+                    fraction > kMaxFractionBits)
+                    return R::failure("add wave: -fraction takes 0 to " + std::to_string(kMaxFractionBits) +
+                                      " bits");
             } else if (w == "-hex" || w == "-hexadecimal" || w == "-binary" || w == "-bin" || w == "-octal" ||
                        w == "-decimal" || w == "-unsigned" || w == "-signed" || w == "-ascii") {
                 Radix r = Radix::Default;
@@ -272,6 +280,8 @@ Result<AddWaveRequest> parseAddWave(const std::vector<std::string>& words) {
         }
         req.patterns.push_back(w);
     }
+    if (fraction > 0)
+        req.radix = fixedRadix(baseRadix(req.radix.value_or(Radix::Unsigned)) == Radix::Signed, fraction);
     if (req.compare && req.patterns.size() != 2)
         return R::failure("add wave: -compare needs a reference and a test signal");
     if (req.patterns.empty() && !req.divider && req.group.empty() && !req.expr)
@@ -660,6 +670,13 @@ std::string tclWord(const std::string& s) {
     return s;
 }
 
+/// Fixed point as an integer radix and a word that older versions skip: they still load the row.
+std::string radixOption(Radix r) {
+    const int bits = fractionBits(r);
+    return std::string(" -radix ") + radixName(baseRadix(r)) +
+           (bits > 0 ? " -fraction=" + std::to_string(bits) : std::string());
+}
+
 std::string classicPath(const std::string& dotted) {
     return commandPath(dotted);
 }
@@ -734,7 +751,7 @@ struct Exporter {
         case ItemKind::VirtualBus:
             os << "add wave -vbus " << tclWord(it.label) << g;
             if (it.radix != Radix::Hex) // hex is what a bus gets when no radix is given
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it) << analogOptions(it) << heightOption(it);
             for (const BusMember& m : it.members)
                 os << ' ' << tclWord(classicPath(m.path) + (m.bit >= 0 ? "@" + std::to_string(m.bit) : ""));
@@ -743,7 +760,7 @@ struct Exporter {
         case ItemKind::Expression:
             os << "add wave" << g;
             if (it.radix != Radix::Default)
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it);
             if (it.analog.enabled)
                 os << " -format "
@@ -765,7 +782,7 @@ struct Exporter {
         case ItemKind::Signal:
             os << "add wave" << g;
             if (it.radix != Radix::Default)
-                os << " -radix " << radixName(it.radix);
+                os << radixOption(it.radix);
             os << colorOption(it);
             if (!it.label.empty())
                 os << " -label " << tclWord(it.label);

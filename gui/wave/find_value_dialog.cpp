@@ -23,6 +23,8 @@ bool isCrossing(SearchCondition c) {
 }
 
 QString radixHint(Radix r) {
+    if (fractionBits(r) > 0)
+        return QObject::tr("number like 1.25 (nearest step of the radix), or X Z U");
     switch (r) {
     case Radix::Binary:
         return QObject::tr("binary: 0 1 X Z U W L H, ? for any bit");

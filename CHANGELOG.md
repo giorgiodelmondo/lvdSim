@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
 - GUI: cursors have names and can be locked; the distance between two cursors is also shown as a frequency.
 - GUI: row names with the full path, the name alone or the last levels (Wave > Row names).
 - GUI: select all, copy, paste and find rows.
+- GUI: the wave window of each design and waveform file (rows, cursors, zoom, column widths, datasets) comes back at the next start;
+  File > Restore the wave window of each design switches it off.
+- GUI: fixed point radix, signed and unsigned (`-radix sfixed8`).
 - GUI: File > Export waveform image writes the wave window as a PDF (shapes and text) or PNG, with light colours for paper.
 - `wave zoom`, `wave cursor`, `configure wave`, `WaveRestoreZoom` and `WaveRestoreCursors` control the wave window.
 

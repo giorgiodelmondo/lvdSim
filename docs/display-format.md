@@ -127,6 +127,9 @@ wave cursor active 2
 wave zoom range {200 ns} {600 ns}
 ```
 
+A fixed point radix is written as `-radix signed -fraction=8` (`sfixed8` in the layout file): 0.2 skips the second word and shows the
+integer. A layout file with `sfixed8` does not load in 0.2.
+
 `wave zoom full` stands for a view that fits the whole run. `wave cursor delete -all` is there so that loading the file twice does not
 double the cursors. lvdsim 0.2 passes over all of these lines and loads the rows. A format without them leaves cursors and zoom alone. In
 a cursor name, backslashes and braces without a partner are left out.

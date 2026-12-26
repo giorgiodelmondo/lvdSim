@@ -151,6 +151,12 @@ public:
     /// Cursors, range (none while the view fits the whole run) and column widths, to be shown again later.
     lvd::wave::ViewSetup viewSetup() const;
     void applyViewSetup(const lvd::wave::ViewSetup& setup);
+    /// The same as commands, one per line (lvd::wave::exportViewScript), and carrying them out. Lines that
+    /// are no such command, or fail, are passed over.
+    QString viewScript() const;
+    void runViewScript(const QString& script);
+    /// True if at least one row shows a signal of the current waveform itself (not of a dataset).
+    bool rowsFitWaveform() const;
     /// The same waveform read again (its file changed): rows, selection, undo history, cursors and zoom stay.
     void replaceStore(std::shared_ptr<const lvd::wave::WaveStore> store);
 
@@ -599,6 +605,7 @@ public:
     int rowsTop() const noexcept { return kRowsTop; }
     int rowHeight() const noexcept { return kRowHeight; }
     int waveLeft() const noexcept { return nameWidth_ + valueWidth_; }
+    void fitWantedWidths();
     int waveWidth() const;
     /// Y of the top of row in widget coordinates.
     int rowTop(int row) const;
@@ -852,6 +859,11 @@ private:
     QLineEdit* rowSearch_ = nullptr;
     int nameWidth_ = 220;
     int valueWidth_ = 110;
+    int wantedNameWidth_ = 0; ///< asked for by a command, when the window was too narrow for it (0: none)
+    int wantedValueWidth_ = 0;
+    std::optional<std::pair<ViewState, std::pair<double, double>>>
+        restoredRange_; ///< the view and range runViewScript set; kept over a resize while the view is
+                        ///< untouched
     int scrollY_ = 0;
     QScrollBar* vbar_ = nullptr;
     QScrollBar* hbar_ = nullptr;

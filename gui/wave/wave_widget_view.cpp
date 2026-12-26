@@ -332,8 +332,8 @@ ViewSetup WaveWidget::viewSetup() const {
     s.active = activeCursor_;
     if (store_ && !autoFit_)
         s.range = {{view_.startTime, view_.endTime()}};
-    s.nameWidth = nameWidth_;
-    s.valueWidth = valueWidth_;
+    s.nameWidth = std::max(nameWidth_, wantedNameWidth_);
+    s.valueWidth = std::max(valueWidth_, wantedValueWidth_);
     return s;
 }
 
@@ -356,11 +356,40 @@ void WaveWidget::applyViewSetup(const ViewSetup& s) {
     emit cursorsChanged();
 }
 
+QString WaveWidget::viewScript() const {
+    return store_ ? QString::fromStdString(exportViewScript(viewSetup(), store_->timescaleExponent()))
+                  : QString();
+}
+
+void WaveWidget::runViewScript(const QString& script) {
+    restoredRange_.reset();
+    for (const QString& line : script.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const std::vector<std::string> words = parseTclList(line.toStdString());
+        if (!isViewCommand(words))
+            continue;
+        const auto commands = parseViewCommand(words);
+        if (commands.ok())
+            for (const ViewCommand& c : commands.value()) {
+                runViewCommand(c);
+                if (c.kind == ViewCommand::Kind::ZoomRange)
+                    restoredRange_ = {view_, {view_.startTime, view_.endTime()}};
+            }
+    }
+}
+
+void WaveWidget::fitWantedWidths() {
+    if (wantedNameWidth_ > 0)
+        nameWidth_ = std::clamp(wantedNameWidth_, 80, std::max(80, width() / 2));
+    if (wantedValueWidth_ > 0)
+        valueWidth_ = std::clamp(wantedValueWidth_, 40, std::max(40, width() / 3));
+}
+
 void WaveWidget::applyColumnWidths(int nameWidth, int valueWidth) {
     if (nameWidth > 0)
-        nameWidth_ = std::clamp(nameWidth, 80, std::max(80, width() / 2));
+        wantedNameWidth_ = nameWidth;
     if (valueWidth > 0)
-        valueWidth_ = std::clamp(valueWidth, 40, std::max(40, width() / 3));
+        wantedValueWidth_ = valueWidth;
+    fitWantedWidths();
     if (editor_ != nullptr)
         positionEditor();
     layoutBars();
@@ -373,6 +402,20 @@ void WaveWidget::applyColumnWidths(int nameWidth, int valueWidth) {
     else
         updateHBar();
     update();
+}
+
+bool WaveWidget::rowsFitWaveform() const {
+    const auto here = [this](const std::string& path) {
+        return !path.empty() && WaveSpace::split(path).dataset.empty() &&
+               store_->findSignal(path) != kNoSignal;
+    };
+    const std::function<bool(const DisplayItem&)> any = [&](const DisplayItem& it) {
+        return here(it.path) ||
+               std::any_of(it.members.begin(), it.members.end(),
+                           [&](const BusMember& m) { return here(m.path); }) ||
+               std::any_of(it.children.begin(), it.children.end(), any);
+    };
+    return store_ != nullptr && any(model_.root());
 }
 
 void WaveWidget::replaceStore(std::shared_ptr<const WaveStore> store) {

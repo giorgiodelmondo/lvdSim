@@ -381,6 +381,7 @@ void SimWindow::buildUi() {
     askSaveWaveAction_->setToolTip(tr("Ask before the window closes or another design starts while the wave "
                                       "rows have changes that are not saved"));
     connect(askSaveWaveAction_, &QAction::toggled, this, [this](bool on) { setAskToSaveWaveSetup(on); });
+    setupWaveRestore(file);
     file->addSeparator();
     QAction* openDs = file->addAction(tr("Open &dataset..."), this, [this] { openDatasetDialog(); });
     openDs->setObjectName("openDataset");
@@ -643,6 +644,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         tempFiles_ << QString::fromStdString(f.path);
     }
 
+    enterWaveSetup(lineBreakpointKey(vsimArgs), vsimArgs.isEmpty() ? QString() : vsimArgs.last());
     leaveWaveFile();
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
     store_ = std::make_shared<WaveStore>();
@@ -1030,6 +1032,10 @@ void SimWindow::onBusyChanged(bool busy) {
                 probeStop();
             refreshProcesses();
             refreshBreakpoints();
+        }
+        if (waveSetupPending_) {
+            pollNow(); // the signals of the design
+            restorePendingWaveSetup();
         }
     }
     updateStatus();
@@ -1814,6 +1820,7 @@ void SimWindow::addWaveNotice(const QStringList& words) {
             return;
         }
     }
+    dropRestoredRows();
     if (wave_->addWaveSignals(req.value()) == 0 && !req.value().divider)
         transcript_->appendNote(wave_->lastEditError().isEmpty()
                                     ? tr("** add wave: no signal matches")
@@ -2040,6 +2047,7 @@ void SimWindow::closeEvent(QCloseEvent* e) {
         e->ignore();
         return;
     }
+    storeWaveSetup();
     saveSession();
     pollTimer_.stop();
     session_.stop();
@@ -2309,6 +2317,7 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
     const QString err = wave_->addDataset(dsName, st);
     if (!err.isEmpty())
         return fail(tr("open dataset: %1").arg(err));
+    datasetFiles_.insert(dsName, fi.absoluteFilePath());
     transcript_->appendNote(tr("Dataset %1: %2 (%3 signals); add its signals with add wave %1:/path")
                                 .arg(dsName, path)
                                 .arg(st->signalCount()));
@@ -2321,6 +2330,7 @@ bool SimWindow::closeDataset(const QString& name) {
         lastError_ = tr("no dataset named %1").arg(name);
         return false;
     }
+    datasetFiles_.remove(name);
     transcript_->appendNote(tr("Dataset %1 closed").arg(name));
     return true;
 }

@@ -258,9 +258,9 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
                     skipped << QString::fromStdString(nameOf(r)) + tr(" (not numeric)");
                     continue;
                 }
-                p.query.threshold = threshold;
-                p.query.isSigned =
-                    r.item->radix == Radix::Signed || (r.item->analog.enabled && r.item->analog.isSigned);
+                p.query.threshold = std::ldexp(threshold, fractionBits(r.item->radix));
+                p.query.isSigned = baseRadix(r.item->radix) == Radix::Signed ||
+                                   (r.item->analog.enabled && r.item->analog.isSigned);
                 p.index = numericIndexFor(*data, p.query.isSigned);
             }
         } else if (const auto* bus = dynamic_cast<const BusSource*>(r.source.get())) {

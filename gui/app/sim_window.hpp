@@ -327,7 +327,9 @@ public:
     /// did not save them since. Closing the window, or starting another design, then asks whether to save.
     bool waveSetupUnsaved() const;
     struct WaveSetupAnswer {
-        enum Choice { Save, Discard, Cancel } choice = Cancel;
+        /// Keep: no file; the rows come back with the design (restoreWaveSetups()). With Discard the design
+        /// comes back as it was before.
+        enum Choice { Save, Discard, Cancel, Keep } choice = Cancel;
         bool dontAskAgain = false;
         QString file; ///< where to save; empty: ask
     };
@@ -339,6 +341,14 @@ public:
     void setAskToSaveWaveSetup(bool on);
     bool askToSaveWaveSetup() const;
     static constexpr const char* kAskSaveWaveKey = "wave/askToSaveRows";
+    /// File > Restore the wave window of each design (kept in the settings, on at first): rows, cursors,
+    /// zoom, column widths and datasets are stored when the window closes or another design or waveform file
+    /// is opened, and shown again at the first prompt of the next start. Rows that are there already (the
+    /// startup script added them) stay, and a script that adds rows later replaces the restored ones, so that
+    /// a `do wave.do` out of habit does not double them.
+    bool restoreWaveSetups() const;
+    void setRestoreWaveSetups(bool on);
+    static constexpr const char* kRestoreWaveKey = "wave/restoreSetups";
     /// Starts a simulation chosen by the user: asks about unsaved wave rows first when the design is another
     /// one. False when the user cancelled or it did not start.
     bool startChosenDesign(const QStringList& vsimArgs);
@@ -482,6 +492,13 @@ private:
     void leaveWaveFile();
     /// Datasets count time in the unit of the current waveform: converts those that do not.
     void retimeDatasets();
+    // the wave window of each design (sim_window_wave_restore.cpp)
+    void setupWaveRestore(QMenu* file);
+    static QString waveSetupKeyOf(const QString& what);
+    void enterWaveSetup(const QString& what, const QString& name); ///< a design or file is opened
+    void storeWaveSetup();
+    void restorePendingWaveSetup();
+    void dropRestoredRows(); ///< a script is about to add rows
     // wave setup (sim_window_wave_setup.cpp)
     bool maybeSaveWaveSetup(const QString& question);
     bool confirmDesign(const QStringList& vsimArgs);
@@ -542,6 +559,11 @@ private:
     std::unique_ptr<lvd::wave::LiveReader> reader_;
     bool storeAttached_ = false;
     WaveFile* waveFile_ = nullptr;
+    QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
+    bool waveSetupPending_ = false;        ///< its stored setup is still to be shown
+    bool waveSetupDiscarded_ = false;      ///< the user does not want the present one stored
+    bool waveRowsRestored_ = false;        ///< the rows are the stored ones, not touched since
+    QHash<QString, QString> datasetFiles_; ///< dataset name -> file
     QStringList lastArgs_;
     QString tempDir_;
     QString liveFile_;

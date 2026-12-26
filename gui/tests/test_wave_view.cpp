@@ -262,6 +262,27 @@ private slots:
         QVERIFY(!command(empty, {"wave", "zoom", "full"}).isEmpty());
     }
 
+    void aRestoredViewSurvivesTheLateSizeOfTheWindow() {
+        auto w = make();
+        w->show();           // a hidden widget gets no resize events
+        w->resize(330, 400); // too narrow for the columns
+        w->runViewScript("configure wave -namecolwidth 260\nconfigure wave -valuecolwidth 150\n"
+                         "wave zoom range 200ps 600ps\n");
+        QCOMPARE(w->viewSetup().nameWidth, 260); // what is stored again is not the narrow one
+        QCOMPARE(w->viewSetup().valueWidth, 150);
+        w->resize(1200, 500);
+        QCoreApplication::processEvents();
+        QCOMPARE(w->viewSetup().nameWidth, 260);
+        QVERIFY(std::abs(w->view().startTime - 200) < 1.5);
+        QVERIFY(std::abs(w->view().endTime() - 600) < 1.5);
+        QVERIFY(w->view().widthPx > 700);
+        // Once the user moved the view, a resize keeps the scale as ever.
+        w->zoomBy(2.0);
+        const double scale = w->view().timePerPixel;
+        w->resize(900, 500);
+        QCOMPARE(w->view().timePerPixel, scale);
+    }
+
     void aSavedFormatBringsTheViewBack() {
         auto w = make();
         w->addCursor(300.0);
@@ -399,6 +420,27 @@ private slots:
         QTest::keyClick(edit, Qt::Key_Escape);
         QVERIFY(!edit->isVisible());
         QVERIFY(w->isRowSelected(1));
+    }
+
+    void fixedPointRadix() {
+        auto w = make();
+        w->addCursor(300.0);
+        w->selectRow(1);
+        std::optional<QString> answer = QString("4");
+        w->setTextPrompt([&](const QString&, const QString&, const QString&) { return answer; });
+        const auto choose = [&](const char* name) {
+            std::unique_ptr<QMenu> menu(w->createContextMenu(1));
+            menu->findChild<QAction*>(name)->trigger();
+        };
+        choose("radixSfixed");
+        QCOMPARE(w->displayModel().root().children[1].radix, fixedRadix(true, 4));
+        QCOMPARE(QString::fromStdString(w->rowValueText(1)), QString("0.06"));
+        answer = QString("99");
+        choose("radixUfixed");
+        QCOMPARE(w->displayModel().root().children[1].radix, fixedRadix(true, 4));
+        answer = QString("8");
+        choose("radixUfixed");
+        QCOMPARE(QString::fromStdString(w->rowValueText(1)), QString("0.004"));
     }
 
     void menuActions() {

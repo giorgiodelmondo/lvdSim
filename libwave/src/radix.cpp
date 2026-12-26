@@ -2,13 +2,99 @@
 #include <lvdwave/radix.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
 namespace lvd::wave {
 
+namespace {
+constexpr int kSignedFixed = 64, kUnsignedFixed = 128;
+} // namespace
+
+Radix fixedRadix(bool isSigned, int bits) noexcept {
+    return static_cast<Radix>((isSigned ? kSignedFixed : kUnsignedFixed) +
+                              std::clamp(bits, 1, kMaxFractionBits));
+}
+
+int fractionBits(Radix r) noexcept {
+    const int v = static_cast<int>(r);
+    return v > kUnsignedFixed ? v - kUnsignedFixed : v > kSignedFixed ? v - kSignedFixed : 0;
+}
+
+Radix baseRadix(Radix r) noexcept {
+    const int v = static_cast<int>(r);
+    return v > kUnsignedFixed ? Radix::Unsigned : v > kSignedFixed ? Radix::Signed : r;
+}
+
+std::optional<std::string> fixedToInteger(std::string_view text, int bits) {
+    std::string sign;
+    if (!text.empty() && (text.front() == '-' || text.front() == '+')) {
+        sign = text.front() == '-' ? "-" : "";
+        text.remove_prefix(1);
+    }
+    // All digits as one integer, and how many of them are decimals.
+    std::string digits;
+    std::size_t decimals = 0;
+    bool point = false;
+    for (const char c : text) {
+        if (c == '.' && !point)
+            point = true;
+        else if (c >= '0' && c <= '9') {
+            digits += c;
+            decimals += point ? 1 : 0;
+        } else
+            return std::nullopt;
+    }
+    if (digits.empty() || digits.size() > 400)
+        return std::nullopt;
+    const auto add = [&digits](std::size_t place, int value) { // value (0 to 9) times 10^place
+        for (std::size_t i = place; value != 0; ++i) {
+            if (i >= digits.size())
+                digits.insert(digits.begin(), '0');
+            char& d = digits[digits.size() - 1 - i];
+            const int sum = d - '0' + value;
+            d = static_cast<char>('0' + sum % 10);
+            value = sum / 10;
+        }
+    };
+    for (int k = 0; k < bits; ++k) { // times two
+        int carry = 0;
+        for (std::size_t i = digits.size(); i-- > 0;) {
+            const int v = (digits[i] - '0') * 2 + carry;
+            digits[i] = static_cast<char>('0' + v % 10);
+            carry = v / 10;
+        }
+        if (carry != 0)
+            digits.insert(digits.begin(), static_cast<char>('0' + carry));
+    }
+    if (decimals > 0) {
+        add(decimals - 1, 5); // round to the nearest
+        digits.resize(digits.size() > decimals ? digits.size() - decimals : 0);
+    }
+    const std::size_t first = digits.find_first_not_of('0');
+    if (first == std::string::npos)
+        return "0";
+    return sign + digits.substr(first);
+}
+
 const char* radixName(Radix r) noexcept {
+    if (const int bits = fractionBits(r); bits > 0) {
+        static const auto kNames = [] {
+            std::array<std::array<std::string, kMaxFractionBits + 1>, 2> names;
+            for (std::size_t b = 0; b <= static_cast<std::size_t>(kMaxFractionBits); ++b) {
+                names[0][b] = "ufixed" + std::to_string(b);
+                names[1][b] = "sfixed" + std::to_string(b);
+            }
+            return names;
+        }();
+        return kNames[baseRadix(r) == Radix::Signed ? 1 : 0]
+                     [static_cast<std::size_t>(std::min(bits, kMaxFractionBits))]
+                         .c_str();
+    }
     switch (r) {
         case Radix::Binary: return "binary";
         case Radix::Octal: return "octal";
@@ -34,6 +120,14 @@ bool parseRadix(std::string_view name, Radix& out) noexcept {
     for (const Entry& e : kEntries) {
         if (n == e.name) {
             out = e.r;
+            return true;
+        }
+    }
+    if (n.size() > 6 && (n.rfind("sfixed", 0) == 0 || n.rfind("ufixed", 0) == 0)) {
+        int bits = 0;
+        const auto [end, ec] = std::from_chars(n.data() + 6, n.data() + n.size(), bits);
+        if (ec == std::errc{} && end == n.data() + n.size() && bits >= 1 && bits <= kMaxFractionBits) {
+            out = fixedRadix(n[0] == 's', bits);
             return true;
         }
     }
@@ -104,6 +198,40 @@ std::string magnitudeOfNegative(std::string_view bits) {
     return inv;
 }
 
+// A definite magnitude (MSB first) whose low `frac` bits are the fraction.
+std::string fixedDecimal(std::string_view mag, int frac) {
+    const auto f = static_cast<std::size_t>(frac);
+    std::string whole = mag.size() > f ? unsignedDecimal(mag.substr(0, mag.size() - f)) : "0";
+    std::uint64_t rest = 0;
+    for (const char c : mag.substr(mag.size() > f ? mag.size() - f : 0))
+        rest = (rest << 1) | (isOne(c) ? 1u : 0u);
+    const std::uint64_t mask = (std::uint64_t{1} << frac) - 1;
+    const int places = static_cast<int>(std::ceil(frac * 0.30103)); // 10^-places < 2^-frac
+    std::string decimals;
+    for (int i = 0; i < places; ++i) { // rest * 10 fits: frac <= 60
+        rest *= 10;
+        decimals += static_cast<char>('0' + (rest >> frac));
+        rest &= mask;
+    }
+    if (rest >= (std::uint64_t{1} << (frac - 1))) { // round up, into the whole part if need be
+        std::size_t i = decimals.size();
+        while (i > 0 && decimals[i - 1] == '9')
+            decimals[--i] = '0';
+        if (i > 0) {
+            ++decimals[i - 1];
+        } else {
+            i = whole.size();
+            while (i > 0 && whole[i - 1] == '9')
+                whole[--i] = '0';
+            if (i > 0)
+                ++whole[i - 1];
+            else
+                whole.insert(whole.begin(), '1');
+        }
+    }
+    return whole + "." + decimals;
+}
+
 std::string dominantUnknown(std::string_view bits) {
     bool allZ = true, allU = true;
     for (char c : bits) {
@@ -118,6 +246,14 @@ std::string dominantUnknown(std::string_view bits) {
 std::string formatBits(std::string_view bits, Radix radix) {
     if (bits.empty()) return {};
     if (radix == Radix::Default) radix = bits.size() == 1 ? Radix::Binary : Radix::Hex;
+
+    if (const int frac = fractionBits(radix); frac > 0) {
+        if (!std::all_of(bits.begin(), bits.end(), isDefinite))
+            return dominantUnknown(bits);
+        if (baseRadix(radix) == Radix::Signed && isOne(bits.front()))
+            return "-" + fixedDecimal(magnitudeOfNegative(bits), frac);
+        return fixedDecimal(bits, frac);
+    }
 
     switch (radix) {
         case Radix::Binary:

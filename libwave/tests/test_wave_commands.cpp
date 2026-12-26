@@ -718,3 +718,26 @@ TEST_CASE("delete wave removes the rows of the matching signals only") {
     CHECK(remove(m, {"*"}) == 5);
     CHECK(m.root().children.empty());
 }
+
+TEST_CASE("a fixed point radix in commands and formats") {
+    const Radix s8 = fixedRadix(true, 8);
+    CHECK(parseAddWave({"-radix", "sfixed8", "/x"}).value().radix == s8);
+    CHECK(parseAddWave({"-fraction=8", "-radix", "signed", "/x"}).value().radix == s8);
+    CHECK(parseAddWave({"-fraction=3", "/x"}).value().radix == fixedRadix(false, 3));
+    CHECK_FALSE(parseAddWave({"-fraction=61", "/x"}).ok());
+    CHECK_FALSE(parseAddWave({"-fraction=", "/x"}).ok());
+
+    WaveStore st;
+    st.addSignal(st.addScope(kRootScope, "t"), "x", SignalKind::Logic, 16);
+    DisplayModel m;
+    m.root().children.push_back(DisplayModel::makeSignal("t.x", s8));
+    const std::string script = exportDoScript(m);
+    CHECK(script.find("-radix signed -fraction=8 ") != std::string::npos); // readable for versions without it
+    DisplayModel again;
+    importDoScript(script, again, st);
+    REQUIRE(again.root().children.size() == 1);
+    CHECK(again.root().children[0].radix == s8);
+    const auto layout = DisplayModel::parse(m.serialize());
+    REQUIRE(layout.ok());
+    CHECK(layout.value().root().children[0].radix == s8);
+}

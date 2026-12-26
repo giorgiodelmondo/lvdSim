@@ -1268,13 +1268,21 @@ void WaveWidget::goToTime(double time) {
 // Painting
 
 void WaveWidget::resizeEvent(QResizeEvent*) {
+    fitWantedWidths();
     layoutBars();
     updateGpuGeometry();
     view_.widthPx = waveWidth();
     updateScrollBar();
     if (follow_)
         pinToEnd();
-    else
+    else if (restoredRange_ && holdRange_ && view_.startTime == restoredRange_->first.startTime &&
+             view_.timePerPixel == restoredRange_->first.timePerPixel) {
+        const auto range = restoredRange_->second; // the window got its size after the view was restored
+        view_.fit(range.first, range.second);
+        clampView();
+        restoredRange_ = {view_, range};
+        emitViewChanged();
+    } else
         updateHBar();
     update();
 }
@@ -1736,6 +1744,7 @@ void WaveWidget::mouseMoveEvent(QMouseEvent* e) {
         emitViewChanged();
         break;
     case Drag::NameSplitter:
+        wantedNameWidth_ = 0;
         nameWidth_ = std::clamp(pos.x(), 80, std::max(80, width() / 2));
         if (editor_ != nullptr)
             positionEditor();
@@ -1749,6 +1758,7 @@ void WaveWidget::mouseMoveEvent(QMouseEvent* e) {
         update();
         break;
     case Drag::ValueSplitter:
+        wantedValueWidth_ = 0;
         valueWidth_ = std::clamp(pos.x() - nameWidth_, 40, std::max(40, width() / 3));
         layoutBars();
         updateGpuGeometry();
@@ -2022,6 +2032,24 @@ QMenu* WaveWidget::createContextMenu(int row) {
                     Radix::Default}) {
         QAction* a = radix->addAction(QString::fromLatin1(radixName(r)));
         connect(a, &QAction::triggered, this, [this, r] { setRadixForSelection(r); });
+    }
+    radix->addSeparator();
+    for (const bool isSigned : {true, false}) {
+        QAction* a = radix->addAction(isSigned ? tr("Signed fixed point...") : tr("Unsigned fixed point..."));
+        a->setObjectName(isSigned ? "radixSfixed" : "radixUfixed");
+        const int now =
+            row >= 0 && row < rowCount() ? fractionBits(rows_[static_cast<std::size_t>(row)].item->radix) : 0;
+        connect(a, &QAction::triggered, this, [this, isSigned, now] {
+            const auto text =
+                promptText(tr("Fixed point"), tr("Fraction bits (1 to %1):").arg(kMaxFractionBits),
+                           QString::number(now > 0 ? now : 8));
+            bool ok = false;
+            const int bits = text ? text->trimmed().toInt(&ok) : 0;
+            if (ok && bits >= 1 && bits <= kMaxFractionBits)
+                setRadixForSelection(fixedRadix(isSigned, bits));
+            else if (text)
+                emit editRejected(tr("Fraction bits must be a number from 1 to %1").arg(kMaxFractionBits));
+        });
     }
 
     QMenu* color = menu->addMenu(tr("Color"));
