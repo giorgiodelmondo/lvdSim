@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdint>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -578,16 +579,17 @@ std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args
 // Scripts
 
 // True when a script, or one it runs with do or source under a literal name, may use `transcript file`.
-bool mentionsTranscriptFile(const std::string& script, const Context& ctx, int depth = 0) {
+bool mentionsTranscriptFile(const std::string& script, const Context& ctx, std::set<std::string>& seen) {
     static const std::regex transcript(R"(\btranscript\s+file\b)");
     static const std::regex nested(R"((?:^|[\n;{\[])\s*(?:do|source)\s+([^\s;{}"$\[\]]+))");
     if (std::regex_search(script, transcript))
         return true;
-    if (depth >= 8)
-        return false;
     for (std::sregex_iterator it(script.begin(), script.end(), nested), end; it != end; ++it) {
-        const auto text = ctx.readFile((*it)[1].str());
-        if (text && mentionsTranscriptFile(*text, ctx, depth + 1))
+        const std::string name = (*it)[1].str();
+        if (!seen.insert(name).second)
+            continue;
+        const auto text = ctx.readFile(name);
+        if (text && mentionsTranscriptFile(*text, ctx, seen))
             return true;
     }
     return false;
@@ -609,8 +611,10 @@ void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan
     int commandFiles = 0;
     for (const std::string& arg : doArgs) {
         const auto text = ctx.readFile(arg);
-        if (!gui && !ctx.compatTcl.empty() && mentionsTranscriptFile(text.value_or(arg), ctx))
-            plan.transcriptRequests = true;
+        if (!gui && !ctx.compatTcl.empty() && !plan.transcriptRequests) {
+            std::set<std::string> seen;
+            plan.transcriptRequests = mentionsTranscriptFile(text.value_or(arg), ctx, seen);
+        }
         if (text) {
             userScripts.push_back(arg);
             continue;

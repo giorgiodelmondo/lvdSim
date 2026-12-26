@@ -630,7 +630,7 @@ namespace eval ::lvd {
             set field [lindex [split [string range $element [string length $path]+1 end] /] 0]
             if {$field ni $names} { lappend names $field }
         }
-        if {$names eq {} || "$path/" in [instances]} { error "not a record" }
+        if {$names eq {} || [dict exists [instances] "$path/"]} { error "not a record" }
         set out {}
         foreach field $names {
             if {[catch {nativeExamine {*}$opts $path/$field} value]} { set value [examineRecord $opts $path/$field] }
@@ -1727,13 +1727,13 @@ namespace eval ::lvd {
     variable instanceList {}
 
     # The regions of the design that are instances, blocks or generate iterations. For the kernel a record signal
-    # is a region, too; it has no design unit.
+    # is a region, too; it has no design unit. As a dictionary, which finds one of many at once.
     proc instances {} {
         variable instanceList
         if {$instanceList eq {}} {
             foreach region [nativeFind regions /*] {
                 if {[catch {::describe -location $region} about] || [dict exists $about unit]} {
-                    lappend instanceList $region
+                    dict set instanceList $region {}
                 }
             }
         }
@@ -1805,15 +1805,15 @@ proc find {args} {
             if {!$recursive} {
                 # Below an instance that the last part of the pattern matched. An element of a record is not.
                 set parts [split [string trimright $name /] /]
-                if {[llength $parts] > $depth + 1 && "[join [lrange $parts 0 $depth] /]/" in $instances} { continue }
+                if {[llength $parts] > $depth + 1 && [dict exists $instances "[join [lrange $parts 0 $depth] /]/"]} { continue }
             }
             if {$modes ne {} && (![dict exists $modeOf $name] || [dict get $modeOf $name] ni $modes)} { continue }
-            if {$what eq "regions" && $name ne "/" && $name ni $instances} { continue }
+            if {$what eq "regions" && $name ne "/" && ![dict exists $instances $name]} { continue }
             if {$trim && $name ne "/"} { set name [string trimright $name /] }
-            if {$name ni $found} { lappend found $name }
+            dict set found $name {}
         }
     }
-    return $found
+    return [dict keys $found]
 }
 
 # --- conditions --------------------------------------------------------------------------------
