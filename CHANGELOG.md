@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 - Verilog code that was refused: functions of packages with an assignment pattern with member names (`'{valid: 1'b1, data: v}`), the same functions
   in constant expressions, members of constant structures as constants (`logic [K.width:0]`), `case` generate without the word `generate`, and
   generate branches that are not chosen but are not valid with the parameters of the instance.
+- `@(a & b)` and `@(v[k])` with a variable index continued at every change of an operand, also when the value of the expression stayed the same.
+  `@(posedge (a & b))` stopped with an internal error, and `@(posedge v[k])` used the first value of `k` for the whole simulation.
 - An input port connected to a variable saw values that an `always_comb` assigns on the way to the final one: extra events, and an endless loop
   of delta cycles between two modules that answer each other.
 - Verilog system tasks in a second instance of a module printed the values of the first.

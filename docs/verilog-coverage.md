@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 198); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 199); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -251,6 +251,9 @@ the end of the time step. A port of type `event` is the same event as the one it
 element is selected again when `k` changes; it cannot be part of a list (`@(e[k] or f)`). Events as arguments of subroutines, assignments and
 comparisons of events, and `->> @(...)` are refused. Events are not written to wave files.
 
+**Expressions in event controls.** `@(a & b)`, `@(v[k])` and `@(posedge (a & b))` compare the value of the expression before and after a change of its operands.
+An expression that changes and returns to its value within a time step, before the process runs, does not wake it up.
+
 **Forks.** Each statement of a fork is a process. Local variables of the block or subroutine around it are shared with it and live as long as one of them
 runs; an `automatic` variable declared in the fork gets its value when the fork starts. `disable` of a block outside of the fork works through forks that
 end with `join`; through `join_any` and `join_none` it is refused. `disable fork` and `wait fork` act on the processes started by the calling one. At
@@ -268,7 +271,6 @@ What does not work:
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` and `string'` casts, `localparam string`, `%p`, `$dumpports`, `$system`.
 - Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, concurrent assertions, covergroups, DPI.
-- `@(v[k])` with a variable index and `@(a & b)` also wake up when another bit of `v`, `a` or `b` changes and the value of the expression does not.
 - An integer is assigned to an enum without a cast and without a message.
 - `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
   and two-state types are not written.
