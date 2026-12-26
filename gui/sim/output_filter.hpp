@@ -31,9 +31,10 @@ struct FilteredOutput {
 /// markers 0x01 0x02, uses CR LF, and the command compatibility layer reports GUI relevant commands (add
 /// wave) as lines starting with "@@lvd " followed by a Tcl list. Those lines are removed from the text and
 /// returned as notices. Lines that start with {"v": are replies of the `-json` commands and are returned
-/// separately too, with the number of the prompt they follow. The echo of a quiet command (shell_queries.hpp)
-/// is dropped together with its prompt, so that the text is the same as without the command. Chunks may end
-/// anywhere, even inside such a line.
+/// separately too, with the number of the prompt they follow. Both can also stand after text that the design
+/// wrote without a line end. The echo of a quiet command (shell_queries.hpp) is dropped together with its
+/// prompt, so that the text is the same as without the command. Chunks may end anywhere, even inside such a
+/// line.
 class OutputFilter {
 public:
     FilteredOutput feed(const QByteArray& chunk);
@@ -44,7 +45,11 @@ public:
     static const QByteArray& rawPrompt();
 
 private:
-    QByteArray pending_;   ///< a partial line that might still turn out to be a notice or a reply
+    /// What the part of the present line that was already shown ends with.
+    enum class LineState { Start, Text, Prompt, Command };
+
+    QByteArray pending_; ///< a partial line that might still turn out to be a notice or a reply
+    LineState lineState_ = LineState::Start;
     int promptsTotal_ = 0; ///< prompts seen since the start
     int hiddenPrompts_ = 0; ///< prompts still to come that are not shown: they follow a quiet command
 };

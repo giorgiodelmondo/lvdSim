@@ -97,6 +97,32 @@ private slots:
         }
     }
 
+    void aQuietCommandAfterAnUnfinishedLineOfTheDesign() {
+        const QByteArray quiet = quietCommand("examine -json /a").toUtf8();
+        const QByteArray reply = "{\"v\":1,\"value\":1}\r\n";
+        const QByteArray all = kPrompt + "run 1 ns\r\nabc" + kPrompt + quiet + "\r\n" + reply + kPrompt +
+                               quiet + "\r\n" + reply + kPrompt + "puts x\r\nx\r\n" + kPrompt;
+        for (qsizetype cut = 0; cut <= all.size(); ++cut) {
+            OutputFilter f;
+            const auto a = f.feed(all.left(cut)), b = f.feed(all.mid(cut));
+            QCOMPARE(a.text + b.text, QString("% run 1 ns\nabc% puts x\nx\n% "));
+            QCOMPARE(a.prompts + b.prompts, 5);
+            QCOMPARE(int(a.replies.size() + b.replies.size()), 2);
+            QCOMPARE((a.replies.empty() ? b.replies[0] : a.replies[0]).prompt, 2);
+        }
+        OutputFilter f; // byte by byte
+        QString text;
+        for (const char c : all)
+            text += f.feed(QByteArray(1, c)).text;
+        QCOMPARE(text, QString("% run 1 ns\nabc% puts x\nx\n% "));
+    }
+
+    void aQuietPrefixInOtherTextStays() {
+        OutputFilter f;
+        QCOMPARE(f.feed(kPrompt + "puts {set ::lvdsim_quiet 1;}\r\nabc set ::lvdsim_quiet 1;\r\n").text,
+                 QString("% puts {set ::lvdsim_quiet 1;}\nabc set ::lvdsim_quiet 1;\n"));
+    }
+
     void quietQuoting() {
         QVERIFY(!quietCommand("examine {/a}").contains(QLatin1Char('\n')));
         QCOMPARE(tclWord("a b"), QString("{a b}"));

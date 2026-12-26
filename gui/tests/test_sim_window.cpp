@@ -683,7 +683,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         QPlainTextEdit* view = w.transcript()->textView();
         const QTextBlock block =
-            view->document()->findBlock(w.transcript()->text().indexOf("** Warning: 20ns"));
+            view->document()->findBlock(w.transcript()->text().lastIndexOf("** Warning: 20ns"));
         QTextCursor c(block);
         c.setPosition(block.position() + 15);
         QTest::mouseClick(view->viewport(), Qt::LeftButton, {},
