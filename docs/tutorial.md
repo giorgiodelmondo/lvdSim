@@ -535,15 +535,15 @@ Type any Tcl or simulator command in the line at the bottom of the window. The c
 `mixed_language` session with `--send` (the transcript text is exactly what the program saved):
 
 ```
-% run -json 500 ns
+% run 500 ns
 # Paused at 500 ns, delta 2
 % examine /events
 "00000001"
 % force /rst '1'
-% run -json 100 ns
+% run 100 ns
 # Paused at 600 ns, delta 1
 % noforce /rst
-% run -json 100 ns
+% run 100 ns
 # Paused at 700 ns, delta 2
 % examine /avg
 "00101001"
@@ -780,6 +780,7 @@ and in the transcript (or with `--send` from a script):
 `/dut/state == ERROR and /dut/count > 5`. It can also run commands (`puts "at $now: [examine /dut/count]"`), and go on when **End the run** is
 not checked. The status bar then says `Condition 3 at 245 ns`, the transcript which condition it was. A condition that is true
 already acts when it becomes true the next time. Conditions typed as `when {...} {...}` join the list, `nowhen` removes them.
+Conditions and breakpoints set by a script (`-do`, `do`, `source`) are listed, too, but not kept: the script sets them again.
 The check box switches a condition off and on, a double-click edits it. Conditions are kept with the design like line
 breakpoints and are set before the startup script runs. One the simulator refuses (a misspelt name) says why in the Status column.
 
@@ -837,7 +838,8 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   and **Step time** are disabled then; typed, the kernel's error appears in the transcript and the status bar). **Run -all**, `run`
   and `run -continue` resume. `examine`, `describe`, `processes`, `breakpoint` and other commands work as usual.
 - **Values in the text**: rest the pointer on a name in the Source dock to see its value: a variable of the selected frame, else a signal,
-  constant or generic of the process's instance or of one around it. When nothing is stopped the instance selected in **Sim** counts, if the file is used
+  constant or generic of the process's instance; blocks and generate statements around the process count, the instances around it do not (their
+  names are not visible there). When nothing is stopped the instance selected in **Sim** counts, if the file is used
   by several.
 - **Call Stack** (a tab next to Processes and Breakpoints): the frames of the stopped process, innermost first. Select a frame to see
   where it is: the Source dock moves to the call with a **green arrow**, and Locals shows the variables of that frame.
@@ -854,16 +856,16 @@ inserts `-json` into `run` and `step` and summarises the reply, its own `stack -
 ```
 % breakpoint add tb.vhd:28
 1
-% run -json
+% run
 # Breakpoint 1: /accumulate stopped at tb.vhd:28 (now 2 ns, delta 0)
-% step -json -over
+% step -over
 # Step: /accumulate stopped at tb.vhd:29 (now 2 ns, delta 0)
 % stack
 {level 0 kind procedure name publish symbol WORK.TB.PUBLISH(sJII) file tb.vhd line 29} {level 1 kind process name /accumulate ...}
 % locals
 {name s kind parameter type BIT value {}} {name value kind parameter type INTEGER value 3} ... {name pulses kind variable type INTEGER value 1}
 % breakpoint delete all
-% run -json
+% run
 ```
 
 In a batch script (`vsim -c`) the shell prints `breakpoint 1 in /accumulate at tb.vhd:28` and then reads commands from standard input;

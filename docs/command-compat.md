@@ -417,8 +417,8 @@ passes them over and names them at its end.
   `breakpoint add 50 ns` works too and the list follows.
 - **Step delta** and **Step time** (toolbar and Simulation menu) send `step -delta` and `step -time`: one simulation
   cycle, or the rest of the time step. These are simulation cycles, not source lines.
-- `run` and `step` typed in the transcript or sent by the GUI go to the kernel with `-json` inserted (the transcript
-  shows `run -json 10 ns`), so the GUI can read the stop reason; the reply itself is replaced by a one-line summary.
+- `run` and `step` typed in the transcript or sent by the GUI go to the kernel with `-json` inserted, so the GUI can
+  read the stop reason; the transcript shows the command without it (`run 10 ns`) and a one-line summary instead of the reply.
   Other `-json` replies typed by the user are printed as they are. A reply that is not valid JSON or has an unknown
   `"v"` is shown in the transcript and otherwise ignored.
 - The layout (which docks are visible and where) is saved in the session file. The layout format has a version;
@@ -435,7 +435,10 @@ passes them over and names them at its end.
   written to the transcript as `> force ...`.
 - Line breakpoints with properties are sent as `breakpoint add -condition c -hits n -command s file:line`, conditions as
   `when {condition} {script}`. They are kept per design under `debug/lineBreakpoints/<hash>` and `debug/conditions/<hash>`, the Watch list under
-  `debug/watch/<hash>`, and sent before the startup script. `when` and `nowhen` typed in the transcript are merged into the list. A
+  `debug/watch/<hash>`, and sent before the startup script. `when` and `nowhen` typed in the transcript are merged into the list. What a
+  script sets (`-do`, `do`, `source`) is listed but not stored, because the script sets it again at the next start; only Restart in a new process,
+  which does not run the script again, sends it once more. The commands of a typed `bp file line {commands}` or `breakpoint add -command` are kept
+  when they are in braces and the line holds nothing else to evaluate (`;`, `$`, `[`); otherwise the breakpoint is kept without its commands. A
   simulator without these commands refuses them: the entry says so in the Breakpoints dock and stays for later.
 - **Run to cursor** sends `run @<time>`.
 
@@ -445,7 +448,8 @@ passes them over and names them at its end.
   kernel matches it against the path given at analysis; a path is used when two processes come from files of the same name). Line
   breakpoints are kept in the settings per design (working directory and top unit, key `debug/lineBreakpoints/<hash>`) and sent before
   the startup script at every start and restart. Disabled ones are deleted in the kernel and added again when enabled. Typed
-  `breakpoint add|delete` is merged into the list after the command (`breakpoint list -json`).
+  `breakpoint add|delete` is merged into the list after the command (`breakpoint list -json`). Breakpoints set in the GUI appear in the transcript as
+  `> breakpoint add <file>:<line>`, those kept from an earlier session are sent without a line there.
 - A `run` or `step` reply with status `stopped` (or, after a script, a quiet `stack -json` probe) puts the GUI in the stopped state:
   Source marker on the line, `Stopped at file:line in /process` in the status bar, `stack -json` into Call Stack and
   `locals -frame n -json` into Locals for the selected frame.
