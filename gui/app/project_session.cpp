@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/project_session.hpp"
 
+#include "app/file_writer.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 #include <QThread>
 
 #include <algorithm>
@@ -89,9 +90,8 @@ bool ProjectSession::open(const QString& path) {
         setError(q(lp.error));
         return false;
     }
-    const std::string text = lvd::tools::readTextFile(lp.path).value_or("");
     close();
-    text_ = text;
+    text_ = lp.text;
     project_ = lp.project;
     path_ = q(lp.path);
     dir_ = q(lp.dir);
@@ -154,22 +154,34 @@ bool ProjectSession::save(bool overwrite) {
                      .arg(QDir::toNativeSeparators(path_)));
         return false;
     }
-    const std::string text = proj::updateProjectText(text_, project_);
-    QSaveFile f(path_);
-    f.setDirectWriteFallback(true); // a folder that only lets the file itself be written
-    const QByteArray bytes = QByteArray::fromStdString(text);
-    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
-        setError(tr("cannot write %1: %2").arg(QDir::toNativeSeparators(path_), f.errorString()));
+    if (!write(path_, project_))
+        return false;
+    written();
+    return true;
+}
+
+bool ProjectSession::write(const QString& path, const proj::Project& project) {
+    bool rewritten = false;
+    const std::string text = proj::updateProjectText(text_, project, &rewritten);
+    if (const QString why = replaceFile(path, QByteArray::fromStdString(text)); !why.isEmpty()) {
+        setError(tr("cannot write %1: %2").arg(QDir::toNativeSeparators(path), why));
         return false;
     }
+    if (rewritten)
+        emit message(tr("** Warning: %1 was written anew: the changes do not fit into the text it had, and "
+                        "its comments are lost")
+                         .arg(QDir::toNativeSeparators(path)));
     text_ = text;
+    return true;
+}
+
+void ProjectSession::written() {
     overridden_.reset();
     modified_ = false;
     watch();
     emit projectChanged();
     if (std::exchange(toldChanged_, false))
         emit diskChanged();
-    return true;
 }
 
 bool ProjectSession::saveAs(const QString& path) {
@@ -177,6 +189,7 @@ bool ProjectSession::saveAs(const QString& path) {
         return false;
     const QString abs = QFileInfo(path).absoluteFilePath();
     const QString newDir = QFileInfo(abs).absolutePath();
+    proj::Project project = project_; // nothing changes here unless the file was written
     if (QDir(newDir) != QDir(dir_)) {
         // Project paths are relative to the project file: rewrite them for the new directory.
         auto rebase = [&](std::string& p) {
@@ -184,7 +197,7 @@ bool ProjectSession::saveAs(const QString& path) {
                 return;
             p = QDir(newDir).relativeFilePath(QDir(dir_).absoluteFilePath(q(p))).toStdString();
         };
-        for (proj::Library& l : project_.libraries) {
+        for (proj::Library& l : project.libraries) {
             rebase(l.path);
             for (proj::SourceFile& f : l.files) {
                 rebase(f.path);
@@ -192,19 +205,23 @@ bool ProjectSession::saveAs(const QString& path) {
                     rebase(d);
             }
         }
-        for (proj::Test& t : project_.tests)
+        for (proj::Test& t : project.tests)
             rebase(t.doScript);
-        rebase(project_.settings.libraryRoot);
-        rebase(project_.settings.regressionDir);
-        for (std::string& d : project_.settings.libraryFolders)
+        rebase(project.settings.libraryRoot);
+        rebase(project.settings.regressionDir);
+        for (std::string& d : project.settings.libraryFolders)
             rebase(d);
-        for (auto& [name, d] : project_.settings.mappings)
+        for (auto& [name, d] : project.settings.mappings)
             rebase(d);
     }
+    if (!write(abs, project))
+        return false;
+    project_ = std::move(project);
     path_ = abs;
     dir_ = newDir;
     refreshStatus();
-    return save(true);
+    written();
+    return true;
 }
 
 void ProjectSession::close() {

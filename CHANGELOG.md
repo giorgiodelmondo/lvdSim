@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows
 - `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
 - `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
+- GUI: opening a project in another folder reads the library mappings of `lvdsim.ini` in that folder, as the tools do there; the mappings
+  of the folder the program was started in no longer apply.
 
 ### Fixed
 - GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.

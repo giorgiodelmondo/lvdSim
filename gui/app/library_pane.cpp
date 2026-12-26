@@ -13,7 +13,7 @@ namespace {
 
 constexpr int kUnitRole = Qt::UserRole;     // "library.unit" on unit rows and their architecture rows
 constexpr int kArchRole = Qt::UserRole + 1; // the architecture name on architecture rows
-constexpr int kLibRole = Qt::UserRole + 2;  // the library name on library rows
+constexpr int kLibRole = Qt::UserRole + 2;  // the library name, on every row
 
 } // namespace
 
@@ -59,6 +59,7 @@ void LibraryPane::setLibraries(const std::vector<lvd::tools::LibraryInfo>& libra
                                      ? tr("elaborated")
                                      : (u.architectures.empty() ? tr("entity or package") : tr("entity")));
             unitItem->setData(0, kUnitRole, id);
+            unitItem->setData(0, kLibRole, QString::fromStdString(lib.name));
             ++units_;
 
             for (const std::string& a : u.architectures) {
@@ -66,6 +67,7 @@ void LibraryPane::setLibraries(const std::vector<lvd::tools::LibraryInfo>& libra
                 archItem->setText(0, QString::fromStdString(a));
                 archItem->setText(1, tr("architecture"));
                 archItem->setData(0, kUnitRole, id);
+                archItem->setData(0, kLibRole, QString::fromStdString(lib.name));
                 archItem->setData(0, kArchRole, QString::fromStdString(a));
             }
         }
@@ -101,10 +103,8 @@ QMenu* LibraryPane::createContextMenu(QTreeWidgetItem* item) {
     view->setEnabled(why.isEmpty());
     view->setToolTip(why);
     connect(view, &QAction::triggered, this, [this, unit, arch] { emit viewSourceRequested(unit, arch); });
-    const QString lib = !unit.isEmpty() ? unit.section(QLatin1Char('.'), 0, 0)
-                        : item          ? item->data(0, kLibRole).toString()
-                                        : QString();
-    const QString name = unit.section(QLatin1Char('.'), 1);
+    const QString lib = item ? item->data(0, kLibRole).toString() : QString();
+    const QString name = unit.mid(lib.size() + 1); // the name of a library can have dots
     const auto add = [&](const QString& text, const char* action, bool needsUnit) {
         QAction* a = menu->addAction(text);
         a->setObjectName(action);
