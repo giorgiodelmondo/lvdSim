@@ -78,6 +78,9 @@ public:
     void appendReal(Time t, double v);
     void appendText(Time t, std::string_view s);
 
+    /// Removes the last change if it repeats the value of the one before it. True if it did.
+    bool dropRepeatedLast();
+
     /// Removes every change; name, kind, width and direction stay. generation() goes up, which tells incremental
     /// readers of the changes (indexes, expressions, comparisons) to start again.
     void clearChanges();

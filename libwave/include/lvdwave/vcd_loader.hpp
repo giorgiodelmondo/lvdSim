@@ -26,9 +26,13 @@ struct LoadReport {
 /// and not with the text; time is linear in the file size. A vector gets its range in the name
 /// ("count[7:0]"), as in FST files; two variables with one identifier share their data (alias).
 ///
-/// A file cut in the middle of the value changes (a simulation that was killed) loads up to the cut, with a
-/// warning. An error is returned, with the line, for what cannot be trusted: no or unfinished declarations,
-/// a declaration that cannot be read, times that go back, a port dump (extended VCD), text that is no VCD.
+/// A file cut in the middle of the value changes (a simulation that was killed, or that still writes) loads
+/// up to the cut, with a warning; a last word without a line end or blank after it counts as cut. Values
+/// repeated by $dumpall and its like are no changes. Loaded with a warning are also: no $timescale, scopes
+/// without a name, an identifier declared with two types, string values with blanks, reals and times out of
+/// range (nothing after such a time is read). An error is returned, with the line, for what cannot be
+/// trusted: no or unfinished declarations, a declaration that cannot be read, times that go back, a port dump
+/// (extended VCD), text that is no VCD.
 Result<WaveStore> loadVcd(const std::string& path, LoadReport* report = nullptr);
 
 enum class WaveFileFormat { Unknown, Fst, Vcd };

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -90,6 +91,23 @@ public:
         pos_ = end;
         return w;
     }
+
+    /// The text from here to the line end, and whether there is a line end. Valid until the next call; what
+    /// was used of it is taken with skip().
+    std::pair<std::string_view, bool> restOfLine() {
+        std::size_t end = pos_;
+        for (;;) {
+            while (end < len_ && buf_[end] != '\n')
+                ++end;
+            if (end < len_)
+                return {std::string_view(buf_.data() + pos_, end - pos_), true};
+            const std::size_t have = end - pos_;
+            if (!fill(pos_))
+                return {std::string_view(buf_.data() + pos_, len_ - pos_), false};
+            end = pos_ + have;
+        }
+    }
+    void skip(std::size_t n) noexcept { pos_ += n; }
 
     std::uint64_t line() const noexcept { return line_; }
     std::uint64_t bytes() const noexcept { return bytes_; }
@@ -182,6 +200,31 @@ std::optional<int> unitExponent(std::string_view unit) {
     return std::nullopt;
 }
 
+/// What a decimal number outside the range of a double stands for: std::from_chars says only that it is
+/// outside.
+double realOutOfRange(std::string_view s) {
+    const bool negative = s.starts_with('-');
+    if (negative)
+        s.remove_prefix(1);
+    const std::size_t e = s.find_first_of("eE");
+    long long exponent = 0;
+    if (e != std::string_view::npos) {
+        std::string_view x = s.substr(e + 1);
+        if (x.starts_with('+'))
+            x.remove_prefix(1);
+        if (std::from_chars(x.data(), x.data() + x.size(), exponent).ec != std::errc{})
+            exponent = x.starts_with('-') ? -1'000'000'000'000 : 1'000'000'000'000;
+        s = s.substr(0, e);
+    }
+    // The decimal exponent of the first digit that is not zero.
+    const std::size_t point = std::min(s.find('.'), s.size());
+    const std::size_t digit = std::min(s.find_first_of("123456789"), s.size());
+    exponent += digit < point ? static_cast<long long>(point - digit) - 1
+                              : static_cast<long long>(point) - static_cast<long long>(digit);
+    const double v = exponent > 0 ? std::numeric_limits<double>::infinity() : 0.0;
+    return negative ? -v : v;
+}
+
 class VcdParser {
 public:
     VcdParser(std::FILE* f, const std::string& path)
@@ -257,18 +300,26 @@ private:
                 return fail(first ? "this is not a VCD file (it starts with " + quoted(key) + ")"
                                   : "expected a declaration, found " + quoted(key));
             first = false;
-            if (key == "$enddefinitions")
+            if (key == "$enddefinitions") {
+                if (!haveTimescale_)
+                    note("no $timescale in the file, the times are taken as femtoseconds");
                 return skip("$enddefinitions");
+            }
             if (key == "$timescale") {
                 if (!words(w, "$timescale") || !timescale(w))
                     return false;
+                haveTimescale_ = true;
             } else if (key == "$scope") {
                 if (!words(w, "$scope"))
                     return false;
-                if (w.size() < 2)
-                    return fail("$scope needs a type and a name");
-                // Escaped identifiers can hold no blank, so the name is one word.
-                enterScope(w[1], scopeType(w[0]));
+                const int type = w.empty() ? 0 : scopeType(w[0]);
+                if (w.size() < 2) { // each one is a scope of its own: nothing tells which are the same
+                    note("$scope without a name, called unnamed");
+                    ++unnamed_;
+                    enterScope("unnamed" + (unnamed_ > 1 ? "_" + std::to_string(unnamed_) : ""), type);
+                } else { // escaped identifiers can hold no blank, so the name is one word
+                    enterScope(w[1], type);
+                }
             } else if (key == "$upscope") {
                 if (!skip("$upscope"))
                     return false;
@@ -337,10 +388,22 @@ private:
             ids_.set(w[2], store_.addSignal(scope_, std::move(name), kind, width));
             return true;
         }
-        const Signal& target = store_.signal(known);
-        if (target.kind() != kind || (kind == SignalKind::Logic && target.width() != width))
-            return fail("identifier " + quoted(w[2]) + " is declared twice with different types");
-        store_.addAlias(scope_, std::move(name), known);
+        const auto fits = [&](SignalId id) {
+            const Signal& s = store_.signal(id);
+            return s.kind() == kind && (kind != SignalKind::Logic || s.width() == width);
+        };
+        if (fits(known)) {
+            store_.addAlias(scope_, std::move(name), known);
+            return true;
+        }
+        // One identifier, two types: each variable takes the values in its own width.
+        std::vector<SignalId>& twins = twins_[known];
+        if (const auto it = std::find_if(twins.begin(), twins.end(), fits); it != twins.end()) {
+            store_.addAlias(scope_, std::move(name), *it);
+            return true;
+        }
+        note("identifier " + quoted(w[2]) + " is declared twice with different types or sizes");
+        twins.push_back(store_.addSignal(scope_, std::move(name), kind, width));
         return true;
     }
 
@@ -354,10 +417,16 @@ private:
             if (c == '#') {
                 Time t = 0;
                 const auto [end, ec] = std::from_chars(w.data() + 1, w.data() + w.size(), t);
-                if (in_.lastWordOpen() && (end == w.data() + 1 || t < now_)) {
+                if (in_.lastWordOpen()) { // "#12" may have been "#1200"
                     cutHere();
                     break;
                 }
+                if (ec == std::errc::result_out_of_range && end == w.data() + w.size()) {
+                    note("time " + quoted(w) +
+                         " is beyond the range of 64 bits, what comes before it is shown");
+                    break;
+                }
+                inDump_ = false; // some writers leave out the $end of $dumpvars
                 if (ec != std::errc{} || end != w.data() + w.size())
                     return fail("bad time " + quoted(w));
                 if (t < now_)
@@ -376,8 +445,12 @@ private:
                     return fail("port dumps (extended VCD) are not supported");
                 } else if (w == "$var" || w == "$scope") {
                     return fail("a declaration after $enddefinitions");
+                } else {
+                    // The values in $dumpvars, $dumpall, $dumpon and $dumpoff count, but they are the present
+                    // ones: only those that differ are changes.
+                    inDump_ = w.starts_with("$dump");
                 }
-                continue; // $dumpvars, $dumpall, $dumpon, $dumpoff and their $end: the values in them count
+                continue;
             }
             if (!change(w, c))
                 return false;
@@ -398,48 +471,96 @@ private:
         case 's':
         case 'S': {
             value_.assign(w.substr(1));
+            if ((c == 's' || c == 'S') && !in_.lastWordOpen() && !textWithBlanks())
+                return cutHere();
             const std::string_view id = in_.next();
+            if (in_.lastWordOpen()) // "\"" may have been "\"#", another variable
+                return cutHere();
             const SignalId s = ids_.find(id);
             if (s == kNoSignal) {
-                if (id.empty() || in_.lastWordOpen())
+                if (id.empty())
                     return cutHere();
                 note("value of an undeclared identifier");
                 return true;
             }
-            return vectorChange(store_.mutableSignal(s), c);
+            return vectorChange(s, c);
         }
         default:
             break;
         }
         if (std::strchr("01xXzZuUwWlLhH-", c) == nullptr)
             return fail("unexpected " + quoted(w));
+        if (in_.lastWordOpen())
+            return cutHere();
         const SignalId s = ids_.find(w.substr(1));
         if (s == kNoSignal) {
-            if (in_.lastWordOpen())
-                return cutHere();
             if (w.size() < 2)
                 return fail("a value without identifier");
             note("value of an undeclared identifier");
             return true;
         }
-        Signal& sig = store_.mutableSignal(s);
-        if (sig.kind() != SignalKind::Logic) {
-            note("a value that does not fit the type of its variable");
-            return true;
-        }
-        stamp();
-        sig.appendLogic(now_, w.substr(0, 1));
+        store(s, SignalKind::Logic, [&](Signal& sig) { sig.appendLogic(now_, w.substr(0, 1)); });
         return true;
     }
 
-    bool vectorChange(Signal& sig, char c) {
+    /// Gives a value to the variables of an identifier that are of this kind.
+    template <typename Append>
+    void store(SignalId id, SignalKind kind, Append append) {
+        bool taken = false;
+        const auto give = [&](SignalId s) {
+            Signal& sig = store_.mutableSignal(s);
+            if (sig.kind() != kind)
+                return;
+            taken = true;
+            append(sig);
+            if (inDump_)
+                sig.dropRepeatedLast();
+        };
+        give(id);
+        if (!twins_.empty())
+            if (const auto it = twins_.find(id); it != twins_.end())
+                std::for_each(it->second.begin(), it->second.end(), give);
+        if (taken)
+            stamp();
+        else
+            note("a value that does not fit the type of its variable");
+    }
+
+    /// A string value may hold blanks ("sa b c !"): the identifier is then the last word of the line. Adds
+    /// the words before it to value_; false when the file ends inside the line.
+    bool textWithBlanks() {
+        const auto [line, ended] = in_.restOfLine();
+        if (!ended)
+            return false;
+        const auto trimmed = [](std::string_view s) {
+            while (!s.empty() && isSpace(s.back()))
+                s.remove_suffix(1);
+            return s;
+        };
+        const std::string_view text = trimmed(line);
+        std::size_t last = text.size();
+        while (last > 0 && !isSpace(text[last - 1]))
+            --last;
+        std::size_t first = 0;
+        while (first < text.size() && isSpace(text[first]))
+            ++first;
+        // One word more is the usual form; further words may also be other changes on the same line.
+        if (last <= first || ids_.find(text.substr(last)) == kNoSignal ||
+            store_.signal(ids_.find(text.substr(last))).kind() != SignalKind::String)
+            return true;
+        note("a string value with blanks");
+        value_ += text.substr(0, last - 1); // one blank separates the identifier
+        in_.skip(last);
+        return true;
+    }
+
+    bool vectorChange(SignalId id, char c) {
         const char kind = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (kind == 'b' && sig.kind() == SignalKind::Logic) {
+        if (kind == 'b') {
             if (value_.empty() || value_.find_first_not_of("01xXzZuUwWlLhH-") != std::string::npos)
                 return fail("bad vector value " + quoted(value_));
-            stamp();
-            sig.appendLogic(now_, value_);
-        } else if (kind == 'r' && sig.kind() == SignalKind::Real) {
+            store(id, SignalKind::Logic, [&](Signal& s) { s.appendLogic(now_, value_); });
+        } else if (kind == 'r') {
             // Not strtod: it follows the locale, and a program may have set one with a decimal comma.
             const char* from = value_.data() + (value_.starts_with('+') ? 1 : 0);
             const char* to = value_.data() + value_.size();
@@ -447,13 +568,14 @@ private:
             if (const auto [end, ec] = std::from_chars(from, to, v);
                 ec == std::errc::invalid_argument || end != to)
                 return fail("bad real value " + quoted(value_));
-            stamp();
-            sig.appendReal(now_, v);
-        } else if (kind == 's' && sig.kind() == SignalKind::String) {
-            stamp();
-            sig.appendText(now_, value_);
+            else if (ec == std::errc::result_out_of_range) {
+                v = realOutOfRange(std::string_view(from, to));
+                note(v == 0.0 ? "a real value too small for a double, taken as 0"
+                              : "a real value too large for a double, taken as infinity");
+            }
+            store(id, SignalKind::Real, [&](Signal& s) { s.appendReal(now_, v); });
         } else {
-            note("a value that does not fit the type of its variable");
+            store(id, SignalKind::String, [&](Signal& s) { s.appendText(now_, value_); });
         }
         return true;
     }
@@ -466,7 +588,7 @@ private:
         }
     }
     bool cutHere() {
-        note("the file ends inside a value change, the changes before it are shown");
+        note("the file ends inside a value change or a time, the changes before it are shown");
         cut_ = true;
         return true;
     }
@@ -483,9 +605,13 @@ private:
     std::map<std::pair<ScopeId, std::string>, ScopeId> scopes_;
     ScopeId scope_ = kRootScope;
     IdTable ids_;
+    std::unordered_map<SignalId, std::vector<SignalId>>
+        twins_; ///< more variables of an identifier, other types
+    int unnamed_ = 0;
     Time now_ = 0;
     std::string value_;
-    bool haveValues_ = false, cut_ = false;
+    bool haveValues_ = false, cut_ = false, haveTimescale_ = false;
+    bool inDump_ = false; ///< inside $dumpvars, $dumpall, $dumpon or $dumpoff
 };
 
 } // namespace
