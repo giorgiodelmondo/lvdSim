@@ -31,6 +31,8 @@ wave = on
 [test scripted]
 top = work.tb
 commands = run -all
+plusarg = +n=1
+plusarg = "+t=a b"
 seeds = 7 9
 seed_generic = SEED
 coverage = on
@@ -100,7 +102,9 @@ TEST_CASE("regression plan: one job per seed with nvc arguments", "[regress]") {
     CHECK(contains(s7.nvcArgs, "-gSEED=7"));
     CHECK(contains(s7.nvcArgs, "--cover-file=/p/lvdsim_regression/scripted_s7/coverage.ncdb"));
     CHECK(indexOf(s7.nvcArgs, "--do") < indexOf(s7.nvcArgs, "/x/lvdcompat.tcl"));
-    CHECK(s7.nvcArgs.back() == s7.scriptFile);
+    CHECK(indexOf(s7.nvcArgs, s7.scriptFile) < indexOf(s7.nvcArgs, "+n=1")); // plus arguments come last
+    CHECK(indexOf(s7.nvcArgs, "+n=1") + 1 == indexOf(s7.nvcArgs, "+t=a b"));
+    CHECK(s7.nvcArgs.back() == "+t=a b");
     CHECK(r.jobs[2].id == "scripted@9");
 }
 

@@ -157,7 +157,7 @@ vcom -2008 -explicit src/tb.vhd
 vlog -sv +define+W=8+X +incdir+inc -work work rtl/a.v rtl/b.sv
 do more.do
 vsim -c -do "run -all; quit" -gN=3 work.tb
-vsim -c -do sim.do -G/tb/M=1 tb
+vsim -c -do sim.do +FAST -G/tb/M=1 tb +acc {+T=a b} +notimingchecks +delay_mode_path
 mystery 1 2
 )";
     ImportOptions o;
@@ -200,6 +200,7 @@ mystery 1 2
     CHECK(p.tests[1].name == "tb_2");
     CHECK(p.tests[1].doScript == "scripts/sim.do");
     CHECK(p.tests[1].generics == std::vector<std::string>{"/tb/M=1"});
+    CHECK(p.tests[1].plusargs == std::vector<std::string>{"+FAST", "+T=a b"}); // only those of the design
     bool warned = false;
     for (const std::string& w : r.warnings)
         warned = warned || w.find("mystery") != std::string::npos;

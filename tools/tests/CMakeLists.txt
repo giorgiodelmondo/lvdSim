@@ -7,7 +7,7 @@ target_compile_definitions(tools_tests PRIVATE LVD_COVERAGE_DATA="${CMAKE_CURREN
 
 # Integration test: drives the real lvdsim-cli and a real nvc. Skipped when nvc cannot be found.
 # Override the default (the kernel build tree) with LVDSIM_NVC / LVDSIM_NVC_LIBDIR / LVDSIM_NVC_DLLDIR.
-add_executable(tools_integration_tests test_integration.cpp)
+add_executable(tools_integration_tests test_integration.cpp test_script_commands.cpp)
 target_link_libraries(tools_integration_tests PRIVATE lvdtools Catch2::Catch2WithMain)
 target_compile_definitions(tools_integration_tests PRIVATE
     LVD_VERSION="${PROJECT_VERSION}"

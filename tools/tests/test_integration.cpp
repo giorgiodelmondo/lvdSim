@@ -1,98 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // End to end: the real lvdsim-cli drives a real nvc through vlib, vcom and vsim -c.
-#include <catch2/catch_test_macros.hpp>
+#include "integration_sandbox.hpp"
+
 #include <coverage.hpp>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <process.hpp>
 #include <sstream>
 
-#ifdef _WIN32
-#include <process.h>
-#define LVD_PID _getpid()
-#else
-#include <unistd.h>
-#define LVD_PID getpid()
-#endif
-
-namespace fs = std::filesystem;
-using namespace lvd::tools;
-
 namespace {
-
-std::string envOr(const char* name, const std::string& fallback) {
-    const char* v = std::getenv(name);
-    return (v != nullptr && *v != '\0') ? v : fallback;
-}
-
-struct Nvc {
-    std::string exe, libDir, dllDir;
-    bool found = false;
-};
-
-Nvc findNvc() {
-    Nvc n;
-    const fs::path build = LVD_KERNEL_BUILD;
-#ifdef _WIN32
-    const std::string defaultExe = (build / "bin" / "nvc.exe").generic_string();
-    const std::string defaultDll = fs::exists("C:/msys64/mingw64/bin") ? "C:/msys64/mingw64/bin" : "";
-#else
-    const std::string defaultExe = (build / "bin" / "nvc").generic_string();
-    const std::string defaultDll;
-#endif
-    n.exe = envOr("LVDSIM_NVC", defaultExe);
-    n.libDir = envOr("LVDSIM_NVC_LIBDIR", (build / "lib").generic_string());
-    n.dllDir = envOr("LVDSIM_NVC_DLLDIR", defaultDll);
-    n.found = fs::exists(n.exe);
-    return n;
-}
-
-// A scratch directory per test case, removed afterwards.
-struct Sandbox {
-    fs::path dir;
-    Nvc nvc = findNvc();
-
-    Sandbox() {
-        dir = fs::temp_directory_path() / ("lvdsim_it_" + std::to_string(LVD_PID));
-        fs::remove_all(dir);
-        fs::create_directories(dir);
-    }
-    ~Sandbox() {
-        std::error_code ec;
-        fs::remove_all(dir, ec);
-    }
-
-    void write(const std::string& name, const std::string& text) const {
-        std::ofstream(dir / name, std::ios::binary) << text;
-    }
-
-    ProcessResult run(const std::string& tool, std::vector<std::string> args,
-                      std::vector<std::pair<std::string, std::string>> extraEnv = {}) const {
-        std::vector<std::string> argv{LVD_CLI_EXE, tool};
-        argv.insert(argv.end(), args.begin(), args.end());
-        ProcessOptions o;
-        o.workingDir = dir.string();
-        o.capture = true;
-        o.env = {{"LVDSIM_NVC", nvc.exe}, {"LVDSIM_NVC_LIBDIR", nvc.libDir}};
-        if (!nvc.dllDir.empty())
-            o.env.emplace_back("LVDSIM_NVC_DLLDIR", nvc.dllDir);
-        o.env.insert(o.env.end(), extraEnv.begin(), extraEnv.end());
-        return runProcess(argv, o);
-    }
-
-    /// nvc itself (not through the tools), in the sandbox.
-    ProcessResult nvcRun(std::vector<std::string> args) const {
-        std::vector<std::string> argv{nvc.exe, "-L", nvc.libDir};
-        argv.insert(argv.end(), args.begin(), args.end());
-        ProcessOptions o;
-        o.workingDir = dir.string();
-        o.capture = true;
-        if (!nvc.dllDir.empty())
-            o.pathPrepend.push_back(nvc.dllDir);
-        return runProcess(argv, o);
-    }
-};
 
 const char* kCounter = R"(
 entity t is end;
@@ -119,10 +32,6 @@ begin
   end process;
 end;
 )";
-
-#define REQUIRE_NVC(sb)                                                                                      \
-    if (!(sb).nvc.found)                                                                                     \
-    SKIP("nvc not found (set LVDSIM_NVC); looked for " + (sb).nvc.exe)
 
 } // namespace
 
@@ -227,9 +136,9 @@ TEST_CASE("familiar simulator commands in a script") {
         REQUIRE(r.output.find("outer_done") != std::string::npos);
     }
     SECTION("unsupported commands fail with a clear message") {
-        auto r = sb.run("vsim", {"-c", "-do", "when {/clk == 1} {stop}; quit -f", "t"});
+        auto r = sb.run("vsim", {"-c", "-do", "vcd file x.vcd; quit -f", "t"});
         REQUIRE(r.exitCode != 0);
-        REQUIRE(r.output.find("when is not supported") != std::string::npos);
+        REQUIRE(r.output.find("vcd is not supported") != std::string::npos);
     }
     SECTION("a bad time is an error") {
         auto r = sb.run("vsim", {"-c", "-do", "run soon; puts after; quit -f", "t"});
@@ -701,13 +610,14 @@ TEST_CASE("quit -sim unloads the design and the script goes on") {
         CHECK(sim("quit -sim; exit -code 5").exitCode == 5);
     }
     SECTION("commands that need the design fail") {
-        for (const char* command : {"run 1 ns", "step", "restart -f", "examine /cnt", "exa /cnt",
-                                    "force /cnt 1", "noforce /cnt", "deposit /cnt 1", "describe /cnt",
-                                    "find signals *", "bp t.vhd 8", "bd all", "add wave /*", "log -r /*"}) {
+        for (const char* command :
+             {"run 1 ns", "step", "restart -f", "examine /cnt", "exa /cnt", "force /cnt 1", "noforce /cnt",
+              "deposit /cnt 1", "describe /cnt", "find signals *", "bp t.vhd 8", "bd all", "add wave /*",
+              "log -r /*", "when {/clk = 1}", "nowhen *"}) {
             const auto r = sim("run 5 ns; quit -sim; " + std::string(command) + "; puts not_reached");
             INFO(command << "\n" << r.output);
             CHECK(r.exitCode != 0);
-            CHECK(r.output.find("there is no design after quit -sim") != std::string::npos);
+            CHECK(r.output.find("no design is loaded; vsim <design unit> loads one") != std::string::npos);
             CHECK(r.output.find("not_reached\n") == std::string::npos);
         }
     }
@@ -716,16 +626,6 @@ TEST_CASE("quit -sim unloads the design and the script goes on") {
         INFO(r.output);
         CHECK(r.exitCode == 0);
         CHECK(r.output.find("my text\n") != std::string::npos);
-    }
-    SECTION("a second vsim is an error, with and without quit -sim") {
-        for (const char* script :
-             {"quit -sim; vsim work.t; puts not_reached", "vsim work.t; puts not_reached"}) {
-            const auto r = sim(script);
-            INFO(r.output);
-            CHECK(r.exitCode != 0);
-            CHECK(r.output.find("separate vsim command") != std::string::npos);
-            CHECK(r.output.find("not_reached\n") == std::string::npos);
-        }
     }
     SECTION("at a breakpoint it ends the run, also run -all") {
         auto r = sim("bp t.vhd 8 {quit -sim}; run -all; puts after; quit -code 3");
@@ -773,7 +673,7 @@ TEST_CASE("bp and bd set, list and delete source line breakpoints") {
 
     CHECK(o.find("bd 9 => error:") != std::string::npos);
     CHECK(o.find("bd t.vhd 8 => error:") != std::string::npos);
-    CHECK(o.find("t.vhd 8 => error: bp: option -cond") != std::string::npos);
+    CHECK(o.find("bp -cond {a} t.vhd 8 => error: cannot find name 'a'") != std::string::npos); // not a condition
 }
 
 TEST_CASE("commands without effect say so once") {
@@ -782,8 +682,7 @@ TEST_CASE("commands without effect say so once") {
     sb.write("t.vhd", kCounter);
     REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
     REQUIRE(sb.run("vcom", {"t.vhd"}).exitCode == 0);
-    const std::vector<std::string> names = {"wave",    "configure", "log",        "transcript",
-                                            "onbreak", "onerror",   "onElabError"};
+    const std::vector<std::string> names = {"wave", "configure", "log", "onElabError"};
     std::string script;
     for (int round = 0; round < 3; ++round)
         for (const std::string& n : names)
@@ -1239,7 +1138,7 @@ TEST_CASE("the l option writes everything that is printed to a file") {
 TEST_CASE("version and help of every tool") {
     Sandbox sb;
     REQUIRE_NVC(sb);
-    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vsim"}) {
+    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vopt", "vsim"}) {
         INFO(tool);
         const auto v = sb.run(tool, {"-version"});
         INFO(v.output);
@@ -1255,7 +1154,7 @@ TEST_CASE("version and help of every tool") {
     const auto none = sb.run("vsim", {"--version"}, {{"LVDSIM_NVC", "/no/such/nvc"}});
     CHECK(none.exitCode == 0);
     CHECK(none.output.find("nvc: not found") != std::string::npos);
-    CHECK(sb.run("vopt", {}).exitCode == 2);
+    CHECK(sb.run("nosuchtool", {}).exitCode == 2);
 }
 
 TEST_CASE("vmap -del, vdir and vdel work on real libraries") {

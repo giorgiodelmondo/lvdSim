@@ -1559,7 +1559,8 @@ proc do {file args} {
 # --- finding objects ---------------------------------------------------------------------------
 # find signals|nets [-r] [-in] [-out] [-inout] [-internal] [-ports] <pattern>...: the native command looks in the
 # whole design below the pattern; here that takes -r (-recursive), as in the familiar flow. find instances and
-# find blocks are the native find regions without the record signals. find objects and -json replies are native.
+# find blocks are the native find regions without the record signals and without the / at the end of a name, so
+# that a script can write $instance/*. find objects and -json replies are native.
 rename find ::lvd::nativeFind
 
 namespace eval ::lvd {
@@ -1604,7 +1605,11 @@ namespace eval ::lvd {
 
 proc find {args} {
     set what [lindex $args 0]
-    if {$what in {instances blocks}} { set what regions }
+    if {$what ni {signals nets instances blocks regions objects}} {
+        return -code error "usage: find signals|nets|instances|blocks|regions|objects \[options\] <pattern>..."
+    }
+    set trim [expr {$what in {instances blocks}}]
+    if {$trim} { set what regions }
     if {$what eq "nets"} { set what signals }
     if {$what ni {signals regions} || "-json" in $args} { return [::lvd::nativeFind {*}$args] }
     set recursive 0
@@ -1644,6 +1649,7 @@ proc find {args} {
             }
             if {$modes ne {} && (![dict exists $modeOf $name] || [dict get $modeOf $name] ni $modes)} { continue }
             if {$what eq "regions" && $name ne "/" && $name ni $instances} { continue }
+            if {$trim && $name ne "/"} { set name [string trimright $name /] }
             if {$name ni $found} { lappend found $name }
         }
     }

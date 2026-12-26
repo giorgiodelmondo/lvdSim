@@ -69,6 +69,16 @@ TEST_CASE("withLibraryMapping edits only the library section") {
     }
 }
 
+TEST_CASE("another section is read and edited like the library section") {
+    const std::string ini = "[Library]\nwork = work\n[Optimized]\nTop_opt = work.top\n";
+    const auto m = LibraryMap::parse(ini, "Optimized");
+    REQUIRE(m.entries().size() == 1);
+    REQUIRE(m.pathOf("top_OPT").value() == "work.top");
+    REQUIRE(LibraryMap::parse(ini).entries().size() == 1);
+    REQUIRE(withLibraryMapping("[Library]\nwork = work\n", "o", "-L a work.t", "Optimized") ==
+            "[Library]\nwork = work\n\n[Optimized]\no = -L a work.t\n");
+}
+
 TEST_CASE("removing a mapping leaves the rest of the file alone") {
     const std::string ini = "; libs\n[Version]\nunisim = 1\n[Library]\nwork = work\n; unisim = old\nUnisim = libs/unisim\n[vsim]\ny = 2";
     REQUIRE(withoutLibraryMapping(ini, "unisim") ==
