@@ -23,7 +23,9 @@ struct SdfChoice {
 
 struct SimChoices {
     std::string library = "work";
-    std::vector<std::string> tops; ///< units of the library, the first is the root
+    /// Units of the library, the first is the root; "other.unit" for one of another library. An architecture
+    /// stays: "unit(rtl)".
+    std::vector<std::string> tops;
     std::vector<std::pair<std::string, std::string>>
         generics; ///< name (or path) and value as vsim -g has them
     std::vector<SdfChoice> sdf;
@@ -35,13 +37,15 @@ struct SimChoices {
     bool recordMemories = false;
     std::string startup;               ///< a script file, or commands separated by ;
     std::vector<std::string> plusargs; ///< +name or +name=value for the design, not vsim's own such as +acc
-    std::vector<std::string> extra;    ///< other vsim options, as typed
+    std::vector<std::string> extra;    ///< other vsim options, as typed; also those given again
     bool operator==(const SimChoices&) const = default;
 };
 
 /// The words after `vsim`; the design units come last.
 std::vector<std::string> vsimWords(const SimChoices& c);
-/// Reads the words of an earlier start. Options the dialog has no field for go to `extra`.
+/// Reads the words of an earlier start. Options the dialog has no field for go to `extra`. vsimWords() of the
+/// result means the same to planVsim(): of an option given twice the first counts, and the others stay after
+/// it.
 SimChoices simChoices(const std::vector<std::string>& vsimWords);
 
 struct CompileChoices {

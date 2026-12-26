@@ -114,7 +114,12 @@ void GenericsTable::setAssignments(const std::vector<std::pair<std::string, std:
     for (const auto& [name, value] : assignments) {
         const std::string top = topLevelName(name);
         const int row = top.empty() ? -1 : rowOf(top);
-        if (row >= 0 && rows_[static_cast<std::size_t>(row)].editable) {
+        // "WIDTH" also reaches instances below the top, "/tb/WIDTH" does not: both given are two rows.
+        const auto taken = [&] {
+            const std::string& given = rows_[static_cast<std::size_t>(row)].givenName;
+            return !given.empty() && lvd::tools::text::lower(given) != lvd::tools::text::lower(name);
+        };
+        if (row >= 0 && rows_[static_cast<std::size_t>(row)].editable && !taken()) {
             Row& r = rows_[static_cast<std::size_t>(row)];
             r.givenName = name;
             item(row, ValueColumn)->setText(QString::fromStdString(scan::genericText(r.decl.kind, value)));

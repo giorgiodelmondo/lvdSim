@@ -174,12 +174,12 @@ private slots:
                                "-lvdarrays",
                                "-gTITLE=a \"b\" c",
                                "-g/tb/dut/N=-3",
+                               "-do",
+                               "add wave *; run 1 us",
                                "-lvdlive",
                                "x.lvw",
                                "+FAST",
                                "+TEXT=a b",
-                               "-do",
-                               "add wave *; run 1 us",
                                "work.tb"};
         d.setWords(w);
         QCOMPARE(d.words(), w);
@@ -192,9 +192,79 @@ private slots:
         QCOMPARE(d.words(), QStringList({"-L", "util", "nolib.top"}));
     }
 
+    void aCommandMeansTheSameAfterTheDialog() {
+        lvd::tools::Context ctx;
+        ctx.dirExists = [](const std::string&) { return true; };
+        ctx.readFile = [](const std::string&) { return std::nullopt; };
+        ctx.compatTcl = "compat.tcl";
+        ctx.guiWaveFile = "live.lvw";
+        const auto meaning = [&](const QStringList& words) {
+            lvd::tools::Plan p = lvd::tools::planVsim(toStdList(words), ctx);
+            if (!p.ok())
+                return QStringLiteral("refused");
+            QStringList generics, rest; // full names and maps: their order has no meaning
+            for (const std::string& a : p.calls.at(0).args)
+                (a.rfind("--map=", 0) == 0 || a.rfind("-g", 0) == 0 || a.rfind("--generic", 0) == 0 ? generics
+                                                                                                    : rest)
+                    << QString::fromStdString(a);
+            for (const auto& f : p.files)
+                rest << QString::fromStdString(f.contents);
+            generics.sort();
+            return (rest + generics).join('|') +
+                   QString::fromStdString("|" + p.startupDo + "|" + p.coverageFile);
+        };
+        const QVector<QStringList> commands = {
+            {"tb"},
+            {"-do", "a.do", "-do", "b.do", "tb"},
+            {"-do", "set x {a b}; puts \"$x \\t\"\nrun 1 us", "work.tb"},
+            {"work.tb", "other.cfg"},
+            {"-lib", "util", "util_pkg", "work.tb(sim)"},
+            {"-lib", "my.lib", "tb"},
+            {"-L", "zz", "-L", "util", "-L=yy", "work.tb"},
+            {"-coverage", "-lvdcover", "sb", "-lvdcover", "t", "-lvdcoverfile=x y.ncdb", "tb"},
+            {"-coverage", "-lvdcover", "nonsense", "tb"},
+            {"-lvdcover", "sb", "tb"},
+            {"-sdfmin", "/tb/u=a b.sdf", "-sdfmax", "c=d=e.sdf", "-sdftyp", "x.sdf", "tb"},
+            {"-gWIDTH=1", "-gwidth=2", "-g/tb/WIDTH=3", "-gu.WIDTH=4", "-GWIDTH=5", "tb"},
+            {"-gWIDTH=1", "-g/tb/WIDTH=3", "tb"},
+            {"-gWIDTH=16#1F#", "-gTITLE=16#1F#", "-gOFFSET=-3", "tb"},
+            {"-gTITLE=\"a \"\"b\"\" \"", "-gPERIOD=3 ns", "-gMODE=fast", "-gLEVEL='0'", "tb"},
+            {"-gTITLE=", "tb"},
+            {"-gTITLE=\"16#1F#\"", "-gINIT=x\"5A\"", "-gGAIN=2.5", "-gON_OFF=true", "tb"},
+            {"-t", "1ps", "-GNAME=\"x {y\"", "+notimingchecks", "-lvdarrays", "-sv_seed", "3", "-gui", "tb"},
+            {"-pli", "C:\\a b\\x.dll", "-title", "", "tb", "-voptargs=+acc", "tb_cfg"},
+        };
+        for (const bool declared : {false, true})
+            for (const QStringList& w : commands) {
+                StartSimDialog d(someLibraries());
+                if (declared)
+                    d.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
+                d.setWords(w);
+                const QString text = w.join('|') + "  ->  " + d.words().join('|');
+                QVERIFY2(meaning(d.words()) == meaning(w),
+                         qPrintable(text + "\n" + meaning(w) + "\n" + meaning(d.words())));
+                const QStringList once = d.words();
+                d.setLibraries({}, {}); // the dialog fills itself again
+                QCOMPARE(meaning(d.words()), meaning(once));
+                d.setWords(once);
+                QCOMPARE(d.words(), once);
+            }
+
+        // every -do is in the command, and every top keeps its library
+        StartSimDialog d(someLibraries());
+        d.setWords({"-do", "a.do", "-do", "b.do", "work.tb", "util.util_pkg"});
+        QCOMPARE(d.words(), QStringList({"-do", "a.do", "-do", "b.do", "work.tb", "util.util_pkg"}));
+        QCOMPARE(d.startupEdit()->text(), QStringLiteral("a.do"));
+        QCOMPARE(d.extraEdit()->text(), QStringLiteral("-do b.do"));
+        QCOMPARE(d.topsEdit()->text(), QStringLiteral("tb util.util_pkg"));
+        QCOMPARE(d.problem(), QString()); // no vsim to ask here
+        d.setWords({"work.tb", "util.nothing"});
+        QVERIFY2(d.problem().contains("util has no design unit nothing"), qPrintable(d.problem()));
+    }
+
     void valuesOfGenericsAreChecked() {
         StartSimDialog d(someLibraries());
-        d.setWords({"work.tb"});
+        d.chooseUnit("work.tb");
         d.generics()->setDeclared(lvd::tools::scan::vhdlGenerics(kBench, "tb"));
         QVERIFY(d.generics()->setValue("WIDTH", "0"));
         QVERIFY2(d.problem().startsWith("WIDTH"), qPrintable(d.problem()));
