@@ -32,6 +32,9 @@ public:
     QStringList paths() const;
     void setRadixOfSelected(lvd::wave::Radix radix);
 
+    /// The simulation went on: the next values are compared with the present ones. Answers without it (the
+    /// dock was opened, an item was added) leave the marks as they are.
+    void valuesOutdated() { ++serial_; }
     /// The question to ask now: the paths, and for which of them the type is still unknown.
     QVector<bool> typesWanted() const;
     /// Answers in the order of `asked` (the paths of the question). Paths removed since are skipped.
@@ -48,6 +51,8 @@ public:
     /// One string per item for the settings: "hex|/dut/count".
     QStringList serialize() const;
     void load(const QStringList& entries);
+    /// Adds the entries whose paths are not in the list.
+    void addEntries(const QStringList& entries);
 
 signals:
     void itemsChanged(); ///< added, removed or another radix: to be stored
@@ -65,6 +70,7 @@ private:
         std::optional<QString> value;
         QString error;
         bool changed = false;
+        int serial = 0; ///< serial_ the value belongs to
     };
     int indexOf(const QString& path) const;
     void rebuild();
@@ -72,6 +78,7 @@ private:
     QVector<int> selectedIndexes() const;
 
     QVector<Item> items_;
+    int serial_ = 0;
     QString note_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* path_ = nullptr;

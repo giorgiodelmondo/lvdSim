@@ -4,6 +4,7 @@
 #include "app/condition_list.hpp"
 #include "sim/nvc_session.hpp"
 #include "sim/parsers/object_replies.hpp"
+#include "sim/shell_queries.hpp"
 
 #include <QObject>
 #include <QPoint>
@@ -45,7 +46,8 @@ public:
     void connectPanes();                          ///< once all docks exist
     void loadDesign(const QStringList& vsimArgs); ///< watch list and conditions of the design
     /// A session is about to start: adds the commands that set the conditions.
-    void addStartCommands(QStringList& commands);
+    /// With `again` the startup script does not run: what it had set is sent, too.
+    void addStartCommands(QStringList& commands, bool again);
     /// It started; `indices` are the command numbers of what addStartCommands added.
     void started(const QVector<int>& indices);
     void firstPrompt();
@@ -56,8 +58,8 @@ public:
     void idle();
     void ended();
     void updateActions();
-    /// "whens" of a breakpoint list reply.
-    void mergeConditions(const QString& breakpointListJson);
+    /// "whens" of a breakpoint list reply; new ones come from a script or were typed.
+    void mergeConditions(const QString& breakpointListJson, bool fromScript);
     void deleteAllConditions(); ///< the kernel is told by `breakpoint delete all`
 
     // ---- values and forces --------------------------------------------------------------------------------
@@ -68,8 +70,8 @@ public:
     void release(const QStringList& shellPaths);
     void addToWatch(const QStringList& shellPaths);
     ForceDialogBase* forceDialog() const; ///< the one on view, or nullptr
-    /// Where a name in the Source dock may be found, best first (see namePathCandidates).
-    QStringList candidatesOf(const QString& name) const;
+    /// Where a name in the Source dock may be found, best first (see namePlaces).
+    QVector<NamePlace> placesOf(const QString& name) const;
     /// The value of a name of the source at the present stop, as "count = 5"; `done` is not called without
     /// one.
     void valueOfName(const QString& name, std::function<void(const QString&)> done);
@@ -92,11 +94,11 @@ private:
     void askForces();
     void showForceDialog(ForceDialogBase* dialog);
     void submitForce(ForceDialogBase* dialog);
-    void extendWaveMenu(QMenu* menu, const QString& storePath);
+    void extendWaveMenu(QMenu* menu, const QString& storePath, int bit);
     void extendSourceMenu(QMenu* menu, const QString& name);
     void sendCondition(int key);
     void conditionAnswered(int key, int serial, const QString& json);
-    void deleteKernelCondition(int id);
+    void deleteKernelCondition(int id, bool forUser = true);
     void conditionsChanged(); ///< show and store
     void runNotPossible(const QString& why);
 
@@ -112,6 +114,7 @@ private:
     QSet<int> deletedIds_; ///< ids the GUI deleted in this simulation
     QVector<QPair<int, int>> startKeys_; ///< key and WhenCondition::sent of the start commands
     QString designKey_;
+    bool designKnown_ = false; ///< as SimWindow::designKnown_
     QStringList savedConditions_;
     int hoverSerial_ = 0;
 };

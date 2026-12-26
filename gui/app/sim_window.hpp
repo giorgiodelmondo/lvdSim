@@ -470,10 +470,19 @@ private:
     /// request() with a handler for a command that fails (no reply): called when the shell is idle again,
     /// with the error text it printed.
     int request(const QString& command, std::function<void(const QString&)> handler,
-                std::function<void(const QString&)> onFailure);
+                std::function<void(const QString&)> onFailure, const QString& shownAs = {});
+    /// A question of the GUI itself: request() with a quiet command (sim/shell_queries.hpp), so that neither
+    /// it nor its error is written to the transcript. `onFailure` gets the error.
+    int ask(const QString& command, std::function<void(const QString&)> handler,
+            std::function<void(const QString&)> onFailure = {});
+    /// Whose breakpoints and conditions a list reply may bring that the GUI does not know yet.
+    enum class ListOrigin { Script, Typed };
+    void askBreakpoints(ListOrigin origin, const QString& typedCommand = {});
     void sendLineBreakpoint(const QString& file, int line);
     QString addBreakpointCommand(const LineBreakpoint& b) const;
-    void deleteKernelBreakpoint(int id);
+    void deleteKernelBreakpoint(int id, bool forUser = true);
+    /// A command the GUI sent for the user, in the form a script would use.
+    void noteCommand(const QString& command);
     void lineBreakpointAdded(const QString& file, int line, int serial, const QString& json);
     void lineBreakpointsChanged(); ///< show and store the list
     void loadLineBreakpoints(const QStringList& vsimArgs);
@@ -676,6 +685,9 @@ private:
     LocalsPane* locals_ = nullptr;
     LineBreakpointList lineBps_;
     QString lineBpKey_;    ///< settings key the list belongs to
+    bool designKnown_ =
+        false; ///< a design was started or restored: what is made before goes with the first one
+    bool relaunching_ = false; ///< a new process for the same session: its startup script does not run again
     QStringList savedBps_; ///< what the settings hold for lineBpKey_
     QSet<int> deletedIds_; ///< kernel ids the GUI deleted in this simulation
     bool stoppedAtSource_ = false;
@@ -690,6 +702,7 @@ private:
 
     bool waveUserEdited_ = false; ///< see waveSetupUnsaved()
     bool applyingScript_ = false; ///< rows change because a script said so
+    int lastSent_ = -1;           ///< number of the last command sendCommand() sent
     QSet<int> typedCommands_;     ///< command numbers of typed commands that may change the wave rows
     WaveSetupPrompt waveSetupPrompt_;
     QAction* askSaveWaveAction_ = nullptr;

@@ -140,7 +140,9 @@ void WatchPane::setValues(const QStringList& asked, const QVector<WatchedValue>&
             continue;
         Item& item = items_[k];
         const WatchedValue& v = values[i];
-        item.changed = item.value && v.value && *item.value != *v.value;
+        const bool differs = item.value && v.value && *item.value != *v.value;
+        item.changed = differs || (item.changed && item.serial == serial_);
+        item.serial = serial_;
         item.value = v.value;
         item.error = v.error;
         if (!v.type.isEmpty())
@@ -250,6 +252,10 @@ QStringList WatchPane::serialize() const {
 
 void WatchPane::load(const QStringList& entries) {
     items_.clear();
+    addEntries(entries);
+}
+
+void WatchPane::addEntries(const QStringList& entries) {
     for (const QString& e : entries) {
         const qsizetype bar = e.indexOf(QLatin1Char('|'));
         Item i;

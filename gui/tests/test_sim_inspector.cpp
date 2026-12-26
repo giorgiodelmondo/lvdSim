@@ -26,10 +26,13 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QtTest>
 
+#include <fstream>
 #include <memory>
 
 using namespace lvd::gui;
@@ -552,6 +555,325 @@ private slots:
         o->setRadix(Radix::Unsigned);
         QCOMPARE(o->valueOf("/dut/r"), QString("4"));
         QCOMPARE(o->valueOf("/dut/n"), QString("4"));
+    }
+
+    void scriptsKeepTheirConditionsToThemselves_data() {
+        QTest::addColumn<QByteArray>("when");
+        QTest::newRow("plain") << QByteArray("when {/dut/count == 3} {incr ::n}");
+        QTest::newRow("label") << QByteArray("when -label mine {/dut/count == 3} {incr ::n}");
+    }
+    void scriptsKeepTheirConditionsToThemselves() {
+        QFETCH(QByteArray, when);
+        AnalysedDesign d;
+        PREPARE(d);
+        std::ofstream("s.do", std::ios::binary)
+            << ("set ::n 0\n" + when +
+                "\nbp t.vhd 19 {set ::hit 1; run -continue} -hits 900\nrun 50 ns\n"
+                "puts \"COUNT=$::n END\"\n")
+                   .toStdString();
+        const auto check = [](SimWindow& w) {
+            const QString t = w.transcript()->text();
+            QVERIFY2(t.contains("COUNT=1 END"), qPrintable(t));
+            QVERIFY2(!t.contains("** Error"), qPrintable(t));
+            QCOMPARE(w.inspector()->conditions().size(), 1);
+            QCOMPARE(w.lineBreakpoints().size(), 1);
+        };
+        for (int session = 0; session < 2; ++session) {
+            SimWindow w(d.environment(), d.file("s.ini"));
+            QCOMPARE(w.inspector()->conditions().size(), 0);
+            QCOMPARE(w.lineBreakpoints().size(), 0);
+            QVERIFY(start(w));
+            NEED(conditions);
+            for (int again = 0; again < 2; ++again) { // in the same window, too
+                w.transcript()->clear();
+                QVERIFY(w.startSimulation({"-do", "s.do", "work.t"}));
+                QVERIFY(settle(w));
+                check(w);
+            }
+            // a script that is typed
+            w.transcript()->clear();
+            QVERIFY(w.startSimulation({"work.t"}));
+            QVERIFY(settle(w));
+            QCOMPARE(w.inspector()->conditions().size(), 0);
+            w.sendCommand("do s.do");
+            QVERIFY(settle(w));
+            check(w);
+        }
+    }
+
+    void typedConditionsAndBreakpointsAreKept() {
+        AnalysedDesign d;
+        PREPARE(d);
+        std::ofstream("s.do", std::ios::binary) << "when {/dut/count == 9} {puts script}\n";
+        {
+            SimWindow w(d.environment(), d.file("s.ini"));
+            QVERIFY(start(w));
+            NEED(conditions);
+            // all at once: what the script sets in between is told from what was typed
+            w.sendCommand("when -label own {/dut/count == 2} {puts typed}");
+            w.sendCommand("do s.do");
+            w.sendCommand("bp t.vhd 19 {puts HELLO; run -continue} -hits 2");
+            w.sendCommand("foreach v {4 5} {\n  when \"/dut/count == $v\" {puts loop}\n}");
+            QVERIFY(settle(w));
+            QCOMPARE(w.inspector()->conditions().size(), 4);
+            QCOMPARE(w.inspector()->conditions().serialize().size(), 3);
+            QCOMPARE(w.lineBreakpoints().size(), 1);
+            QCOMPARE(w.lineBreakpoints()[0].command, QString("puts HELLO; run -continue"));
+        }
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        QCOMPARE(w.inspector()->conditions().size(), 3);
+        QCOMPARE(w.lineBreakpoints().size(), 1);
+        QCOMPARE(w.lineBreakpoints()[0].command, QString("puts HELLO; run -continue"));
+        QCOMPARE(w.lineBreakpoints()[0].stopHits, 2);
+        w.transcript()->clear();
+        w.sendCommand("run 42 ns");
+        QVERIFY(settle(w));
+        QVERIFY2(w.transcript()->text().contains("HELLO"), qPrintable(w.transcript()->text()));
+    }
+
+    void waveRowsOfElements() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.findChild<QAction*>("recordMemories")->setChecked(true);
+        QVERIFY(start(w));
+        NEED(objects);
+        w.sendCommand("run 42 ns");
+        QVERIFY(settle(w));
+        emit w.objects()->addToWave({"t.dut.mem[1][7:0]", "t.dut.count[7:0]"});
+        QVERIFY(settle(w));
+        QCOMPARE(w.wave()->rowCount(), 2);
+        const auto trigger = [&w](int row, const char* what) {
+            std::unique_ptr<QMenu> m(w.wave()->createContextMenu(row));
+            QAction* a = entry(m.get(), what);
+            QVERIFY2(a->isEnabled(), qPrintable(a->toolTip()));
+            a->trigger();
+        };
+        trigger(0, "addToWatch");
+        QCOMPARE(w.inspector()->watch()->paths(), QStringList{"/dut/mem(1)"});
+        trigger(0, "force");
+        auto* f = qobject_cast<ForceDialog*>(w.inspector()->forceDialog());
+        QCOMPARE(f->signalPath(), QString("/dut/mem(1)"));
+        f->valueEdit()->setText("16#A5");
+        f->okButton()->click();
+        QVERIFY(settle(w));
+        w.sendCommand("force /dut/mem(3) 16#77");
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->forces()->forces().size(), 2);
+        QCOMPARE(w.inspector()->watch()->valueOf("/dut/mem(1)"), QString("\"10100101\""));
+        // the bit rows of that word, X"A5"
+        w.wave()->toggleBits(0);
+        QCOMPARE(w.wave()->rowCount(), 10);
+        for (int r = 1; r <= 8; ++r) {
+            if (w.wave()->rowBit(r) != 0 && w.wave()->rowBit(r) != 1)
+                continue;
+            trigger(r, "addToWatch");
+        }
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->watch()->valueOf("/dut/mem(1)(0)"), QString("'1'"));
+        QCOMPARE(w.inspector()->watch()->valueOf("/dut/mem(1)(1)"), QString("'0'"));
+        trigger(0, "release"); // of this word only
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->forces()->forces().size(), 1);
+        QCOMPARE(w.inspector()->forces()->forces().first().name, QString("/dut/mem(3)"));
+    }
+
+    void namesStopAtTheInstance() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY(d.prepare("entity cnt is port (clk : in bit); end;\n"
+                          "architecture rtl of cnt is\n"
+                          "  signal inside : integer := 5;\n"
+                          "begin\n"
+                          "  g: for i in 0 to 0 generate\n"
+                          "    b: block signal near : integer := 6; begin\n"
+                          "      reg: process (clk) variable total : integer := 3; begin\n"
+                          "      end process;\n"
+                          "    end block;\n"
+                          "  end generate;\n"
+                          "end;\n"
+                          "entity t is end;\n"
+                          "architecture sim of t is\n"
+                          "  signal clk : bit;\n"
+                          "  signal total : integer := 777;\n"
+                          "begin\n"
+                          "  dut: entity work.cnt port map (clk);\n"
+                          "end;\n"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(objects);
+        QVERIFY(w.showSource(d.file("t.vhd"), 7));
+        w.objects()->setScope("t.dut.g(0).b");
+        QVERIFY(settle(w));
+        QString tip;
+        const auto value = [&](const char* name) {
+            tip.clear();
+            w.inspector()->valueOfName(name, [&tip](const QString& t) { tip = t; });
+            return w.waitUntilIdle() ? tip : QString("busy");
+        };
+        QCOMPARE(value("near"), QString("near = 6"));
+        QCOMPARE(value("inside"), QString("inside = 5")); // through the block and the generate statement
+        QCOMPARE(value("total"), QString());              // that of the instance around it is another one
+    }
+
+    void hoverStartsAtTheProcessesOfTheInstance() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        // Both units have processes in the file on view.
+        QVERIFY(d.prepare("entity cnt is port (clk : in bit); end;\n"
+                          "architecture rtl of cnt is\n"
+                          "  signal n : integer := 5;\n"
+                          "begin\n"
+                          "  reg: process (clk) variable total : integer := 4; begin\n"
+                          "  end process;\n"
+                          "end;\n"
+                          "entity t is end;\n"
+                          "architecture sim of t is\n"
+                          "  signal clk : bit;\n"
+                          "  signal total : integer := 777;\n"
+                          "begin\n"
+                          "  clk <= not clk after 5 ns when now < 100 ns;\n"
+                          "  dut: entity work.cnt port map (clk);\n"
+                          "end;\n"));
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(objects);
+        w.sendCommand("run 42 ns");
+        QVERIFY(settle(w));
+        QVERIFY(w.showSource(d.file("t.vhd"), 5));
+        QString tip;
+        const auto value = [&](const char* name) {
+            tip.clear();
+            w.inspector()->valueOfName(name, [&tip](const QString& t) { tip = t; });
+            return w.waitUntilIdle() ? tip : QString("busy");
+        };
+        w.objects()->setScope("t.dut");
+        QCOMPARE(value("n"), QString("n = 5"));
+        QCOMPARE(value("total"),
+                 QString()); // a variable of a process below, and never that of the test bench
+        w.objects()->setScope("t");
+        QCOMPARE(value("total"), QString("total = 777"));
+        w.objects()->setScope(QString()); // two instances with that file: a value would be a guess
+        QCOMPARE(value("total"), QString());
+    }
+
+    void theForceDialogOutlivesTheSimulator() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        for (const bool restart : {false, true}) {
+            w.inspector()->openForce("/dut/en");
+            auto* f = qobject_cast<ForceDialog*>(w.inspector()->forceDialog());
+            f->valueEdit()->setText("1");
+            QVERIFY(f->okButton()->isEnabled());
+            f->okButton()->click();
+            QVERIFY(!f->okButton()->isEnabled());
+            if (!restart) {
+                w.session().kill();
+                QTRY_VERIFY(!w.simulationRunning());
+                QVERIFY(!f->okButton()->isEnabled());
+                QVERIFY(!f->messageText().isEmpty());
+            }
+            QVERIFY(w.startSimulation({"work.t"}));
+            QVERIFY(settle(w));
+            QVERIFY2(f->okButton()->isEnabled(), qPrintable(f->messageText()));
+            QPointer<ForceDialogBase> open(f);
+            f->okButton()->click();
+            QVERIFY(settle(w));
+            QTRY_VERIFY(open.isNull());
+        }
+    }
+
+    void watchMarksStayUntilTheSimulationGoesOn() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QVERIFY(start(w));
+        NEED(objects);
+        w.inspector()->addToWatch({"/dut/count"});
+        QVERIFY(settle(w));
+        w.sendCommand("run 42 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->watch()->changedPaths(), QStringList{"/dut/count"});
+        w.setDockVisible("watch", false);
+        w.setDockVisible("watch", true);
+        QVERIFY(settle(w));
+        w.inspector()->addToWatch({"/dut/limit"});
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->watch()->valueOf("/dut/limit"), QString("5"));
+        QCOMPARE(w.inspector()->watch()->changedPaths(), QStringList{"/dut/count"});
+        w.sendCommand("run 1 ns");
+        QVERIFY(settle(w));
+        QCOMPARE(w.inspector()->watch()->changedPaths(), QStringList());
+    }
+
+    void whatWasMadeBeforeADesignJoinsItsLists() {
+        AnalysedDesign d;
+        PREPARE(d);
+        QString stored;
+        {
+            SimWindow w(d.environment(), d.file("s.ini"));
+            QVERIFY(start(w));
+            w.inspector()->addToWatch({"/dut/count"});
+            w.inspector()->addCondition("/dut/count == 7", {});
+            w.toggleLineBreakpoint(d.file("t.vhd"), 19);
+            QVERIFY(w.waitUntilIdle());
+        }
+        QSettings s(d.file("s.ini"), QSettings::IniFormat);
+        for (const QString& k : s.allKeys()) // a window that knows no design yet
+            if (!k.startsWith("debug/"))
+                s.remove(k);
+        s.sync();
+        SimWindow w(d.environment(), d.file("s.ini"));
+        QCOMPARE(w.inspector()->watch()->count(), 0);
+        w.inspector()->addToWatch({"/dut/state", "/dut/count"});
+        w.inspector()->addCondition("/dut/count == 9", {});
+        w.toggleLineBreakpoint(d.file("t.vhd"), 26);
+        QVERIFY(start(w));
+        QCOMPARE(w.inspector()->watch()->paths(), (QStringList{"/dut/count", "/dut/state"}));
+        QCOMPARE(w.inspector()->conditions().size(), 2);
+        QCOMPARE(w.lineBreakpoints().size(), 2);
+        w.stopSimulation();
+        SimWindow again(d.environment(), d.file("s.ini"));
+        QCOMPARE(again.inspector()->watch()->count(), 2);
+        QCOMPARE(again.inspector()->conditions().size(), 2);
+        QCOMPARE(again.lineBreakpoints().size(), 2);
+    }
+
+    void theTranscriptHasOnlyTheCommandsOfTheUser() {
+        AnalysedDesign d;
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.toggleLineBreakpoint(d.file("t.vhd"), 18);
+        QVERIFY(start(w));
+        QVERIFY(w.startSimulation({"-do", "add wave /clk; puts given", "work.t"}));
+        QVERIFY(settle(w));
+        w.sendCommand("run 100 ns"); // stops at line 18
+        QVERIFY(settle(w));
+        QVERIFY(w.stoppedAtSource());
+        w.stepStatement(StepKind::Over);
+        QVERIFY(settle(w));
+        w.toggleLineBreakpoint(d.file("t.vhd"), 18);
+        w.continueRun();
+        QVERIFY(settle(w));
+        w.addBreakpoint("200", "ns");
+        w.stepDelta();
+        QVERIFY(settle(w));
+        w.restartSimulation();
+        QVERIFY(settle(w));
+        const QString t = w.transcript()->text();
+        for (const char* own :
+             {"-json", "namespace eval", "source {", "lvdsim_vsim", "lvd_stack", "lvdsim_quiet", "processes",
+              "breakpoint list", "describe", "locals", "exit\n", "{\"v\""})
+            QVERIFY2(!t.contains(own), qPrintable(QString(own) + "\n" + t));
+        for (const char* user : {"add wave /clk; puts given\n", "% run 100 ns\n", "% step -over\n",
+                                 "breakpoint add 200 ns\n", "% step -delta\n", "restart\n"})
+            QVERIFY2(t.contains(user), qPrintable(QString(user) + "\n" + t));
+        QVERIFY2(t.contains(QRegularExpression("> breakpoint delete \\d+")), qPrintable(t));
     }
 
     void manyObjectsAndALongRun() {

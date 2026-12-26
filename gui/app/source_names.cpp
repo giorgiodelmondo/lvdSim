@@ -39,20 +39,23 @@ QString sourceNameAt(const QString& line, int column) {
     return name.front().isLetter() || name.front() == QLatin1Char('_') ? name : QString();
 }
 
-QStringList namePathCandidates(const QString& name, const QString& processOrRegion) {
-    QStringList out;
+QVector<NamePlace> namePlaces(const QString& name, const QString& processOrRegion) {
+    QVector<NamePlace> out;
     QStringList spellings{name};
     if (name.toLower() != name)
         spellings << name.toLower();
-    QString place = processOrRegion;
-    if (!place.endsWith(QLatin1Char('/')))
-        place += QLatin1Char('/');
+    const bool process = !processOrRegion.endsWith(QLatin1Char('/'));
+    QString place = process ? processOrRegion + QLatin1Char('/') : processOrRegion;
     for (;;) {
+        NamePlace here;
+        if (!process || !out.isEmpty())
+            here.region = place;
         for (const QString& n : std::as_const(spellings)) {
-            out << place + n;
+            here.paths << place + n;
             if (n.contains(QLatin1Char('.'))) // a record signal has its elements one level below
-                out << place + QString(n).replace(QLatin1Char('.'), QLatin1Char('/'));
+                here.paths << place + QString(n).replace(QLatin1Char('.'), QLatin1Char('/'));
         }
+        out << here;
         if (place.size() <= 1)
             return out;
         place = place.left(place.lastIndexOf(QLatin1Char('/'), place.size() - 2) + 1);

@@ -153,7 +153,8 @@ void SimInspector::connectPanes() {
             [this](const QString& f, int l, bool on) { w_.setLineBreakpointEnabled(f, l, on); });
     connect(w_.source_, &SourcePane::breakpointPropertiesRequested, this,
             &SimInspector::openBreakpointProperties);
-    w_.wave_->setMenuExtender([this](QMenu* menu, const QString& path) { extendWaveMenu(menu, path); });
+    w_.wave_->setMenuExtender(
+        [this](QMenu* menu, const QString& path, int bit) { extendWaveMenu(menu, path, bit); });
 
     BreakpointPane* bps = w_.breakpoints_;
     connect(bps, &BreakpointPane::linePropertiesRequested, this, &SimInspector::openBreakpointProperties);
@@ -170,29 +171,38 @@ void SimInspector::loadDesign(const QStringList& vsimArgs) {
     const QString key = designOf(vsimArgs);
     if (key == designKey_)
         return;
-    const QString noDesign = designOf({});
     auto s = openGuiSettings(w_.settingsFile_);
-    // Made before any design was known: they go with the first design that is started.
-    const bool adopt = designKey_ == noDesign;
+    const QStringList watched = s->value(watchKey(key)).toStringList();
+    ConditionList conditions = ConditionList::deserialize(s->value(conditionKey(key)).toStringList());
+    savedConditions_ = conditions.serialize();
+    if (!designKnown_ && !vsimArgs.isEmpty()) {
+        // Made before any design was known: they go with the first design that is started, in addition to
+        // what that one has.
+        const QStringList made = watch_->serialize();
+        watch_->load(watched + made);
+        if (!made.isEmpty()) {
+            s->remove(watchKey(designKey_));
+            s->setValue(watchKey(key), watch_->serialize());
+        }
+        if (!conditions_.isEmpty()) {
+            s->remove(conditionKey(designKey_));
+            conditions.addMissing(conditions_);
+        }
+        designKnown_ = true;
+    } else {
+        watch_->load(watched);
+    }
     designKey_ = key;
-    if (adopt && watch_->count() > 0 && !s->contains(watchKey(key))) {
-        s->remove(watchKey(noDesign));
-        s->setValue(watchKey(key), watch_->serialize());
-    } else {
-        watch_->load(s->value(watchKey(key)).toStringList());
-    }
-    if (adopt && !conditions_.isEmpty() && !s->contains(conditionKey(key))) {
-        s->remove(conditionKey(noDesign));
-        savedConditions_.clear();
-    } else {
-        conditions_ = ConditionList::deserialize(s->value(conditionKey(key)).toStringList());
-        savedConditions_ = conditions_.serialize();
-    }
+    conditions_ = conditions;
     s->sync();
     conditionsChanged();
 }
 
-void SimInspector::addStartCommands(QStringList& commands) {
+void SimInspector::addStartCommands(QStringList& commands, bool again) {
+    if (forceDialog_)
+        forceDialog_->giveUp(tr("The simulation was started again before the answer came"));
+    if (!again)
+        conditions_.removeMadeByScript(); // the script makes them again
     conditions_.resetKernelState();
     deletedIds_.clear();
     startKeys_.clear();
@@ -254,8 +264,11 @@ void SimInspector::restarted() {
 void SimInspector::idle() {
     if (!ready_ || !w_.session_.running())
         return;
+    if (forceDialog_)
+        forceDialog_->giveUp(tr("The simulator did not answer"));
     if (std::exchange(dirty_, false)) {
         w_.objects_->valuesOutdated();
+        watch_->valuesOutdated();
         askWatch();
         askForces();
     }
@@ -266,6 +279,8 @@ void SimInspector::ended() {
     ready_ = false;
     features_ = {};
     ++hoverSerial_;
+    if (forceDialog_)
+        forceDialog_->giveUp(tr("The simulation ended before the answer came"));
     w_.objects_->setLiveObjects(false);
     watch_->clearValues(tr("no simulation"));
     forces_->setForces({});
@@ -317,20 +332,21 @@ void SimInspector::addToWatch(const QStringList& shellPaths) {
     w_.setDockVisible(QStringLiteral("watch"), true);
 }
 
-QStringList SimInspector::candidatesOf(const QString& name) const {
+QVector<NamePlace> SimInspector::placesOf(const QString& name) const {
     if (w_.stoppedAtSource_) {
         const SourceFrame f = w_.frames_.value(w_.selectedFrame_);
         const QString process = f.kind == QLatin1String("process") ? f.name : w_.lastStop_.process;
-        return process.isEmpty() ? QStringList{} : namePathCandidates(name, process);
+        return process.isEmpty() ? QVector<NamePlace>{} : namePlaces(name, process);
     }
     // The instances the file on view belongs to, the one selected in Sim first.
     QStringList regions;
     const QString scope = w_.objects_->scope();
     const QString selected = scope.isEmpty() ? QString() : shellPathOfStoreScope(scope);
     for (const ProcessInfo& p : w_.processes_->processes()) {
-        if (p.file.isEmpty() || !sameSourceFile(w_.resolveSourceFile(p.file), w_.source_->filePath()))
+        if (p.path.isEmpty() || p.file.isEmpty() ||
+            !sameSourceFile(w_.resolveSourceFile(p.file), w_.source_->filePath()))
             continue;
-        const QString region = p.name.left(p.name.lastIndexOf(QLatin1Char('/')) + 1);
+        const QString region = p.path.left(p.path.lastIndexOf(QLatin1Char('/')) + 1);
         if (regions.contains(region))
             continue;
         if (region == selected)
@@ -342,7 +358,7 @@ QStringList SimInspector::candidatesOf(const QString& name) const {
         regions << selected;
     if (regions.size() > 1 && regions.first() != selected)
         return {}; // several instances and none chosen: a value would be a guess
-    return regions.isEmpty() ? QStringList{} : namePathCandidates(name, regions.first());
+    return regions.isEmpty() ? QVector<NamePlace>{} : namePlaces(name, regions.first());
 }
 
 void SimInspector::valueOfName(const QString& name, std::function<void(const QString&)> done) {
@@ -357,10 +373,10 @@ void SimInspector::valueOfName(const QString& name, std::function<void(const QSt
                 return;
             }
     }
-    const QStringList candidates = candidatesOf(name);
-    if (candidates.isEmpty())
+    const QVector<NamePlace> places = placesOf(name);
+    if (places.isEmpty())
         return;
-    quiet(firstValueQuery(candidates), [name, done = std::move(done)](const QString& json) {
+    quiet(firstValueQuery(places), [name, done = std::move(done)](const QString& json) {
         if (quietError(json))
             return;
         if (const auto v = parseExamineReply(json); v.ok())
@@ -373,7 +389,7 @@ void SimInspector::extendSourceMenu(QMenu* menu, const QString& name) {
     menu->addSeparator();
     QAction* a = menu->addAction(name.isEmpty() ? tr("Add to Watch") : tr("Add \"%1\" to Watch").arg(name));
     a->setObjectName("addToWatch");
-    const QStringList candidates = name.isEmpty() || !ready_ ? QStringList{} : candidatesOf(name);
+    const QVector<NamePlace> places = name.isEmpty() || !ready_ ? QVector<NamePlace>{} : placesOf(name);
     QString why;
     if (name.isEmpty())
         why = tr("Click on a name");
@@ -381,13 +397,13 @@ void SimInspector::extendSourceMenu(QMenu* menu, const QString& name) {
         why = tr("Needs a running simulation");
     else if (w_.session_.busy())
         why = tr("Not while a run is going");
-    else if (candidates.isEmpty())
+    else if (places.isEmpty())
         why = tr("Several instances use this file, or none: select one in Sim");
     a->setEnabled(why.isEmpty());
     a->setToolTip(why);
-    connect(a, &QAction::triggered, this, [this, name, candidates] {
+    connect(a, &QAction::triggered, this, [this, name, places] {
         // The first of them that has a value.
-        quiet(firstValueQuery(candidates), [this, name](const QString& json) {
+        quiet(firstValueQuery(places), [this, name](const QString& json) {
             const auto v = parseExamineReply(json);
             if (quietError(json) || !v.ok() || v.value().name.isEmpty())
                 w_.statusBar()->showMessage(tr("%1 has no value to watch").arg(name), 8000);
@@ -448,7 +464,7 @@ void SimInspector::submitForce(ForceDialogBase* dialog) {
         quiet(command, [this, open, command](const QString& json) {
             const auto error = quietError(json);
             if (!error) {
-                w_.transcript_->appendNote(QStringLiteral("> ") + command);
+                w_.noteCommand(command);
                 dirty_ = true;
             }
             if (open)
@@ -486,7 +502,7 @@ void SimInspector::release(const QStringList& shellPaths) {
         quiet(command, [this, command, one](const QString& json) {
             const auto error = quietError(json);
             if (!error)
-                w_.transcript_->appendNote(QStringLiteral("> ") + command);
+                w_.noteCommand(command);
             else if (one || !error->contains(QLatin1String("not forced")))
                 // A port and the signal connected to it are listed both and released together.
                 w_.transcript_->appendNote(QStringLiteral("** ") + *error);
@@ -495,12 +511,16 @@ void SimInspector::release(const QStringList& shellPaths) {
     }
 }
 
-void SimInspector::extendWaveMenu(QMenu* menu, const QString& storePath) {
+void SimInspector::extendWaveMenu(QMenu* menu, const QString& storePath, int bit) {
     menu->setToolTipsVisible(true);
     const bool other = !lvd::wave::WaveSpace::split(storePath.toStdString()).dataset.empty();
-    const QString path = storePath.isEmpty() || other ? QString() : shellPathOfStoreSignal(storePath);
-    const QString noSignal =
-        other ? tr("Only for signals of the running simulation") : tr("Select a signal row");
+    // The word of a memory or the bit the row shows, not the whole signal.
+    const ShellElement element =
+        storePath.isEmpty() || other ? ShellElement{} : shellElementOfStoreSignal(storePath, bit);
+    const QString path = element.path;
+    const QString noSignal = other                   ? tr("Only for signals of the running simulation")
+                             : element.why.isEmpty() ? tr("Select a signal row")
+                                                     : element.why;
     const QString gate = forceBlocker();
     const auto add = [menu](const QString& text, const char* name, const QString& why) {
         QAction* a = menu->addAction(text);
@@ -515,7 +535,7 @@ void SimInspector::extendWaveMenu(QMenu* menu, const QString& storePath) {
     const lvd::wave::WaveStore* store = w_.store_.get();
     const auto id = store != nullptr && !path.isEmpty() ? store->findSignal(storePath.toStdString())
                                                         : lvd::wave::kNoSignal;
-    const bool wide = id != lvd::wave::kNoSignal && store->signal(id).width() > 1;
+    const bool wide = bit < 0 && id != lvd::wave::kNoSignal && store->signal(id).width() > 1;
     connect(add(tr("Clock..."), "clock", force.isEmpty() && wide ? tr("Only for signals of one bit") : force),
             &QAction::triggered, this, [this, path] { openClock(path); });
     connect(add(tr("Release"), "release", force), &QAction::triggered, this,
@@ -545,11 +565,11 @@ void SimInspector::conditionsChanged() {
     s->sync();
 }
 
-void SimInspector::mergeConditions(const QString& json) {
+void SimInspector::mergeConditions(const QString& json, bool fromScript) {
     const auto r = parseWhenList(json);
     if (!r.ok())
         return;
-    conditions_.mergeKernelList(r.value(), deletedIds_);
+    conditions_.mergeKernelList(r.value(), deletedIds_, fromScript);
     conditionsChanged();
 }
 
@@ -575,8 +595,7 @@ void SimInspector::sendCondition(int key) {
             return;
         // Without -json it is the command a script would use.
         if (now->state == LineBreakpoint::State::Verified)
-            w_.transcript_->appendNote(QStringLiteral("> ") +
-                                       whenCommand(now->condition, now->script, now->label).remove("-json "));
+            w_.noteCommand(whenCommand(now->condition, now->script, now->label).remove("-json "));
         else if (now->state == LineBreakpoint::State::Rejected)
             w_.transcript_->appendNote(tr("** Condition not set: %1").arg(now->note));
     });
@@ -588,7 +607,7 @@ void SimInspector::conditionAnswered(int key, int serial, const QString& json) {
     const auto r = parseWhenAdded(json);
     if (c == nullptr || !c->enabled || c->sent != serial) {
         if (!error && r.ok()) // deleted, disabled or changed meanwhile
-            deleteKernelCondition(r.value().id);
+            deleteKernelCondition(r.value().id, false);
         return;
     }
     if (error || !r.ok()) {
@@ -606,11 +625,13 @@ void SimInspector::conditionAnswered(int key, int serial, const QString& json) {
     conditionsChanged();
 }
 
-void SimInspector::deleteKernelCondition(int id) {
+void SimInspector::deleteKernelCondition(int id, bool forUser) {
     if (id <= 0 || !w_.session_.running())
         return;
     deletedIds_.insert(id);
     quiet(QStringLiteral("nowhen -json %1").arg(id), [](const QString&) {});
+    if (forUser)
+        w_.noteCommand(QStringLiteral("nowhen %1").arg(id));
 }
 
 void SimInspector::editCondition(int key, const QString& condition, const QString& script) {

@@ -20,6 +20,7 @@ struct WhenCondition {
     int hits = 0;
     QString note; ///< reason of a rejection
     int sent = 0; ///< times it was sent: tells the answer to the last one from those to earlier forms
+    bool fromScript = false; ///< a script set it: it does so again at the next start, so it is not stored
     int key = 0;  ///< identity in the GUI, never reused
 };
 
@@ -37,12 +38,16 @@ public:
     const WhenCondition* findId(int id) const;
     void remove(int key);
     void clear() { items_.clear(); }
+    void removeMadeByScript();
+    /// Adds the conditions of `other` that are not here (same condition, commands and label).
+    void addMissing(const ConditionList& other);
     void resetKernelState(); ///< a new simulation: everything is Planned again
     /// Applies the list of the kernel: hit counts, conditions added in the shell, and conditions deleted
-    /// there. Ids in `ignored` were deleted by the GUI after the list was asked for.
-    void mergeKernelList(const QVector<WhenInfo>& list, const QSet<int>& ignored);
+    /// there. Ids in `ignored` were deleted by the GUI after the list was asked for. New ones were set by a
+    /// script, or typed.
+    void mergeKernelList(const QVector<WhenInfo>& list, const QSet<int>& ignored, bool fromScript = false);
 
-    QStringList serialize() const; ///< one JSON object per condition
+    QStringList serialize() const; ///< one JSON object per condition, without those of scripts
     static ConditionList deserialize(const QStringList& entries);
 
 private:

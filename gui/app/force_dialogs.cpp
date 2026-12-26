@@ -77,6 +77,11 @@ void ForceDialogBase::finish(const QString& error) {
     message_->setText(error);
 }
 
+void ForceDialogBase::giveUp(const QString& why) {
+    if (sent_)
+        finish(why);
+}
+
 QString ForceDialogBase::messageText() const {
     return message_->text();
 }

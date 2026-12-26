@@ -66,7 +66,7 @@ void SimWindow::connectSourceNavigation() {
         }
         // Sent like the stack and locals queries: one line, answered at once, typed commands are not held up.
         const auto onFailure = failed;
-        if (request(command, std::move(ok), std::move(failed)) < 0)
+        if (ask(command, std::move(ok), std::move(failed)) < 0)
             onFailure(tr("the simulator did not take the command"));
     });
 

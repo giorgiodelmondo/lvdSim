@@ -2028,7 +2028,7 @@ QMenu* WaveWidget::createContextMenu(int row) {
         connect(decl, &QAction::triggered, this, [this, path] { emit declarationRequested(path); });
         menu->addSeparator();
         if (menuExtender_)
-            menuExtender_(menu, path);
+            menuExtender_(menu, path, row >= 0 ? rows_[static_cast<std::size_t>(row)].bit : -1);
     }
     QMenu* radix = menu->addMenu(tr("Radix"));
     for (Radix r : {Radix::Binary, Radix::Octal, Radix::Hex, Radix::Unsigned, Radix::Signed, Radix::Ascii,

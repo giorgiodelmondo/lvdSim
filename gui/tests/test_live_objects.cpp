@@ -5,6 +5,7 @@
 #include "app/breakpoint_dialogs.hpp"
 #include "app/breakpoint_pane.hpp"
 #include "app/condition_list.hpp"
+#include "app/declaration_locator.hpp"
 #include "app/force_commands.hpp"
 #include "app/force_dialogs.hpp"
 #include "app/forces_pane.hpp"
@@ -301,6 +302,98 @@ private slots:
         QCOMPARE(l[0].key, off);
     }
 
+    void whatScriptsSetIsNotStored() {
+        ConditionList l;
+        l.add("/a", {});
+        l.mergeKernelList({{1, "", "/typed", "", 0}}, {}, false);
+        l.mergeKernelList({{1, "", "/typed", "", 0}, {2, "mine", "/script", "", 0}}, {}, true);
+        QCOMPARE(l.size(), 3);
+        QCOMPARE(l.serialize().size(), 2);
+        ConditionList other;
+        other.add("/a", {});
+        other.add("/b", {});
+        l.addMissing(other);
+        QCOMPARE(l.size(), 4);
+        l.removeMadeByScript();
+        QCOMPARE(l.size(), 3);
+
+        LineBreakpointList b;
+        const auto same = [](const QString& f) { return absoluteSourcePath(f); };
+        b.mergeKernelList({{1, "t.vhd", 3, 0, "a > 1", 0}}, same, true);
+        b.mergeKernelList({{1, "t.vhd", 3, 0, "a > 1", 0}, {2, "t.vhd", 5, 0, {}, 2}}, same, false, "puts x");
+        QCOMPARE(b.size(), 2);
+        QCOMPARE(b.serialize().size(), 1);
+        QCOMPARE(b[1].command, QString("puts x"));
+        QCOMPARE(b[1].stopHits, 2);
+        b.removeMadeByScript();
+        QCOMPARE(b.size(), 1);
+        QCOMPARE(b[0].line, 5);
+    }
+
+    void commandsOfATypedBreakpoint() {
+        QCOMPARE(commandsOfTypedBreakpoint("bp t.vhd 11 {puts HELLO; run -continue} -hits 2"),
+                 QString("puts HELLO; run -continue"));
+        QCOMPARE(commandsOfTypedBreakpoint("bp -cond {a = 1} t.vhd 11 {puts [now]}"), QString("puts [now]"));
+        QCOMPARE(commandsOfTypedBreakpoint("breakpoint add -command {puts a} t.vhd:3"), QString("puts a"));
+        for (const char* none : {"bp t.vhd 11", "bp t.vhd 11 $cmds", "bp t.vhd 11 \"puts $x\"", "bp",
+                                 "bp a 1 {x}; bp b 2 {y}", "when {/a} {puts x}"})
+            QCOMPARE(commandsOfTypedBreakpoint(none), QString());
+    }
+
+    void elementsOfWaveRows() {
+        const auto path = [](const char* p, int bit = -1) { return shellElementOfStoreSignal(p, bit).path; };
+        QCOMPARE(path("t.clk"), QString("/clk"));
+        QCOMPARE(path("t.d.bus[7:0]"), QString("/d/bus"));
+        QCOMPARE(path("t.d.bus[7:0]", 2), QString("/d/bus(2)"));
+        QCOMPARE(path("t.d.bus[11:4]", 0), QString("/d/bus(4)"));
+        QCOMPARE(path("t.d.bus[0:7]", 0), QString("/d/bus(7)"));
+        QCOMPARE(path("t.mem[1][7:0]"), QString("/mem(1)"));
+        QCOMPARE(path("t.mem[1][7:0]", 3), QString("/mem(1)(3)"));
+        QCOMPARE(path("t.g(0).mem[2]"), QString("/g(0)/mem(2)"));
+        for (const auto& [p, bit] : {std::pair{"t.n", 3}, std::pair{"t.m[1][2][7:0]", -1}}) {
+            QCOMPARE(path(p, bit), QString());
+            QVERIFY(!shellElementOfStoreSignal(p, bit).why.isEmpty());
+        }
+    }
+
+    void objectsWithOnePathKeepRowsOfTheirOwn() {
+        ObjectsPane pane;
+        pane.setLiveObjects(true);
+        const auto store = makeStore();
+        pane.setStore(store.get());
+        pane.setScope("t");
+        pane.setForceGate([] { return QString(); });
+        const QVector<SimObject> twins{object("/clk", SimObject::Kind::Signal, "BIT", "'0'"),
+                                       object("/ra/x", SimObject::Kind::Signal, "INTEGER", "11"),
+                                       object("/ra/x", SimObject::Kind::Signal, "INTEGER", "22"),
+                                       object("/clk", SimObject::Kind::Signal, "BIT", "'1'")};
+        const auto values = [&pane] {
+            QStringList l;
+            for (int i = 0; i < pane.tree()->topLevelItemCount(); ++i)
+                if (const QString v = pane.tree()->topLevelItem(i)->text(ObjectsPane::kValueColumn);
+                    !v.isEmpty())
+                    l << v;
+            l.sort();
+            return l;
+        };
+        for (int again = 0; again < 3; ++again) { // asked again: rows go and come, none twice
+            pane.setRegionObjects("/", twins);
+            QCOMPARE(values(), (QStringList{"'0'", "'1'", "11", "22"}));
+        }
+        QTreeWidgetItem* row = pane.itemOfObject("/ra/x");
+        QVERIFY(row != nullptr);
+        pane.tree()->setCurrentItem(row);
+        std::unique_ptr<QMenu> menu(pane.createContextMenu());
+        for (const char* n : {"force", "release", "addToWatch"}) {
+            QVERIFY(!entry(menu.get(), n)->isEnabled());
+            QVERIFY(!entry(menu.get(), n)->toolTip().isEmpty());
+        }
+        QVERIFY(!pane.setRegionValues("/", {})); // another number of values: forgotten until asked again
+        pane.setRadix(Radix::Hex);               // with the rows still there
+        pane.setRegionObjects("/", twins);
+        QCOMPARE(values().size(), 4);
+    }
+
     void breakpointPropertiesSurviveTheSettings() {
         LineBreakpointList l;
         const QString file = absoluteSourcePath("t.vhd");
@@ -352,10 +445,11 @@ private slots:
         QCOMPARE(sourceNameAt("a'event", 4), QString());
         QCOMPARE(sourceNameAt("12", 1), QString());
         QCOMPARE(sourceNameAt("", 0), QString());
-        QCOMPARE(namePathCandidates("LIMIT", "/dut/reg"),
-                 (QStringList{"/dut/reg/LIMIT", "/dut/reg/limit", "/dut/LIMIT", "/dut/limit", "/LIMIT",
-                              "/limit"}));
-        QCOMPARE(namePathCandidates("x", "/"), QStringList{"/x"});
+        QCOMPARE(namePlaces("LIMIT", "/dut/reg"),
+                 (QVector<NamePlace>{{{}, {"/dut/reg/LIMIT", "/dut/reg/limit"}},
+                                     {"/dut/", {"/dut/LIMIT", "/dut/limit"}},
+                                     {"/", {"/LIMIT", "/limit"}}}));
+        QCOMPARE(namePlaces("x", "/"), (QVector<NamePlace>{{"/", {"/x"}}}));
     }
 
     void theGutterMenu() {
@@ -534,6 +628,12 @@ private slots:
         a.value = "\"0001\"";
         pane.setValues({"/a"}, {a});
         QCOMPARE(pane.changedPaths(), QStringList{"/a"});
+        // the dock was shown again or something was added: asked again at the same time
+        pane.setValues({"/a"}, {a});
+        QCOMPARE(pane.changedPaths(), QStringList{"/a"});
+        pane.valuesOutdated(); // the simulation went on, the value stayed
+        pane.setValues({"/a"}, {a});
+        QCOMPARE(pane.changedPaths(), QStringList());
         pane.tree()->topLevelItem(0)->setSelected(true);
         pane.setRadixOfSelected(Radix::Unsigned);
         QCOMPARE(pane.valueOf("/a"), QString("1"));

@@ -4,6 +4,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
+
 namespace lvd::gui {
 
 int ConditionList::add(const QString& condition, const QString& script, const QString& label, bool enabled) {
@@ -35,6 +37,20 @@ void ConditionList::remove(int key) {
     items_.removeIf([key](const WhenCondition& c) { return c.key == key; });
 }
 
+void ConditionList::removeMadeByScript() {
+    items_.removeIf([](const WhenCondition& c) { return c.fromScript; });
+}
+
+void ConditionList::addMissing(const ConditionList& other) {
+    for (const WhenCondition& o : other.items_) {
+        const bool here = std::any_of(items_.begin(), items_.end(), [&o](const WhenCondition& c) {
+            return c.condition == o.condition && c.script == o.script && c.label == o.label;
+        });
+        if (!here)
+            add(o.condition, o.script, o.label, o.enabled);
+    }
+}
+
 void ConditionList::resetKernelState() {
     for (WhenCondition& c : items_) {
         c.state = LineBreakpoint::State::Planned;
@@ -44,7 +60,8 @@ void ConditionList::resetKernelState() {
     }
 }
 
-void ConditionList::mergeKernelList(const QVector<WhenInfo>& list, const QSet<int>& ignored) {
+void ConditionList::mergeKernelList(const QVector<WhenInfo>& list, const QSet<int>& ignored,
+                                    bool fromScript) {
     QSet<int> listed;
     for (const WhenInfo& w : list) {
         if (ignored.contains(w.id))
@@ -54,6 +71,7 @@ void ConditionList::mergeKernelList(const QVector<WhenInfo>& list, const QSet<in
         if (c == nullptr) {
             c = find(add(w.condition, w.script, w.label));
             c->id = w.id;
+            c->fromScript = fromScript;
             c->state = LineBreakpoint::State::Verified;
         }
         c->hits = w.hits;
@@ -66,6 +84,8 @@ void ConditionList::mergeKernelList(const QVector<WhenInfo>& list, const QSet<in
 QStringList ConditionList::serialize() const {
     QStringList out;
     for (const WhenCondition& c : items_) {
+        if (c.fromScript)
+            continue;
         QJsonObject o{{"condition", c.condition}, {"enabled", c.enabled}};
         if (!c.script.isEmpty())
             o.insert("script", c.script);

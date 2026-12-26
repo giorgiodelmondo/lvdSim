@@ -221,7 +221,8 @@ bool SimWindow::refreshCoverage() {
         },
         [this](const QString& error) {
             report(tr("coverage save failed: %1").arg(error.isEmpty() ? tr("no reply") : error));
-        });
+        },
+        QStringLiteral("coverage save"));
     return true;
 }
 

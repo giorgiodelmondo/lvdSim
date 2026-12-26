@@ -149,7 +149,7 @@ private slots:
         QTest::keyClick(t->input(), Qt::Key_Return);
         QVERIFY(w.waitUntilIdle());
         QVERIFY(t->text().contains("a=5"));
-        QVERIFY(t->text().contains("run -json 30 ns"));
+        QVERIFY(t->text().contains("% run 30 ns"));
         QCOMPARE(w.store()->endTime(), lvd::wave::Time{30000000});
         QVERIFY(!t->text().contains("Unreadable reply"));
         QCOMPARE(t->history().last(), QString("set lvdA 5\nputs \"a=$lvdA\"\nrun 30 ns"));

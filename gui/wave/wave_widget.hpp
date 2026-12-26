@@ -532,7 +532,7 @@ public:
     }
     /// Called for every context menu after View Declaration, with the store path of the signal row clicked on
     /// (empty for other rows): the application adds what needs its simulator.
-    void setMenuExtender(std::function<void(QMenu*, const QString& path)> extender) {
+    void setMenuExtender(std::function<void(QMenu*, const QString& path, int bit)> extender) {
         menuExtender_ = std::move(extender);
     }
     /// Adds the actions for expression signals, datasets and compare rows (row: the clicked row, -1 for
@@ -838,7 +838,7 @@ private:
     std::map<std::string, CompareEntry> compareCache_; ///< by reference, test and tolerance
     std::function<bool(QDialog&)> exprRunner_;
     std::function<QString(const QString&)> declarationGate_;
-    std::function<void(QMenu*, const QString&)> menuExtender_;
+    std::function<void(QMenu*, const QString&, int)> menuExtender_;
     std::function<bool(QDialog&)> compareRunner_;
     std::uint64_t storeRevision_ = 1;
     RhiWaveCanvas* canvas_ = nullptr;

@@ -35,11 +35,16 @@ struct LineBreakpoint {
     QString condition; ///< stops only when it is true; empty: always
     int stopHits = 0;  ///< stops from this hit on; 0: at every one
     QString command;   ///< commands run at a stop
+    bool fromScript = false; ///< a script set it: it does so again at the next start, so it is not stored
     int sent = 0;      ///< times it was sent: tells the answer to the last one from those to earlier forms
     bool plain() const noexcept { return condition.isEmpty() && stopHits == 0 && command.isEmpty(); }
     /// "if total > 5, from hit 3, runs commands"; empty for a plain breakpoint.
     QString propertiesText() const;
 };
+
+/// The commands in a typed `bp file line {commands}` or `breakpoint add -command {commands} ...`. Empty when
+/// there are none, or when only the shell knows what they are (variables, several commands in the line).
+QString commandsOfTypedBreakpoint(const QString& typed);
 
 /// The line breakpoints of one design: toggled in the Source gutter, listed in the Breakpoints dock, kept
 /// in the settings and merged with what the kernel lists (breakpoints typed in the shell). Plain data
@@ -59,6 +64,9 @@ public:
     int add(const QString& file, int line, bool enabled = true);
     bool remove(const QString& file, int line);
     void clear() { items_.clear(); }
+    void removeMadeByScript();
+    /// Adds what `other` has on lines without a breakpoint here.
+    void addMissing(const LineBreakpointList& other);
     /// The breakpoints of one file.
     QVector<LineBreakpoint> inFile(const QString& file) const;
 
@@ -68,12 +76,15 @@ public:
     /// Applies `breakpoint list -json`. Ids already known update their hit counts; unknown ids (added in the
     /// shell) join the breakpoint on the same line or become new entries, their file resolved by `resolve`.
     /// A breakpoint that was verified and whose ids are all gone was deleted in the shell and is removed.
-    /// Pending, rejected, planned and disabled breakpoints are left alone.
+    /// Pending, rejected, planned and disabled breakpoints are left alone. New entries were set by a script,
+    /// or typed; `command` are the commands of the one that was typed (the kernel does not list them).
     void mergeKernelList(const QVector<LineBreakpointInfo>& list,
-                         const std::function<QString(const QString&)>& resolve);
+                         const std::function<QString(const QString&)>& resolve, bool fromScript = false,
+                         const QString& command = {});
 
-    /// One string per breakpoint for the settings: "1|12|C:/x/tb.vhd" (enabled, line, file), followed by a
-    /// line end and a JSON object with condition, hits and command when it has any.
+    /// One string per breakpoint for the settings, without those of scripts: "1|12|C:/x/tb.vhd" (enabled,
+    /// line, file), followed by a line end and a JSON object with condition, hits and command when it has
+    /// any.
     QStringList serialize() const;
     static LineBreakpointList deserialize(const QStringList& entries);
 

@@ -96,6 +96,36 @@ QString designOf(const QStringList& vsimArgs) {
     return {};
 }
 
+/// The commands of `-do`: a script file keeps its name, but the temporary files that hold commands given in
+/// the command line stand for those commands. Empty for a script file of the user.
+QStringList temporaryScript(const lvd::tools::Plan& plan, const std::string& path) {
+    for (const lvd::tools::TempFile& f : plan.files) {
+        if (f.path != path)
+            continue;
+        QStringList out;
+        for (const QString& line : QString::fromStdString(f.contents).split('\n', Qt::SkipEmptyParts)) {
+            const auto words = parseTclList(line.toStdString());
+            const QStringList inner =
+                words.size() == 2 && words[0] == "do" ? temporaryScript(plan, words[1]) : QStringList{};
+            if (inner.isEmpty())
+                out << line;
+            else
+                out << inner;
+        }
+        return out;
+    }
+    return {};
+}
+
+/// May this typed command set breakpoints or conditions itself (not through a script)?
+bool setsBreakpoints(const QString& command) {
+    static const QRegularExpression direct(QStringLiteral("^\\s*(bp|when|breakpoint\\s+add)\\s+\\S"));
+    static const QRegularExpression inside(QStringLiteral("\\b(bp|when|breakpoint)\\s+\\S"));
+    static const QRegularExpression script(QStringLiteral("\\b(do|source|restart)\\b"));
+    return direct.match(command).hasMatch() ||
+           (inside.match(command).hasMatch() && !script.match(command).hasMatch());
+}
+
 } // namespace
 
 SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, QWidget* parent)
@@ -177,7 +207,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     });
     connect(transcript_, &TranscriptWidget::shellCommandsWanted, this, [this] {
         if (session_.running())
-            session_.send(shellCommandsQuery());
+            session_.send(unseenCommand(shellCommandsQuery()));
         else
             transcript_->setShellCommands({}); // no shell: the built-in list is all there is
     });
@@ -700,8 +730,11 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         cfg.pathPrepend << QString::fromStdString(env_.nvcDllDir);
     cfg.startupScripts = toQt(plan.startupScripts);
     cfg.startupDo = QString::fromStdString(plan.startupDo);
+    cfg.startupDoShown = temporaryScript(plan, plan.startupDo).join(QLatin1String("\n% "));
     // The line breakpoints of this design are in force before the startup script runs (it may run).
     loadLineBreakpoints(vsimArgs);
+    if (!relaunching_)
+        lineBps_.removeMadeByScript(); // the script makes them again
     lineBps_.resetKernelState();
     struct Sent {
         QString file;
@@ -717,7 +750,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         b.state = LineBreakpoint::State::Pending;
     }
     inspector_->loadDesign(vsimArgs);
-    inspector_->addStartCommands(cfg.commandsBeforeDo);
+    inspector_->addStartCommands(cfg.commandsBeforeDo, relaunching_);
 
     transcript_->setInputEnabled(true);
     if (!session_.start(cfg)) {
@@ -794,7 +827,8 @@ void SimWindow::restartSimulation() {
                 } else if (!error.isEmpty()) {
                     report(tr("restart failed: %1").arg(error));
                 }
-            });
+            },
+            QStringLiteral("restart"));
         return;
     }
     relaunchSimulation();
@@ -875,7 +909,9 @@ void SimWindow::relaunchSimulation() {
     }
     const QStringList keep =
         lastArgs_; // startSimulation replaces lastArgs_; a second restart must see the original
+    relaunching_ = true; // breakpoints and conditions the script had made are set again
     startSimulation(args);
+    relaunching_ = false;
     lastArgs_ = keep;
 }
 
@@ -970,7 +1006,12 @@ void SimWindow::sendCommand(const QString& command) {
             dirty_ = true;
             scriptRan_ = true;
         }
-        session_.send(oneLineCommand(command));
+        const bool sets = setsBreakpoints(command);
+        if (sets)
+            askBreakpoints(ListOrigin::Script);
+        lastSent_ = session_.send(oneLineCommand(command), command.trimmed());
+        if (sets)
+            askBreakpoints(ListOrigin::Typed);
         return;
     }
     const QStringList words = command.trimmed().split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
@@ -985,7 +1026,8 @@ void SimWindow::sendCommand(const QString& command) {
         QStringList rewritten = words;
         if (!words.contains("-json"))
             rewritten.insert(1, "-json");
-        request(rewritten.join(' '), [this](const QString& json) { onRunReply(json); });
+        lastSent_ = request(
+            rewritten.join(' '), [this](const QString& json) { onRunReply(json); }, {}, command.trimmed());
         updateStatus();
         return;
     }
@@ -994,22 +1036,43 @@ void SimWindow::sendCommand(const QString& command) {
         dirty_ = true;
     if (first == "do" || first == "source")
         scriptRan_ = true; // a run inside may stop at a line without a -json reply
-    session_.send(command);
+    // What a typed command sets belongs to the user and is kept for the design; what scripts set is not. The
+    // lists before and after the command tell them apart.
+    const bool sets = setsBreakpoints(command);
+    if (sets)
+        askBreakpoints(ListOrigin::Script);
+    lastSent_ = session_.send(command);
+    if (sets)
+        askBreakpoints(ListOrigin::Typed, command);
 }
 
 int SimWindow::request(const QString& command, std::function<void(const QString&)> handler) {
-    const int index = session_.send(command);
-    if (index >= 0 && handler)
-        pending_.insert(index, std::move(handler));
-    return index;
+    return request(command, std::move(handler), {});
 }
 
 int SimWindow::request(const QString& command, std::function<void(const QString&)> handler,
-                       std::function<void(const QString&)> onFailure) {
-    const int index = request(command, std::move(handler));
+                       std::function<void(const QString&)> onFailure, const QString& shownAs) {
+    const int index = session_.send(command, shownAs);
+    if (index >= 0 && handler)
+        pending_.insert(index, std::move(handler));
     if (index >= 0 && onFailure)
         failures_.insert(index, std::move(onFailure));
     return index;
+}
+
+int SimWindow::ask(const QString& command, std::function<void(const QString&)> handler,
+                   std::function<void(const QString&)> onFailure) {
+    return request(
+        quietCommand(command),
+        [handler = std::move(handler), onFailure](const QString& json) {
+            if (const auto error = quietError(json)) {
+                if (onFailure)
+                    onFailure(*error);
+            } else if (handler) {
+                handler(json);
+            }
+        },
+        onFailure);
 }
 
 void SimWindow::onShellOutput(const QString& text) {
@@ -1132,21 +1195,20 @@ void SimWindow::probeStop() {
     // A run inside a script (-do, do, source) that stops at a line prints the plain stop text, because the
     // command typed at the prompt decides the form of the reply. The shell then waits at its prompt: ask for
     // the stack, quietly (no error when nothing is stopped).
-    request(QStringLiteral("if {![catch {stack -json} ::lvd_stack]} {puts $::lvd_stack}"),
-            [this](const QString& json) {
-                if (stoppedAtSource_)
-                    return;
-                const auto s = parseStackReply(json);
-                if (!s.ok() || s.value().isEmpty())
-                    return;
-                StopReply stop;
-                stop.nowFs = -1; // not part of the stack reply
-                stop.frame = s.value().first();
-                for (const SourceFrame& f : s.value())
-                    if (f.kind == QLatin1String("process"))
-                        stop.process = f.name;
-                enterStop(stop, s.value());
-            });
+    ask(stackCommand(), [this](const QString& json) {
+        if (stoppedAtSource_)
+            return;
+        const auto s = parseStackReply(json);
+        if (!s.ok() || s.value().isEmpty())
+            return;
+        StopReply stop;
+        stop.nowFs = -1; // not part of the stack reply
+        stop.frame = s.value().first();
+        for (const SourceFrame& f : s.value())
+            if (f.kind == QLatin1String("process"))
+                stop.process = f.name;
+        enterStop(stop, s.value());
+    });
 }
 
 void SimWindow::enterStop(const StopReply& stop, const QVector<SourceFrame>& knownFrames) {
@@ -1196,7 +1258,7 @@ void SimWindow::enterStop(const StopReply& stop, const QVector<SourceFrame>& kno
 
     const int serial = stopSerial_;
     if (knownFrames.isEmpty())
-        request(stackCommand(), [this, serial](const QString& reply) {
+        ask(stackCommand(), [this, serial](const QString& reply) {
             if (serial != stopSerial_ || !stoppedAtSource_)
                 return;
             const auto s = parseStackReply(reply);
@@ -1220,7 +1282,7 @@ void SimWindow::enterStop(const StopReply& stop, const QVector<SourceFrame>& kno
 void SimWindow::requestLocals() {
     const int serial = stopSerial_;
     const int level = selectedFrame_;
-    request(localsCommand(level), [this, serial, level](const QString& reply) {
+    ask(localsCommand(level), [this, serial, level](const QString& reply) {
         if (serial != stopSerial_ || level != selectedFrame_ || !stoppedAtSource_)
             return;
         const auto l = parseLocalsReply(reply);
@@ -1261,7 +1323,7 @@ void SimWindow::continueRun() {
         transcript_->appendNote(tr("** Continue: no process is stopped at a source line."));
         return;
     }
-    sendCommand(resumeCommand());
+    sendCommand(QStringLiteral("run"));
 }
 
 void SimWindow::stepStatement(StepKind kind) {
@@ -1269,7 +1331,7 @@ void SimWindow::stepStatement(StepKind kind) {
         transcript_->appendNote(tr("** Step Over and Step Out need a process stopped at a source line."));
         return;
     }
-    sendCommand(statementStepCommand(kind));
+    sendCommand(statementStepCommand(kind).remove(QLatin1String(" -json"))); // sendCommand puts it back
 }
 
 // ---- line breakpoints ------------------------------------------------------------------------------
@@ -1286,20 +1348,20 @@ void SimWindow::loadLineBreakpoints(const QStringList& vsimArgs) {
     const QString key = lineBreakpointKey(vsimArgs);
     if (key == lineBpKey_)
         return;
-    const QString noDesign = lineBreakpointKey({});
     auto s = openGuiSettings(settingsFile_);
-    if (lineBpKey_ == noDesign && !lineBps_.isEmpty() && !s->contains(key)) {
+    LineBreakpointList list = LineBreakpointList::deserialize(s->value(key).toStringList());
+    savedBps_ = list.serialize();
+    if (!designKnown_ && !vsimArgs.isEmpty()) {
         // Set before any design was known: they go with the first design that is started.
-        s->remove(noDesign);
-        s->sync();
-        lineBpKey_ = key;
-        savedBps_.clear();
-        lineBreakpointsChanged();
-        return;
+        if (!lineBps_.isEmpty()) {
+            list.addMissing(lineBps_);
+            s->remove(lineBpKey_);
+            s->sync();
+        }
+        designKnown_ = true;
     }
     lineBpKey_ = key;
-    lineBps_ = LineBreakpointList::deserialize(s->value(key).toStringList());
-    savedBps_ = lineBps_.serialize();
+    lineBps_ = list;
     lineBreakpointsChanged();
 }
 
@@ -1380,11 +1442,13 @@ bool SimWindow::toggleLineBreakpoint(const QString& file, int line) {
 }
 
 QString SimWindow::addBreakpointCommand(const LineBreakpoint& b) const {
-    const QString command =
-        lineBreakpointCommand(kernelFileName(b.file), b.line, b.condition, b.stopHits, b.command);
-    // A simulator without conditions refuses it: that is shown at the breakpoint, not as an error of the
-    // shell.
-    return b.plain() ? command : quietCommand(command);
+    // Quiet: a refusal is shown at the breakpoint, not as an error of the shell.
+    return quietCommand(
+        lineBreakpointCommand(kernelFileName(b.file), b.line, b.condition, b.stopHits, b.command));
+}
+
+void SimWindow::noteCommand(const QString& command) {
+    transcript_->appendNote(QStringLiteral("> ") + command);
 }
 
 void SimWindow::setLineBreakpointProperties(const QString& file, int line, const QString& condition,
@@ -1423,7 +1487,16 @@ void SimWindow::sendLineBreakpoint(const QString& file, int line) {
     const int serial = ++lineBps_[i].sent;
     request(
         addBreakpointCommand(lineBps_[i]),
-        [this, abs, line, serial](const QString& json) { lineBreakpointAdded(abs, line, serial, json); },
+        [this, abs, line, serial](const QString& json) {
+            lineBreakpointAdded(abs, line, serial, json);
+            const int k = lineBps_.indexOf(abs, line);
+            if (k < 0 || lineBps_[k].sent != serial || lineBps_[k].state != LineBreakpoint::State::Verified)
+                return;
+            const LineBreakpoint& b = lineBps_[k];
+            noteCommand(
+                lineBreakpointCommand(kernelFileName(b.file), b.line, b.condition, b.stopHits, b.command)
+                    .remove(QLatin1String("-json ")));
+        },
         [this, abs, line](const QString& error) {
             if (const int k = lineBps_.indexOf(abs, line); k >= 0) {
                 lineBps_[k].state = LineBreakpoint::State::Rejected;
@@ -1456,7 +1529,7 @@ void SimWindow::lineBreakpointAdded(const QString& file, int line, int serial, c
     const int k = lineBps_.indexOf(file, line);
     if (k < 0 || !lineBps_[k].enabled || lineBps_[k].sent != serial) {
         // Removed, disabled or changed while the add was on its way: take it back out of the kernel.
-        deleteKernelBreakpoint(r.value().id);
+        deleteKernelBreakpoint(r.value().id, false);
         return;
     }
     LineBreakpoint& b = lineBps_[k];
@@ -1485,9 +1558,11 @@ void SimWindow::setLineBreakpointEnabled(const QString& file, int line, bool ena
     lineBreakpointsChanged();
 }
 
-void SimWindow::deleteKernelBreakpoint(int id) {
+void SimWindow::deleteKernelBreakpoint(int id, bool forUser) {
     deletedIds_.insert(id);
-    request(QStringLiteral("breakpoint delete -json %1").arg(id), [](const QString&) {});
+    ask(QStringLiteral("breakpoint delete -json %1").arg(id), {});
+    if (forUser)
+        noteCommand(QStringLiteral("breakpoint delete %1").arg(id));
 }
 
 void SimWindow::deleteLineBreakpoint(const QString& file, int line) {
@@ -1570,7 +1645,7 @@ void SimWindow::onRunReply(const QString& json) {
 }
 
 void SimWindow::refreshProcesses() {
-    request("processes -json", [this](const QString& json) {
+    ask("processes -json", [this](const QString& json) {
         const auto r = parseProcessesReply(json);
         if (!r.ok()) {
             transcript_->appendNote(
@@ -1584,7 +1659,11 @@ void SimWindow::refreshProcesses() {
 }
 
 void SimWindow::refreshBreakpoints() {
-    request("breakpoint list -json", [this](const QString& json) {
+    askBreakpoints(ListOrigin::Script);
+}
+
+void SimWindow::askBreakpoints(ListOrigin origin, const QString& typedCommand) {
+    ask("breakpoint list -json", [this, origin, typedCommand](const QString& json) {
         const auto r = parseBreakpointList(json);
         const auto lines = parseLineBreakpointList(json);
         if (!r.ok() || !lines.ok()) {
@@ -1600,9 +1679,12 @@ void SimWindow::refreshBreakpoints() {
         for (const LineBreakpointInfo& b : lines.value())
             if (!deletedIds_.contains(b.id))
                 listed.push_back(b);
-        lineBps_.mergeKernelList(listed, [this](const QString& f) { return resolveSourceFile(f); });
+        const bool script = origin == ListOrigin::Script;
+        lineBps_.mergeKernelList(
+            listed, [this](const QString& f) { return resolveSourceFile(f); }, script,
+            commandsOfTypedBreakpoint(typedCommand));
         lineBreakpointsChanged();
-        inspector_->mergeConditions(json);
+        inspector_->mergeConditions(json, script);
     });
 }
 
@@ -1627,32 +1709,38 @@ void SimWindow::addBreakpoint(const QString& time, const QString& unit) {
                 .arg(time, unit));
         return;
     }
-    request(QStringLiteral("breakpoint add -json %1").arg(formatFemtoseconds(*fs)),
-            [this](const QString& json) {
-                const auto r = parseBreakpointAdded(json);
-                if (!r.ok()) {
-                    transcript_->appendNote(
-                        tr("** Unreadable reply (%1): %2").arg(QString::fromStdString(r.error()), json));
-                    return;
-                }
-                QVector<BreakpointInfo> l = bpList_;
-                l.push_back(r.value());
-                setBreakpointList(l);
-            });
+    const QString at = formatFemtoseconds(*fs);
+    request(
+        QStringLiteral("breakpoint add -json %1").arg(at),
+        [this](const QString& json) {
+            const auto r = parseBreakpointAdded(json);
+            if (!r.ok()) {
+                transcript_->appendNote(
+                    tr("** Unreadable reply (%1): %2").arg(QString::fromStdString(r.error()), json));
+                return;
+            }
+            QVector<BreakpointInfo> l = bpList_;
+            l.push_back(r.value());
+            setBreakpointList(l);
+        },
+        {}, QStringLiteral("breakpoint add %1").arg(at));
 }
 
 void SimWindow::deleteBreakpoint(int id) {
-    request(QStringLiteral("breakpoint delete -json %1").arg(id), [this, id](const QString& json) {
-        if (!parseDeleted(json).ok()) {
-            transcript_->appendNote(tr("** Unreadable reply: %1").arg(json));
-            return;
-        }
-        QVector<BreakpointInfo> l;
-        for (const BreakpointInfo& b : bpList_)
-            if (b.id != id)
-                l.push_back(b);
-        setBreakpointList(l);
-    });
+    request(
+        QStringLiteral("breakpoint delete -json %1").arg(id),
+        [this, id](const QString& json) {
+            if (!parseDeleted(json).ok()) {
+                transcript_->appendNote(tr("** Unreadable reply: %1").arg(json));
+                return;
+            }
+            QVector<BreakpointInfo> l;
+            for (const BreakpointInfo& b : bpList_)
+                if (b.id != id)
+                    l.push_back(b);
+            setBreakpointList(l);
+        },
+        {}, QStringLiteral("breakpoint delete %1").arg(id));
 }
 
 void SimWindow::deleteAllBreakpoints() {
@@ -1663,13 +1751,16 @@ void SimWindow::deleteAllBreakpoints() {
     lineBps_.clear();
     lineBreakpointsChanged();
     inspector_->deleteAllConditions();
-    request("breakpoint delete -json all", [this](const QString& json) {
-        if (!parseDeleted(json).ok()) {
-            transcript_->appendNote(tr("** Unreadable reply: %1").arg(json));
-            return;
-        }
-        setBreakpointList({});
-    });
+    request(
+        "breakpoint delete -json all",
+        [this](const QString& json) {
+            if (!parseDeleted(json).ok()) {
+                transcript_->appendNote(tr("** Unreadable reply: %1").arg(json));
+                return;
+            }
+            setBreakpointList({});
+        },
+        {}, QStringLiteral("breakpoint delete all"));
 }
 
 bool SimWindow::setDockVisible(const QString& name, bool visible) {
@@ -1743,12 +1834,13 @@ void SimWindow::sendTypedCommand(const QString& command) {
         waveFileCommand(command, true);
         return;
     }
-    const int index = session_.commandsSent();
+    const int before = session_.commandsSent();
+    lastSent_ = -1;
     sendCommand(command);
     static const QRegularExpression script(QStringLiteral("^\\s*(do|source)\\b"));
-    if (session_.commandsSent() > index && command.contains(QLatin1String("wave")) &&
+    if (session_.commandsSent() > before && lastSent_ >= 0 && command.contains(QLatin1String("wave")) &&
         !script.match(command).hasMatch())
-        typedCommands_.insert(index);
+        typedCommands_.insert(lastSent_);
 }
 
 void SimWindow::onCommandEntered(const QString& command) {

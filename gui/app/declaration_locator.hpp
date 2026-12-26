@@ -25,6 +25,14 @@ struct SourceLocation {
 /// top-level region, the shell does not. A trailing index range of the last name ("mem[3]", "d[3:0]") is
 /// dropped: the declaration is the one of the whole signal.
 QString shellPathOfStoreSignal(const QString& dotted);
+/// The path that names exactly what a wave row shows: "/dut/mem(1)" for the word "t.dut.mem[1][7:0]" of a
+/// memory, "/bus(2)" for a single bit (counted from the right, as the wave rows are) of "t.bus[7:0]". `why`
+/// tells why there is none.
+struct ShellElement {
+    QString path;
+    QString why;
+};
+ShellElement shellElementOfStoreSignal(const QString& dotted, int bit = -1);
 /// The `describe` path of a region of the store: "top.uut.g(0)" -> "/uut/g(0)/", "top" -> "/".
 QString shellPathOfStoreScope(const QString& dotted);
 /// `describe -json -location` for one path, the path in Tcl braces.

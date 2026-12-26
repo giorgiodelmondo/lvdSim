@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/line_breakpoints.hpp"
 
+#include <lvdwave/wave_commands.hpp>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSet>
+
+#include <algorithm>
 
 namespace lvd::gui {
 
@@ -37,6 +42,32 @@ QString LineBreakpoint::propertiesText() const {
     if (!command.isEmpty())
         l << tr("runs %1").arg(command.simplified());
     return l.join(QStringLiteral(", "));
+}
+
+QString commandsOfTypedBreakpoint(const QString& typed) {
+    QStringList words;
+    for (const std::string& w : lvd::wave::parseTclList(typed.trimmed().toStdString()))
+        words << QString::fromStdString(w);
+    QString script;
+    if (words.value(0) == QLatin1String("bp")) {
+        QStringList plain;
+        for (int i = 1; i < words.size(); ++i) {
+            if (words[i] == QLatin1String("-cond") || words[i] == QLatin1String("-condition") ||
+                words[i] == QLatin1String("-hits"))
+                ++i;
+            else
+                plain << words[i];
+        }
+        script = plain.value(2);
+    } else if (words.value(0) == QLatin1String("breakpoint") && words.value(1) == QLatin1String("add")) {
+        if (const qsizetype at = words.indexOf(QLatin1String("-command")); at > 0)
+            script = words.value(at + 1);
+    }
+    const QString braced = QLatin1Char('{') + script + QLatin1Char('}');
+    if (script.trimmed().isEmpty() || !typed.contains(braced))
+        return {};
+    static const QRegularExpression shellOnly(QStringLiteral("[;$\\[\n]"));
+    return QString(typed).remove(braced).contains(shellOnly) ? QString() : script;
 }
 
 int LineBreakpointList::indexOf(const QString& file, int line) const {
@@ -73,6 +104,16 @@ bool LineBreakpointList::remove(const QString& file, int line) {
     return true;
 }
 
+void LineBreakpointList::removeMadeByScript() {
+    items_.removeIf([](const LineBreakpoint& b) { return b.fromScript; });
+}
+
+void LineBreakpointList::addMissing(const LineBreakpointList& other) {
+    for (const LineBreakpoint& b : other.items_)
+        if (indexOf(b.file, b.line) < 0)
+            items_.push_back(b);
+}
+
 QVector<LineBreakpoint> LineBreakpointList::inFile(const QString& file) const {
     QVector<LineBreakpoint> out;
     for (const LineBreakpoint& b : items_)
@@ -91,7 +132,10 @@ void LineBreakpointList::resetKernelState() {
 }
 
 void LineBreakpointList::mergeKernelList(const QVector<LineBreakpointInfo>& list,
-                                         const std::function<QString(const QString&)>& resolve) {
+                                         const std::function<QString(const QString&)>& resolve,
+                                         bool fromScript, const QString& command) {
+    const auto unknown = std::count_if(list.begin(), list.end(),
+                                       [this](const LineBreakpointInfo& k) { return indexOfId(k.id) < 0; });
     QSet<int> listed;
     QVector<int> hits(size(), 0);
     for (const LineBreakpointInfo& k : list) {
@@ -103,12 +147,15 @@ void LineBreakpointList::mergeKernelList(const QVector<LineBreakpointInfo>& list
             i = indexOf(file, k.line);
             if (i < 0) {
                 i = add(file, k.line);
+                items_[i].fromScript = fromScript;
                 hits.push_back(0);
             }
             LineBreakpoint& b = items_[i];
             if (b.ids.isEmpty()) { // otherwise the properties of the one that was there stay on view
                 b.condition = k.condition;
                 b.stopHits = k.stopHits;
+                if (unknown == 1 && !command.isEmpty())
+                    b.command = command;
             }
             b.ids.push_back(k.id);
             b.enabled = true;
@@ -137,6 +184,8 @@ void LineBreakpointList::mergeKernelList(const QVector<LineBreakpointInfo>& list
 QStringList LineBreakpointList::serialize() const {
     QStringList out;
     for (const LineBreakpoint& b : items_) {
+        if (b.fromScript)
+            continue;
         QString e = QStringLiteral("%1|%2|%3")
                         .arg(QString::number(b.enabled ? 1 : 0), QString::number(b.line), b.file);
         if (!b.plain()) {

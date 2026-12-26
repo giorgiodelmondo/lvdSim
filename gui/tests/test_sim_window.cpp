@@ -626,8 +626,9 @@ private slots:
         QTest::keyClicks(edit, "run 10 ns");
         QTest::keyClick(edit, Qt::Key_Return);
         QVERIFY(w.waitUntilIdle());
-        QVERIFY(w.transcript()->text().contains(
-            "run -json 10 ns")); // echoed by the shell; run gets -json for the GUI
+        // the shell repeats it with the -json of the GUI; the transcript shows what was typed
+        QVERIFY(w.transcript()->text().contains("% run 10 ns\n"));
+        QVERIFY(!w.transcript()->text().contains("-json"));
 
         QTest::keyClicks(edit, "restart");
         QTest::keyClick(edit, Qt::Key_Return);
@@ -682,8 +683,13 @@ private slots:
         w.show(); // the click needs a laid out text area
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         QPlainTextEdit* view = w.transcript()->textView();
-        const QTextBlock block =
-            view->document()->findBlock(w.transcript()->text().lastIndexOf("** Warning: 20ns"));
+        // the printed line, not the command that printed it: an older nvc repeats the command after its
+        // output
+        QTextBlock block = view->document()->begin();
+        while (block.isValid() && !block.text().startsWith("** Warning: 20ns") &&
+               !block.text().startsWith("% ** Warning: 20ns"))
+            block = block.next();
+        QVERIFY(block.isValid());
         QTextCursor c(block);
         c.setPosition(block.position() + 15);
         QTest::mouseClick(view->viewport(), Qt::LeftButton, {},
@@ -925,7 +931,7 @@ private slots:
         QCOMPARE(stopped.count(), 1);
         QVERIFY(w.lastStatus() == lvd::gui::RunStatus::Paused);
         QVERIFY(w.stopText().startsWith("Paused at "));
-        QVERIFY(w.transcript()->text().contains("step -json -delta"));
+        QVERIFY(w.transcript()->text().contains("% step -delta"));
         QVERIFY(!w.transcript()->text().contains("{\"v\"")); // replies are summarised, not dumped
         QCOMPARE(w.findChild<QLabel*>("stopLabel")->text(), w.stopText());
 
@@ -1421,11 +1427,7 @@ private slots:
         };
         walk(o->tree()->invisibleRootItem());
         QCOMPARE(checked, 2);
-        // nothing was asked behind the user's back for the modes: the only describe is the probe at the first
-        // prompt, which learns whether the kernel reports source locations (View Declaration)
-        const QString text = w.transcript()->text();
-        QCOMPARE(text.count("describe"), text.count("describe -json -location {/}"));
-        QVERIFY(text.count("describe") <= 1);
+        QVERIFY(!w.transcript()->text().contains("describe")); // the questions of the GUI are not shown
     }
 
     void theDataEndsWhereTheRunEndedNotAtTheLastEvent() {

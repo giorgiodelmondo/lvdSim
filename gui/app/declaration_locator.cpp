@@ -24,6 +24,38 @@ QString shellPathOfStoreSignal(const QString& dotted) {
     return QLatin1Char('/') + parts.join(QLatin1Char('/'));
 }
 
+ShellElement shellElementOfStoreSignal(const QString& dotted, int bit) {
+    ShellElement e{shellPathOfStoreSignal(dotted), {}};
+    if (e.path.isEmpty())
+        return e;
+    // The brackets at the end: an index for every array around the element, then the range of a vector.
+    static const QRegularExpression group(QStringLiteral("\\[([^\\]]*)\\]"));
+    static const QRegularExpression all(QStringLiteral("(\\[[^\\]]*\\])+$"));
+    QString range;
+    int indices = 0;
+    for (auto it = group.globalMatch(all.match(dotted).captured()); it.hasNext();) {
+        const QString inside = it.next().captured(1);
+        if (inside.contains(QLatin1Char(':'))) {
+            range = inside;
+        } else {
+            e.path += QLatin1Char('(') + inside + QLatin1Char(')');
+            ++indices;
+        }
+    }
+    if (indices > 1)
+        return {{},
+                tr("The simulator has no single name for an element of an array with several dimensions")};
+    if (bit < 0)
+        return e;
+    bool okLeft = false, okRight = false;
+    const int left = range.section(QLatin1Char(':'), 0, 0).toInt(&okLeft);
+    const int right = range.section(QLatin1Char(':'), 1).toInt(&okRight);
+    if (!okLeft || !okRight)
+        return {{}, tr("The bits of this signal have no names in the simulator: select the whole signal")};
+    e.path += QStringLiteral("(%1)").arg(left >= right ? right + bit : right - bit);
+    return e;
+}
+
 QString shellPathOfStoreScope(const QString& dotted) {
     QStringList parts = dotted.split(QLatin1Char('.'), Qt::SkipEmptyParts);
     if (parts.isEmpty())

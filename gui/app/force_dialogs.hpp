@@ -24,6 +24,9 @@ public:
     /// Why no command can be sent now (a run is going); empty when it can.
     void setBlocked(const QString& why);
     void finish(const QString& error);
+    /// No answer will come (the simulator ended): `why` is shown and the dialog can be used again. Without a
+    /// command on its way nothing happens.
+    void giveUp(const QString& why);
     QString messageText() const;
     QString commandText() const;
     QPushButton* okButton() const noexcept { return ok_; }
