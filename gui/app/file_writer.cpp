@@ -41,7 +41,8 @@ std::unique_ptr<QTemporaryFile> backupOf(const QString& path, const QByteArray& 
 
 QString writeInPlace(const QString& path, const QByteArray& bytes) {
     QFile f(path);
-    if (!f.open(QIODevice::ReadWrite)) // does not truncate
+    // Does not truncate. Unbuffered: what could not be written must not be in the way of the old content.
+    if (!f.open(QIODevice::ReadWrite | QIODevice::Unbuffered))
         return f.errorString();
     const QByteArray old = f.readAll();
     if (f.error() != QFileDevice::NoError)
