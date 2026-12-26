@@ -260,7 +260,10 @@ bool DesignFlow::start(const QStringList& words) {
         return false;
     const lvd::tools::SimChoices c = lvd::tools::simChoices(toStdList(words));
     auto s = openGuiSettings(window_->settingsFile_);
-    s->setValue(choicesKey(QString::fromStdString(c.library), toQtList(c.tops)), words);
+    QStringList tops = toQtList(c.tops);
+    for (QString& t : tops)
+        t = t.section(QLatin1Char('('), 0, 0); // found again by the unit, whatever its architecture
+    s->setValue(choicesKey(QString::fromStdString(c.library), tops), words);
     s->sync();
     return true;
 }

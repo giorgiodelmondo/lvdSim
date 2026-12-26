@@ -6,6 +6,8 @@
 #include "translate.hpp"
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 namespace lvd::tools {
 
@@ -24,6 +26,16 @@ void add(std::vector<std::string>& out, std::initializer_list<std::string> words
 
 void addAll(std::vector<std::string>& out, const std::vector<std::string>& words) {
     out.insert(out.end(), words.begin(), words.end());
+}
+
+/// `-option=value` as the two words it stands for, when the option takes one value.
+std::vector<std::string> splitInline(const std::vector<std::string>& group) {
+    const std::string& word = group.front();
+    const std::size_t eq = word.find('=');
+    if (group.size() != 1 || eq == std::string::npos || word.front() != '-')
+        return group;
+    const std::vector<std::string> two = {word.substr(0, eq), word.substr(eq + 1)};
+    return optionGroups("vsim", two).size() == 1 ? two : group;
 }
 
 } // namespace
@@ -49,63 +61,105 @@ std::vector<std::string> vsimWords(const SimChoices& c) {
         add(out, {"-lvdarrays"});
     for (const auto& [name, value] : c.generics)
         add(out, {"-g" + name + "=" + value});
-    addAll(out, c.extra);
     if (!c.startup.empty())
         add(out, {"-do", c.startup});
+    addAll(out, c.extra);
+    // The library of a unit ends at the first dot, so a library with a dot in its name has to be given apart.
+    const bool apart = c.library.empty() || c.library.find('.') != std::string::npos;
+    if (apart)
+        add(out, {"-lib", c.library});
     for (const std::string& t : c.tops)
-        add(out, {c.library + "." + t});
+        add(out, {apart || !parseDesignUnit(t).library.empty() ? t : c.library + "." + t});
     return out;
 }
 
 SimChoices simChoices(const std::vector<std::string>& words) {
     SimChoices c;
     std::string lib;
-    for (const std::vector<std::string>& g : optionGroups("vsim", words)) {
+    std::vector<std::string> units;
+    std::set<std::string> seen;
+    std::set<std::string> apart; // generics in `extra`: the last value counts, so later ones follow there
+    for (const std::vector<std::string>& given : optionGroups("vsim", words)) {
+        if (given.front().empty()) { // vsim says what is wrong with it
+            addAll(c.extra, given);
+            continue;
+        }
+        const std::vector<std::string> g = splitInline(given);
         const std::string& name = g.front();
         const bool value = g.size() == 2;
+        // vsim takes the first one of these; an empty value has no field.
+        const auto field = [&](const char* option, std::string& to) {
+            if (name != option || !value)
+                return false;
+            if (seen.insert(name).second && !g[1].empty())
+                to = g[1];
+            else
+                addAll(c.extra, given);
+            return true;
+        };
         const auto corner = std::find_if(std::begin(kCorners), std::end(kCorners),
                                          [&](const auto& k) { return name == k.second; });
-        const bool joinedGeneric = !value && name.size() > 2 && name.rfind("-g", 0) == 0 && name != "-gui" &&
-                                   name.find('=') != std::string::npos;
         if (name == "-L" && value) {
             c.searchLibraries.push_back(g[1]);
         } else if (name == "-lib" && value) {
-            lib = g[1];
+            if (seen.insert(name).second)
+                lib = g[1];
         } else if (name == "-coverage") {
             c.coverage = true;
-        } else if (name == "-lvdcover" && value) {
-            c.coverageKinds = g[1];
-        } else if (name == "-lvdcoverfile" && value) {
-            c.coverageFile = g[1];
+        } else if (field("-lvdcover", c.coverageKinds) || field("-lvdcoverfile", c.coverageFile) ||
+                   field("-do", c.startup)) {
         } else if (corner != std::end(kCorners) && value) {
-            // As nvc reads it: a path that starts with / up to the first = is the instance.
+            // As nvc reads it: what is before the first = is the instance.
             SdfChoice s;
             s.corner = corner->first;
             const std::size_t eq = g[1].find('=');
             s.instance = eq == std::string::npos ? std::string() : g[1].substr(0, eq);
             s.file = eq == std::string::npos ? g[1] : g[1].substr(eq + 1);
-            c.sdf.push_back(std::move(s));
+            // Their order counts: after one that does not fit into the fields all others stay with it.
+            if (s.file.empty() || eq == 0 || seen.count("-sdf") != 0) {
+                seen.insert("-sdf");
+                addAll(c.extra, given);
+            } else {
+                c.sdf.push_back(std::move(s));
+            }
         } else if (name == "+notimingchecks") {
             c.noTimingChecks = true;
         } else if (name == "-lvdarrays") {
             c.recordMemories = true;
-        } else if (name == "-do" && value) {
-            c.startup = g[1];
-        } else if (joinedGeneric || (name == "-g" && value && g[1].find('=') != std::string::npos)) {
-            const std::string text = joinedGeneric ? name.substr(2) : g[1];
+        } else if (name.rfind("-g", 0) == 0 && name != "-gui") {
+            const std::string text = value ? g[1] : name.substr(2);
             const std::size_t eq = text.find('=');
-            c.generics.emplace_back(text.substr(0, eq), text.substr(eq + 1));
-        } else if (g.size() == 1 && name.front() != '-' && name.front() != '+') {
-            const DesignUnitName u = parseDesignUnit(name);
-            if (!u.library.empty())
-                lib = u.library;
-            c.tops.push_back(u.unit);
+            // An empty value cannot be shown as one: an empty field means the default. The order of patterns
+            // (u.*.N) counts, also among those of -G.
+            const std::string generic = text::lower(text.substr(0, eq));
+            if (eq == std::string::npos || eq == 0 || genericValue(text.substr(eq + 1)).empty() ||
+                generic.find('*') != std::string::npos || apart.count(generic) != 0) {
+                apart.insert(generic);
+                addAll(c.extra, given);
+            } else {
+                c.generics.emplace_back(text.substr(0, eq), text.substr(eq + 1));
+            }
+        } else if (given.size() == 1 && name.front() != '-' && name.front() != '+') {
+            units.push_back(name);
         } else if (name != "-gui") {
-            addAll(c.extra, g);
+            addAll(c.extra, given);
         }
     }
-    if (!lib.empty())
-        c.library = lib;
+    if (!c.coverage) { // without effect, but not lost
+        if (!c.coverageFile.empty())
+            c.extra.insert(c.extra.begin(), {"-lvdcoverfile", std::exchange(c.coverageFile, {})});
+        if (!c.coverageKinds.empty())
+            c.extra.insert(c.extra.begin(), {"-lvdcover", std::exchange(c.coverageKinds, {})});
+    }
+    // As vsim: the library of the first unit, else -lib, is the one of all units that name none.
+    const std::string first = units.empty() ? std::string() : parseDesignUnit(units.front()).library;
+    c.library = !first.empty() ? first : seen.count("-lib") != 0 ? lib : c.library;
+    for (const std::string& u : units) {
+        const DesignUnitName n = parseDesignUnit(u);
+        const std::string plain = n.library.empty() && u.front() != '.' ? u : u.substr(n.library.size() + 1);
+        const bool own = !n.library.empty() && n.library != c.library;
+        c.tops.push_back(own || n.unit.empty() || !parseDesignUnit(plain).library.empty() ? u : plain);
+    }
     return c;
 }
 
