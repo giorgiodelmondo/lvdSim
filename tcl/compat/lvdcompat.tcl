@@ -259,7 +259,7 @@ namespace eval ::lvd {
     # name is returned as written, for the kernel's own message.
     proc signalName {name} {
         set lower [string tolower $name]
-        if {$lower eq $name || [string first "\\" $name] >= 0} { return $name }
+        if {$lower eq $name} { return $name }
         if {![catch {nativeExamine $name} message] || ![string match "*cannot find name*" $message]} { return $name }
         if {![catch {nativeExamine $lower} message] || ![string match "*cannot find name*" $message]} { return $lower }
         return $name
@@ -1843,7 +1843,8 @@ namespace eval ::lvd {
             foreach {kind pattern} $tokens { if {[regexp $pattern $text token]} { break } }
             set text [string range $text [string length $token] end]
             if {$kind eq "name" && [string tolower $token] ni {and or not}} {
-                while {[regexp {\A(?:\([^()]*\)|\[[^\[\]]*\])(?:\.\w+)*} $text index]} {
+                # (3), [3], .field, and what follows the index of a generate or of an array of instances
+                while {[regexp {\A(?:\([^()]*\)|\[[^\[\]]*\])(?:\\[^\\]+\\|[\w.$:#]|/(?!=))*} $text index]} {
                     append token $index
                     set text [string range $text [string length $index] end]
                 }
@@ -1877,25 +1878,65 @@ namespace eval ::lvd {
             if {[catch {plainNumber $value} number]} { return $value }
             return $number
         }
-        if {$current in {TRUE FALSE}} { return [expr {$value eq "1" ? "true" : $value eq "0" ? "false" : $value}] }
-        if {[regexp {^[A-Za-z_]\w*$} $value] && ![catch {nativeExamine [signalName /$value]}]} { return $value }
+        set type [signalType $path]
+        set verilog [isVerilogType $type]
+        set never "'$value' can never be a value of $object"
+        if {$current in {TRUE FALSE}} {
+            if {$value in {0 1}} { return [lindex {false true} $value] }
+            if {[string is double -strict $value]} { return -code error "$never, which is true or false" }
+            return $value
+        }
         if {[regexp {^'.'$} $current]} {
             if {[regexp {^"(.)"$} $value -> c]} { return '$c' }
-            if {[regexp {^[uxzwlhUXZWLH]$} $value]} { return '[string toupper $value]' }
+            if {$type eq "CHARACTER" || ![regexp {^'[01UXZWLH-]'$} $current]} {
+                if {[regexp {^\w$} $value] && ![isObject $value]} { return '$value' }
+                return $value
+            }
+            # A letter of std_logic is that value, also when there is an object of the same name (/z is the object).
+            if {[regexp {^[01uxzwlhUXZWLH]$} $value]} {
+                if {$type eq "BIT" && $value ni {0 1}} { return -code error "$never, which is 0 or 1" }
+                return '[string toupper $value]'
+            }
+            if {[string is double -strict $value]} { return -code error "$never, a single bit" }
             if {[regexp {^(\d+#|0[xXbBoO]|\d*'[sS]?[bodhBODH])} $value]} { return '[vectorBits $value 1]' }
             return $value
         }
         set bits [bitString $current]
-        set verilog [isVerilogType [signalType $path]]
         if {$bits eq {} && $verilog && [regexp {^[01xzXZ]+$} $current]} { set bits $current }
-        if {$bits eq {} || [signalType $path] eq "STRING"} { return [plainNumber $value] }
-
+        if {$type in {STRING real shortreal realtime}} { set bits {} }
         set width [string length $bits]
+        set metavalue [regexp {^[uxzwlhUXZWLH]+$} $value]
+        if {!($metavalue && $width > 0 && [string length $value] in [list 1 $width]) && [isObject $value]} {
+            return $value
+        }
+        if {$bits eq {}} {
+            set number [plainNumber $value]
+            if {$type in {INTEGER NATURAL POSITIVE}
+                && ([string is double -strict $number] && ![string is entier -strict $number]
+                    || $type ne "INTEGER" && [string is entier -strict $number] && $number < ($type eq "POSITIVE"))} {
+                return -code error "$never, which is of type [string tolower $type]"
+            }
+            return $number
+        }
+
+        if {[string is double -strict $value] && ![string is entier -strict $value]} {
+            return -code error "$never, a vector of $width bits"
+        }
         if {[regexp {^-?\d+$} $value]} {
             # A plain number is decimal, or the bits when it has as many digits. 0010 could be meant either way.
-            if {[regexp {^0[01]+$} $value] && [string length $value] != $width} {
+            if {[string length $value] == $width && [regexp {^[01]+$} $value]} { return $value }
+            if {[regexp {^0[01]+$} $value]} {
                 return -code error "'$value' for $object has not $width digits; write 2#$value for bits or\
                     10#$value for a decimal number"
+            }
+            # Whether a type of the design has a sign is not known here.
+            set least [expr {$type in {STD_LOGIC_VECTOR STD_ULOGIC_VECTOR BIT_VECTOR UNSIGNED U_UNSIGNED UNRESOLVED_UNSIGNED}
+                ? 0 : -(1 << ($width - 1))}]
+            set most [expr {(1 << ($type in {SIGNED U_SIGNED UNRESOLVED_SIGNED} ? $width - 1 : $width)) - 1}]
+            scan $value %lld number
+            if {$width == 1} { set least 0 }
+            if {$number < $least || $number > $most} {
+                return -code error "$never: it can hold $least to $most"
             }
             return $value
         }
@@ -1903,6 +1944,11 @@ namespace eval ::lvd {
         if {$new eq {}} { return $value }
         if {$verilog} { return [string tolower [string map {U X W X - X} $new]] }
         return "\"$new\""
+    }
+
+    # True when the word in a condition is the name of a signal at the top.
+    proc isObject {word} {
+        expr {[regexp {^[A-Za-z_]\w*$} $word] && ![catch {nativeExamine [signalName /$word]}]}
     }
 }
 

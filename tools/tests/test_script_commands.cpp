@@ -580,6 +580,33 @@ TEST_CASE("an error in the commands of a condition is in the exit status") {
     CHECK(s.run("vsim work.tb; " + when + "; quit -f", {}).exitCode == 1);
 }
 
+TEST_CASE("conditions on objects in generates, and values that never fit") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.compileMore();
+    for (const char* good :
+         {"/g(0)/en = z", "/g(1)/n = 16#0A", "/g(0)/u/local = Z", "/g(0)/u/\\Odd\\ = z", "/en = z", "/en = Z",
+          "/v = 255", "/v = 11111111", "/neg = -2", "/int = 7", "/g(0)/en=z and /g(1)/en/='0'"}) {
+        const std::string text = good;
+        const auto r = s.run("when {" + text + "} {puts \"hit $now\"}; run 20 ns; quit -f", {"work.cond"});
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(count(r.output, "hit 10000000\n") == 1);
+        CHECK_FALSE(has(r, "is true now")); // `z` is the value, not the signal /z
+    }
+    for (const char* bad : {"/v = 300", "/v = -1", "/v = 7.5", "/neg = 200", "/neg = -129", "/en = 2",
+                            "/en = 0.5", "/bt = z", "/int = 7.5", "/boo = 2", "/g(0)/en = 2"}) {
+        const std::string text = bad;
+        const auto r = s.run("when {" + text + "} {puts x}; puts never", {"work.cond"});
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode != 0);
+        CHECK(has(r, "can never be a value of"));
+        CHECK_FALSE(has(r, "never\n"));
+    }
+}
+
 TEST_CASE("what the design prints is never a command") {
     Scripts s;
     REQUIRE_NVC(s.sb);
