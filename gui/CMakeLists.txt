@@ -50,10 +50,13 @@ add_library(lvdgui_app STATIC
     sim/value_text.cpp
     sim/parsers/vhdl_aggregate.cpp
     app/line_breakpoints.cpp
+    app/condition_list.cpp
+    app/breakpoint_dialogs.cpp
     app/force_commands.cpp
     app/force_dialogs.cpp
     app/forces_pane.cpp
     app/watch_pane.cpp
+    app/source_names.cpp
     app/call_stack_pane.cpp
     app/locals_pane.cpp
     app/console_text.cpp

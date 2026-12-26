@@ -164,6 +164,17 @@ QMenu* LocalsPane::createContextMenu(QTreeWidgetItem* item) {
     decl->setEnabled(why.isEmpty());
     decl->setToolTip(why);
     connect(decl, &QAction::triggered, this, [this, var] { emit viewDeclarationRequested(var); });
+    menu->setToolTipsVisible(true);
+    // A variable of a subprogram has no path in the simulator; the same holds for its declaration. An element
+    // known by position only ("ints#2") is watched as a whole.
+    const QString element = item == nullptr ? QString() : item->data(0, kPathRole).toString();
+    const QString whyWatch = var.isEmpty() ? tr("Select a variable") : watchGate_ ? watchGate_() : QString();
+    QAction* watch = menu->addAction(tr("Add to Watch"));
+    watch->setObjectName("addToWatch");
+    watch->setEnabled(whyWatch.isEmpty());
+    watch->setToolTip(whyWatch);
+    connect(watch, &QAction::triggered, this,
+            [this, element] { emit addToWatchRequested(element.section(QLatin1Char('#'), 0, 0)); });
     return menu;
 }
 
