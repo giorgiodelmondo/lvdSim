@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-add_executable(tools_tests test_library_map.cpp test_translate.cpp test_process.cpp test_libraries.cpp test_environment.cpp test_vendor_libs.cpp test_coverage.cpp
+add_executable(tools_tests test_library_map.cpp test_translate.cpp test_process.cpp test_transcript_filter.cpp test_libraries.cpp test_environment.cpp test_vendor_libs.cpp test_coverage.cpp
     test_project.cpp test_project_edit.cpp test_build.cpp test_regression.cpp test_hdl_generics.cpp test_run_choices.cpp)
 target_link_libraries(tools_tests PRIVATE lvdtools Catch2::Catch2WithMain)
 lvd_target_warnings(tools_tests)

@@ -9,7 +9,7 @@
 namespace eval ::lvd {
     variable version 1
     # The GUI sets this to 1 before sourcing this file; commands that only make sense in a GUI then tell
-    # it about themselves with a "@@lvd ..." line on stdout, which the GUI removes from the transcript.
+    # it about themselves with a "@@lvd<key> ..." line on stdout, which the GUI removes from the transcript.
     if {![info exists gui]} { variable gui 0 }
     variable defaultRunFs 100000000   ;# 100 ns, the usual default run length
 
@@ -29,12 +29,27 @@ namespace eval ::lvd {
     }
     useLocaleEncoding
 
+    # What the program that started this process hands over in the environment, so that no other user sees it and
+    # the design cannot ask for it: the key of the control lines it reads in the output, a key for the designs that
+    # scripts load, and, for the simulator of such a design, where the script waits and the key it expects.
+    variable hostKey {}
+    variable linkSecret {}
+    variable link {}
+    foreach {name variables} {LVDSIM_KEY {hostKey linkSecret} LVDSIM_LINK link} {
+        if {[info exists ::env($name)]} {
+            if {[llength $variables] == 1} { set link $::env($name) } else { lassign $::env($name) {*}$variables }
+            unset ::env($name)
+        }
+    }
+    unset -nocomplain name variables
+
     proc warn {text} { puts stderr "** Warning: (lvdsim) $text" }
 
     proc notify {args} {
         variable gui
         if {$gui} {
-            puts "@@lvd [list {*}$args]"
+            variable hostKey
+            puts "@@lvd$hostKey [list {*}$args]"
             flush stdout
         }
     }
@@ -189,11 +204,11 @@ proc run {args} {
         set target [expr {$::now + $duration}]
         set result [uplevel #0 [list ::lvd::nativeRun {*}$json $duration fs]]
     }
-    if {$::lvd::unloaded} {   ;# quit -sim while a process was stopped ended this run
+    ::lvd::throwPending
+    if {$::lvd::unloaded} {   ;# quit -sim while a process was stopped, or in the commands of a condition, ended this run
         if {$::lvd::refused ne {}} { return -code error $::lvd::refused }
         return
     }
-    ::lvd::throwPending
     if {$restarts != $::lvd::restarts} { return $result }   ;# restarted while a process was stopped
     set wanted [expr {$target eq {} ? "all" : $target}]
     set broke 1
@@ -245,7 +260,7 @@ namespace eval ::lvd {
     # name is returned as written, for the kernel's own message.
     proc signalName {name} {
         set lower [string tolower $name]
-        if {$lower eq $name || [string first "\\" $name] >= 0} { return $name }
+        if {$lower eq $name} { return $name }
         if {![catch {nativeExamine $name} message] || ![string match "*cannot find name*" $message]} { return $name }
         if {![catch {nativeExamine $lower} message] || ![string match "*cannot find name*" $message]} { return $lower }
         return $name
@@ -616,7 +631,7 @@ namespace eval ::lvd {
             set field [lindex [split [string range $element [string length $path]+1 end] /] 0]
             if {$field ni $names} { lappend names $field }
         }
-        if {$names eq {} || "$path/" in [instances]} { error "not a record" }
+        if {$names eq {} || [dict exists [instances] "$path/"]} { error "not a record" }
         set out {}
         foreach field $names {
             if {[catch {nativeExamine {*}$opts $path/$field} value]} { set value [examineRecord $opts $path/$field] }
@@ -846,11 +861,13 @@ namespace eval ::lvd {
         variable remote
         variable refused {}
         variable resumed
+        variable whenDepth
         if {$remote ne {}} {
             closeRemote
             set resumed 1   ;# a script that went on in a stopped process goes back to its run
         } elseif {!$unloaded} {
             set stopped [stoppedInProcess]
+            if {!$stopped && $whenDepth > 0} { catch {nativeStop} }   ;# the run ends after these commands
             foreach full [info commands ::lvd::native*] {
                 interp alias {} $full {} ::lvd::noDesign [string trimleft $full :]
             }
@@ -908,7 +925,19 @@ proc quit {args} {
         }
         return [::lvd::unloadDesign]
     }
-    exit -code $code
+    if {$codeGiven} { exit -code $code }
+    exit
+}
+
+# exit: ends the simulator of a design the script loaded first. Without a code the status tells whether the
+# commands of a condition failed, which ended only the run.
+if {!$::lvd::gui} {
+    rename exit ::lvd::leaveProcess
+    proc exit {args} {
+        ::lvd::closeRemote
+        if {[llength $args] == 0 && $::lvd::whenFailed} { set args {-code 1} }
+        ::lvd::leaveProcess {*}$args
+    }
 }
 
 # --- other tools and other designs in a script -------------------------------------------------
@@ -918,21 +947,38 @@ proc quit {args} {
 # vsim in a batch script loads a design in a simulator process of its own, since one process belongs to one
 # design. The commands that need a design are sent to it, everything else (variables, procedures, files) stays
 # here. The protocol is one line per message, texts in base64, and strictly nested: a command is answered with
-# @@lvdreply; before that the other side may ask for a script to be run here (@@lvdcall, answered with RET),
+# a line "@@lvd<key>reply"; before that the other side may ask for a script to be run here (call, answered with RET),
 # for the commands of a condition or a breakpoint, which see the variables of this process. The simulator writes
 # its messages between its ordinary output, so that the order is kept. It reads commands from a local socket and
 # not from standard input, because the kernel reads that itself when a process stops ($stop); Tcl and the
-# kernel cannot take turns there on Windows.
+# kernel cannot take turns there on Windows. The key, new for each design, is what tells the messages from text the
+# design prints, and the simulator from another program that connects to the socket.
 namespace eval ::lvd {
     if {![info exists toolExe]} { variable toolExe {} }
     variable serving 0         ;# this process is the simulator of another one's script
     variable remoteBuffer {}   ;# text that has arrived and is not handled yet
     variable remoteReady 0     ;# written by the file event
     variable remoteSocket {}   ;# commands to the simulator
+    variable remoteKey {}      ;# stands in the messages of the simulator
+    variable remoteCount 0
+    variable remoteKnocks {}   ;# connections that have not shown the key yet
+    variable whenDepth 0       ;# commands of a condition are running
+    variable whenFailed 0      ;# such commands have ended with an error
+    variable whenReported 0    ;# ... and a script has ended with it
     variable remoteStop 0      ;# the last line shown was the message of a stopped process
 
     proc pack {args} { binary encode base64 [encoding convertto utf-8 $args] }
     proc unpack {text} { encoding convertfrom utf-8 [binary decode base64 $text] }
+
+    # The command line of lvdsim-cli for open. Tcl takes words such as <x or |x for a redirection or a pipe, so
+    # with one of them all the words go in a coded form.
+    proc toolCommand {words} {
+        variable toolExe
+        if {[lsearch -regexp $words {^(<|>|\||&|2>)}] < 0} { return [list $toolExe {*}$words] }
+        set out [list $toolExe --hex-arguments]
+        foreach w $words { lappend out x[binary encode hex [encoding convertto utf-8 $w]] }
+        return $out
+    }
 
     proc runTool {name args} {
         variable toolExe
@@ -940,7 +986,7 @@ namespace eval ::lvd {
             return -code error "$name: the program lvdsim-cli was not found next to vsim; run $name before the simulation"
         }
         set null [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
-        set ch [open |[list $toolExe $name {*}$args <$null 2>@1] r]
+        set ch [open |[list {*}[toolCommand [list $name {*}$args]] <$null 2>@1] r]
         fconfigure $ch -translation auto
         while {[gets $ch line] >= 0} { puts $line }
         flush stdout
@@ -956,39 +1002,49 @@ namespace eval ::lvd {
 
     # ---- the simulator's side
 
-    proc serve {port token} {
+    proc serve {} {
+        variable link
         variable serving 1
+        variable remoteKey
+        lassign $link port remoteKey
+        set link {}
         variable commands [socket 127.0.0.1 $port]
         fconfigure $commands -buffering line -translation lf -encoding utf-8
-        puts $commands $token
-        puts "\n@@lvdready"
+        puts $commands $remoteKey
+        puts "@@lvd${remoteKey}ready"
         flush stdout
         serveLoop
         return
     }
 
-    # Answers commands until RET (returns its code and result) or the end of the input.
+    # Answers commands until RET (returns its code and result) or the end of the input (returns {}).
     proc serveLoop {} {
         variable resumed
         variable broke
         variable commands
+        variable remoteKey
         while {[gets $commands line] >= 0} {
             lassign [unpack $line] kind text
             if {$kind eq "RET"} { return $text }
             set resumed 0
             set broke 0
             set code [catch {uplevel #0 $text} result]
-            puts "\n@@lvdreply [pack $code $result $broke $resumed [list $::now $::deltas]]"
+            puts "@@lvd${remoteKey}reply [pack $code $result $broke $resumed [list $::now $::deltas]]"
             flush stdout
         }
-        return {0 {}}
+        return {}
     }
 
     # Runs a script on the side of the user's script.
+    # When the script has let go of the design (quit, quit -sim, vsim), nothing is left to do here: the process
+    # ends, and with it the run.
     proc callback {script} {
-        puts "\n@@lvdcall [pack $script [list $::now $::deltas]]"
+        variable remoteKey
+        puts "@@lvd${remoteKey}call [pack $script [list $::now $::deltas]]"
         flush stdout
-        lassign [serveLoop] code result
+        set answer [serveLoop]
+        if {$answer eq {}} { exit }
+        lassign $answer code result
         if {$code == 1} { return -code error $result }
         return $result
     }
@@ -998,6 +1054,24 @@ namespace eval ::lvd {
         variable serving
         if {$serving} { return [list ::lvd::callback $script] }
         return $script
+    }
+
+    # The commands of a condition; an error in them ends the run (the kernel prints it) and is kept for the exit
+    # status.
+    proc whenScript {script} {
+        variable gui
+        if {$gui} { return $script }
+        return [hostScript [list ::lvd::inWhen $script]]
+    }
+    proc inWhen {script} {
+        variable whenDepth
+        variable whenFailed
+        incr whenDepth
+        set code [catch {uplevel #0 $script} result options]
+        incr whenDepth -1
+        if {$code != 1} { return }
+        set whenFailed 1
+        return -options $options $result
     }
 
     # ---- the script's side
@@ -1016,7 +1090,7 @@ namespace eval ::lvd {
                 call {
                     lassign $message script remoteTime
                     set code [catch {uplevel #0 $script} result]
-                    remoteSend RET [list $code $result]
+                    if {$remote eq $design} { remoteSend RET [list $code $result] }
                 }
                 stop { catch {puts $remote [list ::lvd::callback ::lvd::stopPrompt]} }
                 reply {
@@ -1042,12 +1116,26 @@ namespace eval ::lvd {
         variable remoteSocket
         if {$remoteSocket ne {}} { catch {puts $remoteSocket [pack $kind $text]} }
     }
+    # Somebody has connected: any program of this computer can. The simulator is the one that sends the key.
     proc remoteConnected {channel address port} {
+        variable remoteKnocks
+        fconfigure $channel -blocking 0 -translation binary
+        lappend remoteKnocks $channel
+        fileevent $channel readable [list ::lvd::remoteHello $channel]
+    }
+    proc remoteHello {channel} {
         variable remoteSocket
-        variable remoteReady 1
-        if {$remoteSocket ne {}} { close $channel; return }
-        fconfigure $channel -buffering line -translation lf -encoding utf-8
+        variable remoteKnocks
+        variable remoteKey
+        variable remoteReady
+        if {[catch {gets $channel line} length]} { set length -2 }
+        if {$length < 0 && $length != -2 && ![eof $channel] && [chan pending input $channel] < 1000} { return }
+        set remoteKnocks [lsearch -all -inline -not -exact $remoteKnocks $channel]
+        if {$length < 0 || $line ne $remoteKey || $remoteSocket ne {}} { catch {close $channel}; return }
+        fileevent $channel readable {}
+        fconfigure $channel -blocking 1 -buffering line -translation lf -encoding utf-8
         set remoteSocket $channel
+        set remoteReady 1
     }
 
     # A line without what the kernel echoes at its prompt: the line sent there, and \u00ff at the end of the input.
@@ -1056,7 +1144,38 @@ namespace eval ::lvd {
         return $line
     }
 
-    # The next message; ordinary output before it is printed.
+    # The next message in the text that has arrived, {} without one; ordinary output before it is printed. A
+    # message can follow text in the same line: a design may leave a line without its end.
+    proc remoteMessage {} {
+        variable remoteBuffer
+        variable remoteStop
+        variable remoteKey
+        set mark "@@lvd$remoteKey"
+        while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
+            set line [string range $remoteBuffer 0 $nl-1]
+            set remoteBuffer [string range $remoteBuffer $nl+1 end]
+            set message {}
+            if {[set at [string first $mark $line]] >= 0} {
+                set message [string range $line $at+[string length $mark] end]
+                set line [string range $line 0 $at-1]
+            }
+            set shown [withoutEcho $line]
+            if {$shown eq {} && $line ne {} && $at < 0} { continue }   ;# a line sent to the prompt
+            set line $shown
+            if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
+            if {[regexp {^(ready|call|reply)(?: (.*))?$} $message -> kind text]} {
+                # Only a prompt: the kernel has found the end of its input there.
+                if {![regexp {^(% )*$} $line]} { puts -nonewline $line; flush stdout }
+                set remoteStop 0
+                return [list $kind [unpack $text]]
+            }
+            set remoteStop [regexp {\S( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped"} $line]
+            puts $line
+        }
+        return {}
+    }
+
+    # Waits for the next message.
     proc remoteEvent {} {
         variable remote
         variable remoteBuffer
@@ -1064,20 +1183,7 @@ namespace eval ::lvd {
         variable remoteStop
         while {1} {
             if {$remote eq {}} { return closed }
-            while {[set nl [string first "\n" $remoteBuffer]] >= 0} {
-                set line [string range $remoteBuffer 0 $nl-1]
-                set remoteBuffer [string range $remoteBuffer $nl+1 end]
-                set line [withoutEcho $line]
-                if {$remoteStop && [string match "% *" $line]} { set line [string range $line 2 end] }
-                if {[regexp {^@@lvd(ready|call|reply)(?: (.*))?$} $line -> kind text]} {
-                    set remoteStop 0
-                    return [list $kind [unpack $text]]
-                }
-                # The line end in front of a message is not the simulator's.
-                if {$line eq {} && [string match "@@lvd*" $remoteBuffer]} { continue }
-                set remoteStop [regexp {^(\S+( \d+)? in /.* at .*:\d+$|\{"v":1,.*"status":"stopped")} $line]
-                puts $line
-            }
+            if {[set message [remoteMessage]] ne {}} { return $message }
             if {$remoteStop && $remoteBuffer eq "% "} {
                 set remoteBuffer {}
                 return stop
@@ -1089,11 +1195,14 @@ namespace eval ::lvd {
             vwait ::lvd::remoteReady
         }
     }
-    proc remoteArrived {channel} {
+    proc remoteRead {channel} {
         variable remoteBuffer
-        variable remoteReady
         append remoteBuffer [read $channel]
         set remoteBuffer [string map {\1\2%\1\2\x20 "% "} $remoteBuffer]   ;# the prompt, as sent to a pipe
+    }
+    proc remoteArrived {channel} {
+        variable remoteReady
+        remoteRead $channel
         if {[eof $channel]} { fileevent $channel readable {} }
         set remoteReady 1
     }
@@ -1111,11 +1220,10 @@ namespace eval ::lvd {
         set remoteSocket {}
         catch {close $channel write}
         fconfigure $channel -blocking 1
-        catch {append remoteBuffer [read $channel]}
-        foreach line [split $remoteBuffer "\n"] {
-            set line [withoutEcho $line]
-            if {$line ni {{} "% "} && ![string match "@@lvd*" $line]} { puts $line }
-        }
+        catch {remoteRead $channel}
+        while {[remoteMessage] ne {}} {}
+        set rest [withoutEcho $remoteBuffer]
+        if {$rest ni {{} "% "} && ![string match "@@lvd*" $rest]} { puts -nonewline $rest; flush stdout }
         set remoteBuffer {}
         catch {close $channel}
         return
@@ -1129,6 +1237,10 @@ namespace eval ::lvd {
         variable remoteStop
         variable remoteReady
         variable remoteSocket
+        variable remoteKey
+        variable remoteCount
+        variable remoteKnocks
+        variable linkSecret
         variable defaultRadix
         variable defaultRadixName
         variable radixes
@@ -1157,21 +1269,37 @@ namespace eval ::lvd {
         if {$toolExe eq {}} {
             return -code error "vsim: the program lvdsim-cli was not found next to vsim, so no other design can be loaded"
         }
+        if {$linkSecret eq {}} {
+            return -code error "vsim: only a script that vsim -c -do runs can load a design"
+        }
         unloadDesign
         set remoteBuffer {}
         set remoteTime {0 0}
         set remoteStop 0
-        set token [format %x%x [clock clicks] [expr {int(rand() * 0x7fffffff)}]]
+        set remoteKey ${linkSecret}n[incr remoteCount]
         set server [socket -server ::lvd::remoteConnected -myaddr 127.0.0.1 0]
         set port [lindex [fconfigure $server -sockname] 2]
-        set channel [open |[list $toolExe vsim -c {*}$words -do "::lvd::serve $port $token" 2>@1] r+]
+        set ::env(LVDSIM_LINK) [list $port $remoteKey]
+        try {
+            set channel [open |[list {*}[toolCommand [list vsim -c {*}$words -do ::lvd::serve]] 2>@1] r+]
+        } on error {message} {
+            close $server
+            return -code error "vsim: $message"
+        } finally {
+            unset ::env(LVDSIM_LINK)
+        }
         fconfigure $channel -blocking 0 -buffering line -translation {auto lf} -encoding utf-8
         set remote $channel
         fileevent $channel readable [list ::lvd::remoteArrived $channel]
         set ready [expr {[lindex [remoteEvent] 0] eq "ready"}]
-        while {$ready && $remoteSocket eq {}} { vwait ::lvd::remoteReady }
+        # The simulator has sent the key before it said that it is ready.
+        set timer [after 30000 {set ::lvd::remoteReady timeout}]
+        while {$ready && $remoteSocket eq {} && $remoteReady ne "timeout"} { vwait ::lvd::remoteReady }
+        after cancel $timer
         close $server
-        if {!$ready || [gets $remoteSocket] ne $token} {
+        foreach knock $remoteKnocks { catch {close $knock} }
+        set remoteKnocks {}
+        if {$remoteSocket eq {}} {
             closeRemote
             return -code error "vsim: the design could not be loaded"
         }
@@ -1192,8 +1320,6 @@ proc vsim {args} {
     }
     return [::lvd::loadDesign {*}$args]
 }
-
-trace add execution ::exit enter {apply {args { ::lvd::closeRemote }}}
 
 # --- commands that need a GUI or are accepted without effect ----------------------------------
 proc add {what args} {
@@ -1275,6 +1401,8 @@ namespace eval ::lvd {
     variable goOn 0         ;# set by resume
     variable broke 0        ;# a run ended early (for the simulator's side of a remote design)
     variable pendingError {} ;# error of a command run while a process was stopped: {message options}
+    variable lostError {}    ;# the same, for a script that catches the error of its run
+    variable reacted {}      ;# onerror commands that have run for the error on its way out
     variable echoCommands 0 ;# transcript on
     variable transcriptName {}
     if {![info exists hostWritesTranscript]} { variable hostWritesTranscript 0 }
@@ -1336,6 +1464,8 @@ namespace eval ::lvd {
         variable lastFrame
         variable reaction
         variable gui
+        variable whenFailed
+        variable whenReported
         if {$file ne {}} { set text [readScript $file] }
         set id [incr lastFrame]
         set outer $current
@@ -1357,6 +1487,10 @@ namespace eval ::lvd {
             set current $outer
             if {[llength $frames] == 0 && !$gui} { closeRemote }
         }
+        if {[llength $frames] == 0 && $whenFailed && !$whenReported} {
+            set whenReported 1
+            return -code error "the commands of a condition ended with an error (see above)"
+        }
         return
     }
 
@@ -1367,6 +1501,8 @@ namespace eval ::lvd {
         variable current
         variable echoCommands
         variable goOn
+        variable lostError
+        variable reacted
         set frame($id,todo) [lassign $frame($id,todo) item]
         lassign $item line cmd
         set file $frame($id,file)
@@ -1384,16 +1520,36 @@ namespace eval ::lvd {
         set code [catch {uplevel #0 $cmd} result options]
         info script $outerScript
         set current $outerCurrent
+        if {$lostError ne {}} {
+            # The command has let a process stop, the script went on from there and failed: that counts, also
+            # when the command was a catch around the run.
+            lassign $lostError result options
+            set lostError {}
+            set code 1
+        }
+        if {$code != 1} { set reacted {} }
         switch -- $code {
             0 { if {$result ne {}} { puts $result } }
             1 {
-                if {[dict get $options -errorcode] eq {LVDSIM END}} { return -options $options $result }
-                if {[string trim $frame($id,onerror)] ne {}} {
+                if {[dict get $options -errorcode] in {{LVDSIM END} {LVDSIM ABORT}}} {
+                    return -options $options $result
+                }
+                # Once for each error, also when it passes through the scripts that took over the commands.
+                set reaction [string trim $frame($id,onerror)]
+                if {$reaction ne {} && $reaction ni $reacted} {
+                    lappend reacted $reaction
                     puts "** Error: $result $where"
                     set current $id
                     set goOn 0
-                    try { uplevel #0 $frame($id,onerror) } finally { set current $outerCurrent }
-                    if {$goOn} { return }
+                    try {
+                        uplevel #0 $reaction
+                    } trap {LVDSIM END} {} {
+                        return -code error -errorcode {LVDSIM ABORT} \
+                            -errorinfo "[dict get $options -errorinfo]\n    $where" $result
+                    } finally {
+                        set current $outerCurrent
+                    }
+                    if {$goOn} { set reacted {}; return }
                 }
                 return -code error -errorcode [dict get $options -errorcode] \
                     -errorinfo "[dict get $options -errorinfo]\n    $where" $result
@@ -1476,10 +1632,13 @@ namespace eval ::lvd {
 
     # Ends the stopped run; the error is raised by the command that started it.
     proc leaveWithError {result options} {
+        if {![dict exists $options -errorinfo]} { dict set options -errorinfo $result }
         variable pendingError [list $result $options]
+        variable lostError
         variable frames
         variable frame
         foreach f $frames { set frame($f,todo) {} }
+        if {[llength $frames] > 0} { set lostError $pendingError }
         leaveStop
     }
     # Raises such an error in the calling procedure.
@@ -1488,7 +1647,6 @@ namespace eval ::lvd {
         if {$pendingError eq {}} { return }
         lassign $pendingError result options
         set pendingError {}
-        if {![dict exists $options -errorinfo]} { dict set options -errorinfo {} }
         return -level 2 -code error -errorcode [dict get $options -errorcode] \
             -errorinfo [dict get $options -errorinfo] $result
     }
@@ -1553,7 +1711,7 @@ proc transcript {args} {
             if {[string first "\n" $name] >= 0} { return -code error "transcript file: not a file name" }
             if {$name ne {}} { set name [file normalize $name] }
             set ::lvd::transcriptName $name
-            puts "@@lvd transcript file $name"
+            puts "@@lvd$::lvd::hostKey transcript file $name"
             flush stdout
             return
         }
@@ -1577,13 +1735,13 @@ namespace eval ::lvd {
     variable instanceList {}
 
     # The regions of the design that are instances, blocks or generate iterations. For the kernel a record signal
-    # is a region, too; it has no design unit.
+    # is a region, too; it has no design unit. As a dictionary, which finds one of many at once.
     proc instances {} {
         variable instanceList
         if {$instanceList eq {}} {
             foreach region [nativeFind regions /*] {
                 if {[catch {::describe -location $region} about] || [dict exists $about unit]} {
-                    lappend instanceList $region
+                    dict set instanceList $region {}
                 }
             }
         }
@@ -1655,15 +1813,15 @@ proc find {args} {
             if {!$recursive} {
                 # Below an instance that the last part of the pattern matched. An element of a record is not.
                 set parts [split [string trimright $name /] /]
-                if {[llength $parts] > $depth + 1 && "[join [lrange $parts 0 $depth] /]/" in $instances} { continue }
+                if {[llength $parts] > $depth + 1 && [dict exists $instances "[join [lrange $parts 0 $depth] /]/"]} { continue }
             }
             if {$modes ne {} && (![dict exists $modeOf $name] || [dict get $modeOf $name] ni $modes)} { continue }
-            if {$what eq "regions" && $name ne "/" && $name ni $instances} { continue }
+            if {$what eq "regions" && $name ne "/" && ![dict exists $instances $name]} { continue }
             if {$trim && $name ne "/"} { set name [string trimright $name /] }
-            if {$name ni $found} { lappend found $name }
+            dict set found $name {}
         }
     }
-    return $found
+    return [dict keys $found]
 }
 
 # --- conditions --------------------------------------------------------------------------------
@@ -1693,7 +1851,8 @@ namespace eval ::lvd {
             foreach {kind pattern} $tokens { if {[regexp $pattern $text token]} { break } }
             set text [string range $text [string length $token] end]
             if {$kind eq "name" && [string tolower $token] ni {and or not}} {
-                while {[regexp {\A(?:\([^()]*\)|\[[^\[\]]*\])(?:\.\w+)*} $text index]} {
+                # (3), [3], .field, and what follows the index of a generate or of an array of instances
+                while {[regexp {\A(?:\([^()]*\)|\[[^\[\]]*\])(?:\\[^\\]+\\|[\w.$:#]|/(?!=))*} $text index]} {
                     append token $index
                     set text [string range $text [string length $index] end]
                 }
@@ -1727,25 +1886,65 @@ namespace eval ::lvd {
             if {[catch {plainNumber $value} number]} { return $value }
             return $number
         }
-        if {$current in {TRUE FALSE}} { return [expr {$value eq "1" ? "true" : $value eq "0" ? "false" : $value}] }
-        if {[regexp {^[A-Za-z_]\w*$} $value] && ![catch {nativeExamine [signalName /$value]}]} { return $value }
+        set type [signalType $path]
+        set verilog [isVerilogType $type]
+        set never "'$value' can never be a value of $object"
+        if {$current in {TRUE FALSE}} {
+            if {$value in {0 1}} { return [lindex {false true} $value] }
+            if {[string is double -strict $value]} { return -code error "$never, which is true or false" }
+            return $value
+        }
         if {[regexp {^'.'$} $current]} {
             if {[regexp {^"(.)"$} $value -> c]} { return '$c' }
-            if {[regexp {^[uxzwlhUXZWLH]$} $value]} { return '[string toupper $value]' }
+            if {$type eq "CHARACTER" || ![regexp {^'[01UXZWLH-]'$} $current]} {
+                if {[regexp {^\w$} $value] && ![isObject $value]} { return '$value' }
+                return $value
+            }
+            # A letter of std_logic is that value, also when there is an object of the same name (/z is the object).
+            if {[regexp {^[01uxzwlhUXZWLH]$} $value]} {
+                if {$type eq "BIT" && $value ni {0 1}} { return -code error "$never, which is 0 or 1" }
+                return '[string toupper $value]'
+            }
+            if {[string is double -strict $value]} { return -code error "$never, a single bit" }
             if {[regexp {^(\d+#|0[xXbBoO]|\d*'[sS]?[bodhBODH])} $value]} { return '[vectorBits $value 1]' }
             return $value
         }
         set bits [bitString $current]
-        set verilog [isVerilogType [signalType $path]]
         if {$bits eq {} && $verilog && [regexp {^[01xzXZ]+$} $current]} { set bits $current }
-        if {$bits eq {} || [signalType $path] eq "STRING"} { return [plainNumber $value] }
-
+        if {$type in {STRING real shortreal realtime}} { set bits {} }
         set width [string length $bits]
+        set metavalue [regexp {^[uxzwlhUXZWLH]+$} $value]
+        if {!($metavalue && $width > 0 && [string length $value] in [list 1 $width]) && [isObject $value]} {
+            return $value
+        }
+        if {$bits eq {}} {
+            set number [plainNumber $value]
+            if {$type in {INTEGER NATURAL POSITIVE}
+                && ([string is double -strict $number] && ![string is entier -strict $number]
+                    || $type ne "INTEGER" && [string is entier -strict $number] && $number < ($type eq "POSITIVE"))} {
+                return -code error "$never, which is of type [string tolower $type]"
+            }
+            return $number
+        }
+
+        if {[string is double -strict $value] && ![string is entier -strict $value]} {
+            return -code error "$never, a vector of $width bits"
+        }
         if {[regexp {^-?\d+$} $value]} {
             # A plain number is decimal, or the bits when it has as many digits. 0010 could be meant either way.
-            if {[regexp {^0[01]+$} $value] && [string length $value] != $width} {
+            if {[string length $value] == $width && [regexp {^[01]+$} $value]} { return $value }
+            if {[regexp {^0[01]+$} $value]} {
                 return -code error "'$value' for $object has not $width digits; write 2#$value for bits or\
                     10#$value for a decimal number"
+            }
+            # Whether a type of the design has a sign is not known here.
+            set least [expr {$type in {STD_LOGIC_VECTOR STD_ULOGIC_VECTOR BIT_VECTOR UNSIGNED U_UNSIGNED UNRESOLVED_UNSIGNED}
+                ? 0 : -(1 << ($width - 1))}]
+            set most [expr {(1 << ($type in {SIGNED U_SIGNED UNRESOLVED_SIGNED} ? $width - 1 : $width)) - 1}]
+            scan $value %lld number
+            if {$width == 1} { set least 0 }
+            if {$number < $least || $number > $most} {
+                return -code error "$never: it can hold $least to $most"
             }
             return $value
         }
@@ -1753,6 +1952,11 @@ namespace eval ::lvd {
         if {$new eq {}} { return $value }
         if {$verilog} { return [string tolower [string map {U X W X - X} $new]] }
         return "\"$new\""
+    }
+
+    # True when the word in a condition is the name of a signal at the top.
+    proc isObject {word} {
+        expr {[regexp {^[A-Za-z_]\w*$} $word] && ![catch {nativeExamine [signalName /$word]}]}
     }
 }
 
@@ -1784,7 +1988,7 @@ proc when {args} {
     lassign $args condition commands
     if {[catch {::lvd::condition $condition} translated]} { return -code error "when: $translated" }
     if {[string trim $commands] eq {}} { return [::lvd::nativeWhen {*}$opts $translated] }
-    return [::lvd::nativeWhen {*}$opts $translated [::lvd::hostScript $commands]]
+    return [::lvd::nativeWhen {*}$opts $translated [::lvd::whenScript $commands]]
 }
 
 proc nowhen {args} {

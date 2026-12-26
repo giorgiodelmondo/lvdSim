@@ -52,6 +52,15 @@ private slots:
         QCOMPARE(o.notices[0], (QStringList{"add", "wave", "-r", "/*"}));
     }
 
+    void noticesNeedTheKeyOfTheSession() {
+        OutputFilter f;
+        f.setKey("KEY");
+        const auto o = f.feed("@@lvd exit\r\n@@lvdKEY add wave /a\r\n");
+        QCOMPARE(o.text, QString("@@lvd exit\n")); // the design printed it
+        QCOMPARE(int(o.notices.size()), 1);
+        QCOMPARE(o.notices[0], (QStringList{"add", "wave", "/a"}));
+    }
+
     void noticeWordsFollowTclQuoting() {
         OutputFilter f;
         const auto o = f.feed("@@lvd add wave -label {Two words} /a\r\n");

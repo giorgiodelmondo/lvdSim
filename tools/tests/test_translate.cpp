@@ -782,6 +782,19 @@ TEST_CASE("vopt names a design for vsim") {
     CHECK_FALSE(planVopt({"top", "-o"}, c).ok());
 }
 
+TEST_CASE("a vopt name belongs to its library") {
+    Context c = makeCtx({"work", "other"});
+    c.optimized.set("tb", planVopt({"work.tb_top", "-o", "tb"}, c).optimized.at(0).second);
+    CHECK(planVsim({"-c", "tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "work.tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "other.tb"}, c).designUnits == Args{"other.tb"});
+    CHECK(planVsim({"-c", "-lib", "other", "tb"}, c).designUnits == Args{"tb"});
+
+    c.optimized.set("tb", planVopt({"-work", "other", "work.tb_top", "-o", "tb"}, c).optimized.at(0).second);
+    CHECK(planVsim({"-c", "other.tb"}, c).designUnits == Args{"work.tb_top"});
+    CHECK(planVsim({"-c", "work.tb"}, c).designUnits == Args{"work.tb"});
+}
+
 TEST_CASE("a script without a design") {
     Context c = makeCtx();
     c.toolExe = "C:/my tools/lvdsim-cli.exe";
@@ -809,6 +822,15 @@ TEST_CASE("transcript file in a script is seen beforehand") {
     // a script that runs itself
     CHECK_FALSE(planVsim({"-c", "-do", "l.do", "top"}, makeCtx({"work"}, {{"l.do", "do l.do\n"}}))
                     .transcriptRequests);
+    // each file is read once, also when scripts call each other many times
+    Context many = makeCtx({"work"}, {});
+    int reads = 0;
+    many.readFile = [&reads](const std::string& name) -> std::optional<std::string> {
+        ++reads;
+        return name == "a.do" ? "do b.do\ndo b.do\ndo a.do\n" : "do a.do\ndo a.do\ndo b.do\n";
+    };
+    CHECK_FALSE(planVsim({"-c", "-do", "a.do", "top"}, many).transcriptRequests);
+    CHECK(reads <= 6);
 }
 
 TEST_CASE("several do options run in the order given") {

@@ -6,6 +6,7 @@
 #include "plan_files.hpp"
 #include "process.hpp"
 #include "project_cli.hpp"
+#include "transcript_filter.hpp"
 #include "translate.hpp"
 
 #include <algorithm>
@@ -33,8 +34,7 @@ std::string toolNameFromProgram(const std::string& argv0) {
     return stem;
 }
 
-/// Prints to the terminal and, with -l, to the log file as well (there with plain line ends). Output of a
-/// simulator whose script uses `transcript file` also goes to the file named there.
+/// Prints to the terminal and, with -l, to the log file as well (there with plain line ends).
 class Output {
 public:
     /// Returns false when the file cannot be written.
@@ -55,61 +55,7 @@ public:
         toLog(text);
     }
 
-    /// Output as it comes from the simulator. A line "@@lvd transcript file <name>" is a request, not text.
-    void simulatorOutput(const std::string& text) {
-        pending_ += text;
-        for (;;) {
-            if (pending_.starts_with(kRequest)) {
-                const std::size_t nl = pending_.find('\n');
-                if (nl == std::string::npos)
-                    return;
-                std::string name = pending_.substr(kRequest.size(), nl - kRequest.size());
-                pending_.erase(0, nl + 1);
-                std::erase(name, '\r');
-                chooseFile(name);
-                continue;
-            }
-            const std::size_t at = pending_.find(kRequestLine);
-            if (at == std::string::npos)
-                break;
-            show(pending_.substr(0, at + 1));
-            pending_.erase(0, at + 1);
-        }
-        // The end is held back while it can still become a request: a line end is shown at once.
-        std::size_t keep = std::min(pending_.size(), kRequest.size());
-        while (keep > 0 &&
-               !(kRequest.starts_with(std::string_view(pending_).substr(pending_.size() - keep)) &&
-                 (keep == pending_.size() || pending_[pending_.size() - keep - 1] == '\n')))
-            --keep;
-        show(pending_.substr(0, pending_.size() - keep));
-        pending_.erase(0, pending_.size() - keep);
-    }
-    void simulatorEnded() {
-        show(pending_);
-        pending_.clear();
-    }
-
 private:
-    static constexpr std::string_view kRequest = "@@lvd transcript file ";
-    static constexpr std::string_view kRequestLine = "\n@@lvd transcript file ";
-
-    void show(const std::string& text) {
-        out(text);
-        std::string plain = text;
-        std::erase(plain, '\r');
-        if (transcript_.is_open())
-            transcript_ << plain << std::flush;
-    }
-    void chooseFile(const std::string& name) {
-        if (transcript_.is_open())
-            transcript_.close();
-        transcript_.clear();
-        if (name.empty())
-            return;
-        transcript_.open(fs::path(name), std::ios::binary | std::ios::trunc);
-        if (!transcript_.is_open())
-            err("** Warning: (lvdsim) transcript file: cannot write '" + name + "'\n");
-    }
     void toLog(std::string text) {
         if (!log_.is_open())
             return;
@@ -117,8 +63,6 @@ private:
         log_ << text << std::flush;
     }
     std::ofstream log_;
-    std::ofstream transcript_;
-    std::string pending_;
 };
 
 int execute(const Plan& plan, const std::string& tool, const Environment& env) {
@@ -159,8 +103,14 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
     }
 
     ProcessOptions options = env.processOptions();
+    options.endWithParent = true;
+    const SessionKeys keys = newSessionKeys();
+    options.env.push_back(keys.environment());
+    TranscriptFilter transcript(
+        keys.output, [&output](const std::string& text) { output.out(text); },
+        [&output](const std::string& text) { output.err(text); });
     if (plan.transcriptRequests)
-        options.onOutput = [&output](const std::string& text) { output.simulatorOutput(text); };
+        options.onOutput = [&transcript](const std::string& text) { transcript.feed(text); };
     else if (output.logging())
         options.onOutput = [&output](const std::string& text) { output.out(text); };
     int rc = 0;
@@ -172,7 +122,7 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
             rc = fail(r.error + "; set LVDSIM_NVC to the nvc executable");
             break;
         }
-        output.simulatorEnded();
+        transcript.finish();
         if (r.exitCode != 0) {
             rc = r.exitCode;
             break;
@@ -185,6 +135,26 @@ int execute(const Plan& plan, const std::string& tool, const Environment& env) {
         fs::remove(fs::path(t).parent_path(), ec); // only succeeds if empty
     }
     return rc;
+}
+
+/// `--hex-arguments x<hex>...`: how a script hands over words that its Tcl would take for a redirection.
+std::vector<std::string> decodeArguments(const std::vector<std::string>& args) {
+    if (args.empty() || args.front() != "--hex-arguments")
+        return args;
+    std::vector<std::string> out;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        std::string word;
+        for (std::size_t k = 1; k + 1 < args[i].size(); k += 2)
+            word += static_cast<char>(std::strtoul(args[i].substr(k, 2).c_str(), nullptr, 16));
+        out.push_back(word);
+    }
+    return out;
+}
+
+/// A vsim that a script started (it has LVDSIM_LINK) does not outlive the simulator that runs the script.
+void endWithSimulator() {
+    if (!environmentValue("LVDSIM_LINK").empty())
+        endWithParentProcess();
 }
 
 constexpr const char* kTools = "vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim, compile, regress or project";
@@ -227,7 +197,8 @@ bool answerAboutTool(const std::string& tool, const std::vector<std::string>& ar
 } // namespace
 
 int main(int argc, char** argv) {
-    std::vector<std::string> args = programArguments(argc, argv);
+    endWithSimulator();
+    std::vector<std::string> args = decodeArguments(programArguments(argc, argv));
     std::string tool = toolNameFromProgram(argc > 0 ? argv[0] : "");
     if (tool == "lvdsim-cli" || tool == "lvdsim") {
         if (args.empty()) {

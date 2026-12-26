@@ -4,6 +4,7 @@
 #include "coverage.hpp"
 #include "environment.hpp"
 #include "text_util.hpp"
+#include "transcript_filter.hpp"
 #include "translate.hpp"
 
 #include <algorithm>
@@ -171,15 +172,21 @@ PlanResult planJobs(const proj::Project& p, const PlanOptions& o) {
             if (script) {
                 a.push_back("--do");
                 a.insert(a.end(), waveArgs.begin(), waveArgs.end());
-                if (!o.compatTcl.empty())
-                    a.push_back(o.compatTcl);
-                if (!t.doScript.empty()) {
-                    a.push_back(absolute(o.projectDir, t.doScript));
-                } else {
-                    j.scriptFile = j.dir + "/commands.do";
-                    j.scriptContents = t.commands + "\n";
-                    a.push_back(j.scriptFile);
-                }
+                // As vsim -c -do starts it, in the project directory. `transcript file` always works: the
+                // output goes to the log, which the runner reads when the run has ended.
+                Context ctx;
+                ctx.compatTcl = o.compatTcl;
+                ctx.toolExe = o.toolExe;
+                ctx.tempDir = j.dir;
+                ctx.readFile = [&t](const std::string& name) -> std::optional<std::string> {
+                    if (!t.doScript.empty() && name == t.doScript)
+                        return std::string(); // a file, also when it is missing: `do` says so
+                    return std::nullopt;
+                };
+                Plan start;
+                start.transcriptRequests = true;
+                addScripts({!t.doScript.empty() ? t.doScript : t.commands}, ctx, start, a);
+                j.files = start.files;
                 a.insert(a.end(), t.plusargs.begin(), t.plusargs.end());
             } else {
                 a.push_back("-r");
@@ -444,6 +451,7 @@ std::string readLog(const std::string& path) {
 struct Runner::Active {
     std::size_t index = 0;
     ChildProcess child;
+    SessionKeys keys = newSessionKeys();
     std::chrono::steady_clock::time_point start;
 };
 
@@ -474,6 +482,24 @@ bool Runner::finished() const {
     return active_.empty() && next_ >= jobs_.size();
 }
 
+namespace {
+
+/// Writes the files that the script of a finished run asked for with `transcript file` and takes the requests
+/// out of the log.
+void writeTranscripts(const std::string& logFile, const std::string& key) {
+    const std::string log = readLog(logFile);
+    if (log.find("@@lvd" + key) == std::string::npos)
+        return;
+    std::string shown;
+    const auto keep = [&shown](const std::string& text) { shown += text; };
+    TranscriptFilter filter(key, keep, keep);
+    filter.feed(log);
+    filter.finish();
+    std::ofstream(fs::path(logFile), std::ios::binary | std::ios::trunc) << shown;
+}
+
+} // namespace
+
 void Runner::startJob(std::size_t i) {
     const Job& j = jobs_[i];
     std::error_code ec;
@@ -481,10 +507,8 @@ void Runner::startJob(std::size_t i) {
     for (const std::string& f : {j.waveFile, j.coverFile})
         if (!f.empty())
             fs::remove(f, ec);
-    if (!j.scriptFile.empty()) {
-        std::ofstream f(fs::path(j.scriptFile), std::ios::binary | std::ios::trunc);
-        f << j.scriptContents;
-    }
+    for (const TempFile& file : j.files)
+        std::ofstream(fs::path(file.path), std::ios::binary | std::ios::trunc) << file.contents;
     auto a = std::make_unique<Active>();
     a->index = i;
     a->start = std::chrono::steady_clock::now();
@@ -497,6 +521,7 @@ void Runner::startJob(std::size_t i) {
     ProcessOptions po = config_.process;
     for (const char* var : {"TMP", "TEMP", "TMPDIR"})
         po.env.emplace_back(var, j.dir);
+    po.env.push_back(a->keys.environment());
     if (!a->child.start(argv, po, j.logFile, &error)) {
         outcomes_[i] = evaluate(j, false, false, -1, {}, 0, error);
         if (onFinished)
@@ -513,6 +538,7 @@ void Runner::finishJob(std::size_t k, bool timedOut) {
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - a.start).count();
     const std::size_t i = a.index;
     const int code = a.child.exitCode();
+    writeTranscripts(jobs_[i].logFile, a.keys.output);
     active_.erase(active_.begin() + static_cast<std::ptrdiff_t>(k));
     outcomes_[i] = evaluate(jobs_[i], true, timedOut, code, readLog(jobs_[i].logFile), secs);
     if (onFinished)

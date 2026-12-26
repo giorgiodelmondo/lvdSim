@@ -49,8 +49,8 @@ struct Plan {
     std::vector<std::pair<std::string, std::string>> optimized; ///< vopt -o: to record in lvdsim.ini
     std::string deleteLibrary; ///< library directory to delete (vdel -all; the caller checks what is in it)
     std::string logFile;       ///< -l: file that gets everything the command prints, empty without
-    /// The script uses `transcript file`: the caller reads the output, acts on the lines "@@lvd transcript
-    /// file <name>" (writes what follows to that file, too; an empty name ends it) and does not show them.
+    /// The script uses `transcript file`: the caller reads the output through a TranscriptFilter
+    /// (transcript_filter.hpp), which writes the files.
     bool transcriptRequests = false;
     std::vector<std::string> warnings;
     std::string message; ///< informational text for stdout
@@ -95,6 +95,14 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx);
 /// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top [+NAME[=value]...]. Generic
 /// names may be hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
+
+/// The scripts nvc runs, added to `scripts`: the command compatibility layer, what it has to know from here,
+/// then the user's scripts (files, or the commands given as they are). They run through the `do` command of
+/// the layer, so that each command's result is printed like at the prompt; several run in the order given,
+/// from one script, so that whatever ends that one (quit, abort, an error) ends the rest. The files to write
+/// come in plan.files. vsim and the tests of a project both start their scripts with this.
+void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan& plan,
+                std::vector<std::string>& scripts, bool gui = false);
 
 /// True for a plus argument that vsim hands to the design, false for one of its own and any other word.
 bool isDesignPlusarg(const std::string& arg);

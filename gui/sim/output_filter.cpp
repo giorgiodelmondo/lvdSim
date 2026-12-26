@@ -70,7 +70,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
         return decodeToolText(b.replace(QByteArray(1, marker), "% "));
     };
 
-    const QByteArray prefix(kNoticePrefix);
+    const QByteArray& prefix = noticePrefix_;
     const QByteArray json(kReplyPrefix);
     const QByteArray quiet(kQuietPrefix);
 

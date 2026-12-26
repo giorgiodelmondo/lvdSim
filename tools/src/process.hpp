@@ -16,6 +16,9 @@ struct ProcessOptions {
     /// If set, stdout and stderr (merged) are given to this function piece by piece as they arrive, and are
     /// neither passed through nor kept in ProcessResult::output.
     std::function<void(const std::string&)> onOutput;
+    /// The child, and on Windows everything it starts, does not outlive this process, however that ends.
+    /// (ChildProcess always does it.)
+    bool endWithParent = false;
 };
 
 struct ProcessResult {
@@ -37,6 +40,10 @@ ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOpti
 std::vector<std::string> programArguments(int argc, char** argv);
 /// An environment variable in UTF-8, empty if unset.
 std::string environmentValue(const char* name);
+
+/// Linux: this process is ended when the one that started it ends. Nothing on Windows, where the job of the
+/// outermost vsim holds all the processes below it.
+void endWithParentProcess();
 
 /// Full path of the running executable, or empty if unknown.
 std::string executablePath();

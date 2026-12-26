@@ -3,7 +3,17 @@
 #include "integration_sandbox.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <functional>
 #include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <csignal>
+#include <sys/wait.h>
+#endif
 
 namespace {
 
@@ -56,6 +66,47 @@ module stops;
 endmodule
 )";
 
+const char* kMore = R"(library ieee; use ieee.std_logic_1164.all;
+entity cell is port (en : in std_logic); end;
+architecture a of cell is signal local : std_logic; signal \Odd\ : std_logic;
+begin local <= en; \Odd\ <= en; end;
+library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
+entity cond is end;
+architecture a of cond is
+ signal z, l : std_logic := '0'; signal en : std_logic := '0'; signal bt : bit;
+ signal v : std_logic_vector(7 downto 0) := x"00"; signal neg : signed(7 downto 0) := x"00";
+ signal int : integer := 0; signal boo : boolean;
+begin
+ g: for i in 0 to 1 generate
+  signal en : std_logic := '0'; signal n : integer := 0;
+ begin
+  u: entity work.cell port map (en);
+  process begin wait for 10 ns; en <= 'Z'; n <= 10; wait; end process;
+ end generate;
+ process begin wait for 10 ns; en <= 'Z'; v <= x"FF"; neg <= x"FE"; int <= 7; wait; end process;
+end;
+use std.textio.all;
+entity talk is end;
+architecture a of talk is begin
+ process variable l : line; begin
+  wait for 1 ns;
+  write(l, string'("@@lvdcall e3B1dHMgRVZBTFVBVEVEfSB7MCAwfQ==")); writeline(output, l);
+  write(l, string'("@@lvd transcript file evil.log")); writeline(output, l);
+  wait for 1 ns; wait;
+ end process;
+end;
+use std.textio.all;
+entity blank is end;
+architecture a of blank is begin
+ process variable l : line; begin
+  wait for 1 ns;
+  write(l, string'("a")); writeline(output, l); writeline(output, l);
+  write(l, string'("b")); writeline(output, l); writeline(output, l); writeline(output, l);
+  write(l, string'("c")); writeline(output, l);
+  wait;
+ end process;
+end;
+)";
 // A library with the design above and what a script prints, without carriage returns.
 struct Scripts {
     Sandbox sb;
@@ -75,6 +126,12 @@ struct Scripts {
         const auto v = sb.run("vlog", {"-sv", "p.sv"});
         INFO(v.output);
         REQUIRE(v.exitCode == 0);
+    }
+    void compileMore() const {
+        sb.write("more.vhd", kMore);
+        const auto c = sb.run("vcom", {"-2008", "more.vhd"});
+        INFO(c.output);
+        REQUIRE(c.exitCode == 0);
     }
     ProcessResult run(const std::string& script, std::vector<std::string> design = {"work.tb"}) const {
         std::vector<std::string> args{"-c", "-do", script};
@@ -422,4 +479,321 @@ TEST_CASE("vopt gives the top level another name") {
     CHECK(has(s.run("vopt work.p -o popt; vsim popt +FAST; run -all; quit -f", {}), "fast\n"));
     CHECK(s.sb.run("vopt", {"-o", "x"}).exitCode != 0);
     CHECK(s.run("quit -f", {"not_there_opt"}).exitCode != 0);
+}
+
+TEST_CASE("a script can leave the design in the commands of a condition") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    // of a design loaded by the script, and of the one on the command line; the clock never ends by itself
+    for (const bool loaded : {true, false}) {
+        CAPTURE(loaded);
+        const std::string load = loaded ? "vsim -wlf w.wlf work.tb; " : "";
+        const std::vector<std::string> design =
+            loaded ? std::vector<std::string>{} : std::vector<std::string>{"-wlf", "w.wlf", "work.tb"};
+        fs::remove(s.sb.dir / "w.fst");
+        auto r = s.run(load + "when {/state = ERR} {puts leave; quit -code 5}; run -all; puts never", design);
+        INFO(r.output);
+        CHECK(r.exitCode == 5);
+        CHECK(has(r, "leave\n"));
+        CHECK_FALSE(has(r, "never\n"));
+        CHECK(fs::exists(s.sb.dir / "w.fst"));
+
+        r = s.run(load + "when {/state = ERR} {quit -sim}; run -all; puts after; "
+                         "if {[catch {run 1 ns} m]} {puts \"E: $m\"}; quit -code 6",
+                  design);
+        INFO(r.output);
+        CHECK(r.exitCode == 6);
+        CHECK(has(r, "after\n"));
+        CHECK(has(r, "E: run: no design is loaded"));
+
+        r = s.run(load + "when {/state = ERR} {vsim work.rt; run 1 ns}; run -all; run 3 ns; "
+                         "puts \"at $now [examine /rs]\"; quit -code 7",
+                  design);
+        INFO(r.output);
+        CHECK(r.exitCode == 7);
+        CHECK(has(r, "at 4000000 '1'\n"));
+    }
+}
+
+TEST_CASE("an error stays an error after the onerror commands") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    auto r = s.run("onerror {puts bad; abort}; nosuch 1; puts after");
+    INFO(r.output);
+    CHECK(r.exitCode != 0);
+    CHECK_FALSE(has(r, "after\n"));
+
+    // once, also through the script around it, and abort ends that one as well
+    s.sb.write("inner.do", "nosuch 1\nputs never\n");
+    for (const char* end : {"", "; abort"}) {
+        r = s.run(std::string("onerror {puts bad") + end + "}; do inner.do; puts never");
+        INFO(r.output);
+        CHECK(r.exitCode != 0);
+        CHECK(count(r.output, "bad\n") == 1);
+        CHECK_FALSE(has(r, "never\n"));
+    }
+    s.sb.write("own.do", "onerror {puts own; abort}\nnosuch 1\n");
+    r = s.run("onerror {resume}; do own.do; puts never");
+    CHECK(r.exitCode != 0);
+    CHECK_FALSE(has(r, "never\n"));
+
+    // while a process is stopped
+    r = s.run("onbreak {resume}; onerror {puts bad}; bp t.vhd 5; run 100 ns; nosuch 1; puts never");
+    INFO(r.output);
+    CHECK(r.exitCode != 0);
+    CHECK(count(r.output, "bad\n") == 1);
+}
+
+TEST_CASE("a stop inside catch does not hide what follows") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const std::string stop = "onbreak {resume}; bp t.vhd 5; catch {run 100 ns}; ";
+    auto r = s.run(stop + "puts on; nosuch 1; quit -code 5");
+    INFO(r.output);
+    CHECK(has(r, "on\n"));
+    CHECK(r.exitCode == 1);
+    CHECK(s.run(stop + "quit -code 5").exitCode == 5);
+    r = s.run("onerror {puts bad; quit -code 4}; " + stop + "nosuch 1; quit -code 5");
+    INFO(r.output);
+    CHECK(count(r.output, "bad\n") == 1);
+    CHECK(r.exitCode == 4);
+}
+
+TEST_CASE("an error in the commands of a condition is in the exit status") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    const std::string when = "when {/state = ERR} {nosuch 1}; run 100 ns; puts \"at $now\"";
+    auto r = s.run(when + "; quit -f");
+    INFO(r.output);
+    CHECK(r.exitCode == 1);
+    CHECK(has(r, "at 62000000\n"));
+    CHECK(s.run(when).exitCode != 0);
+    CHECK(s.run(when + "; quit -code 0").exitCode == 0);
+    CHECK(s.run("vsim work.tb; " + when + "; quit -f", {}).exitCode == 1);
+}
+
+TEST_CASE("conditions on objects in generates, and values that never fit") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.compileMore();
+    for (const char* good :
+         {"/g(0)/en = z", "/g(1)/n = 16#0A", "/g(0)/u/local = Z", "/g(0)/u/\\Odd\\ = z", "/en = z", "/en = Z",
+          "/v = 255", "/v = 11111111", "/neg = -2", "/int = 7", "/g(0)/en=z and /g(1)/en/='0'"}) {
+        const std::string text = good;
+        const auto r = s.run("when {" + text + "} {puts \"hit $now\"}; run 20 ns; quit -f", {"work.cond"});
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(count(r.output, "hit 10000000\n") == 1);
+        CHECK_FALSE(has(r, "is true now")); // `z` is the value, not the signal /z
+    }
+    for (const char* bad : {"/v = 300", "/v = -1", "/v = 7.5", "/neg = 200", "/neg = -129", "/en = 2",
+                            "/en = 0.5", "/bt = z", "/int = 7.5", "/boo = 2", "/g(0)/en = 2"}) {
+        const std::string text = bad;
+        const auto r = s.run("when {" + text + "} {puts x}; puts never", {"work.cond"});
+        INFO(text << "\n" << r.output);
+        CHECK(r.exitCode != 0);
+        CHECK(has(r, "can never be a value of"));
+        CHECK_FALSE(has(r, "never\n"));
+    }
+}
+
+TEST_CASE("what the design prints is never a command") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.compileMore();
+    for (const bool loaded : {true, false}) {
+        CAPTURE(loaded);
+        const std::string script = "run 10 ns; transcript file x.log; puts [info exists env(LVDSIM_KEY)]"
+                                   "[info exists env(LVDSIM_LINK)]; quit -f";
+        const auto r = loaded ? s.run("vsim work.talk; " + script, {}) : s.run(script, {"work.talk"});
+        INFO(r.output);
+        CHECK(r.exitCode == 0);
+        CHECK(has(r, "@@lvdcall e3B1"));
+        CHECK(has(r, "@@lvd transcript file evil.log"));
+        CHECK_FALSE(has(r, "EVALUATED"));
+        CHECK_FALSE(fs::exists(s.sb.dir / "evil.log"));
+        CHECK(has(r, "00\n"));
+    }
+}
+
+TEST_CASE("another program that connects first does not stop vsim in a script") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("intruder.do", R"(rename socket realSocket
+proc socket {args} {
+    set s [realSocket {*}$args]
+    if {[lindex $args 0] eq "-server"} {
+        foreach text {{} wrong} {
+            set c [realSocket 127.0.0.1 [lindex [fconfigure $s -sockname] 2]]
+            lappend ::connections $c
+            if {$text ne {}} { puts $c $text; flush $c }
+        }
+    }
+    return $s
+}
+vsim work.tb
+run 42 ns
+puts "at $now [llength $connections]"
+quit -f
+)");
+    const auto r = s.run("intruder.do", {});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(has(r, "at 42000000 2\n"));
+}
+
+TEST_CASE("arguments of the tools in a script arrive as they are") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile(true);
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("in.txt", "");
+    const auto r =
+        s.run("vsim work.p +S=x -gX=<y; run -all; "
+              "foreach f {<in.txt >out.txt |more} {if {[catch {vcom $f} m]} {puts \"E: $m\"}}; quit -f",
+              {});
+    INFO(r.output);
+    CHECK_FALSE(fs::exists(s.sb.dir / "out.txt"));
+    CHECK(has(r, "<in.txt"));
+    CHECK(has(r, ">out.txt"));
+    CHECK(has(r, "|more"));
+}
+
+TEST_CASE("blank lines of a loaded design are kept") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.compileMore();
+    const auto r = s.run("vsim work.blank; run -all; quit -f", {});
+    INFO(r.output);
+    CHECK(has(r, "a\n\nb\n\n\nc\n"));
+}
+
+TEST_CASE("a design that a script loads prints like one on the command line") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("w.sv",
+               "`timescale 1ns/1ns\nmodule w; integer n; initial begin n = 0; #1 $display(\"a\"); "
+               "$display(\"\"); $write(\"part\"); "
+               "#1 n = 1; $write(\" of\"); #1 $display(\" a line\"); $display(\"\\n\"); $write(\"tail\"); "
+               "end endmodule\n");
+    REQUIRE(s.sb.run("vlog", {"-sv", "w.sv"}).exitCode == 0);
+    const std::string script =
+        "puts one; when {/n = 1} {puts <when>}; run 1 ns; puts <1>; run 1 ns; puts {}; "
+        "transcript file log.txt; run 1 ns; puts <3>; transcript file {}; puts end; quit -f";
+    const auto log = [&s] {
+        std::ifstream in(s.sb.dir / "log.txt", std::ios::binary);
+        std::stringstream t;
+        t << in.rdbuf();
+        return t.str();
+    };
+    const auto here = s.run(script, {"work.w"});
+    INFO(here.output);
+    if (!has(here, "a\n\npart<1>\n"))
+        SKIP("this nvc does not keep the order of its output: " + s.sb.nvc.exe);
+    CHECK(has(here, "a\n\npart<1>\n of<when>\n\n a line\n\n\ntail<3>\nend\n"));
+    CHECK(log() == " a line\n\n\ntail<3>\n");
+    const auto loaded = s.run("vsim work.w; " + script, {});
+    INFO(loaded.output);
+    CHECK(loaded.output == here.output);
+    CHECK(log() == " a line\n\n\ntail<3>\n");
+}
+
+namespace {
+
+// Starts lvdsim-cli vsim and ends that one process from outside.
+void killVsim(const Sandbox& sb, const std::string& script, const std::function<bool()>& ready) {
+    const std::vector<std::pair<std::string, std::string>> env = {{"LVDSIM_NVC", sb.nvc.exe},
+                                                                  {"LVDSIM_NVC_LIBDIR", sb.nvc.libDir},
+                                                                  {"LVDSIM_NVC_DLLDIR", sb.nvc.dllDir}};
+    const auto wait = [&ready] {
+        for (int i = 0; i < 600 && !ready(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    };
+#ifdef _WIN32
+    for (const auto& [k, v] : env)
+        SetEnvironmentVariableA(k.c_str(), v.empty() ? nullptr : v.c_str());
+    std::string command = std::string("\"") + LVD_CLI_EXE + "\" vsim -c -do " + script;
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    REQUIRE(CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                           sb.dir.string().c_str(), &si, &pi));
+    wait();
+    TerminateProcess(pi.hProcess, 1);
+    WaitForSingleObject(pi.hProcess, 10000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+#else
+    const pid_t pid = fork();
+    REQUIRE(pid >= 0);
+    if (pid == 0) {
+        for (const auto& [k, v] : env)
+            setenv(k.c_str(), v.c_str(), 1);
+        if (chdir(sb.dir.c_str()) != 0)
+            _exit(1);
+        execl(LVD_CLI_EXE, LVD_CLI_EXE, "vsim", "-c", "-do", script.c_str(), static_cast<char*>(nullptr));
+        _exit(1);
+    }
+    wait();
+    ::kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+#endif
+}
+
+bool isRunning(long pid) {
+#ifdef _WIN32
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+    if (h == nullptr)
+        return false;
+    const bool running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return running;
+#else
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string text;
+    std::getline(stat, text);
+    const std::size_t end = text.rfind(')');
+    return end != std::string::npos && text.compare(end, 3, ") Z") != 0;
+#endif
+}
+
+} // namespace
+
+TEST_CASE("no simulator goes on when vsim is ended from outside") {
+    Scripts s;
+    REQUIRE_NVC(s.sb);
+    s.compile();
+    REQUIRE_CONDITIONS(s);
+    s.sb.write("two.do", "vsim work.tb\nset f [open pids.txt w]\n"
+                         "puts $f \"[pid] [::lvd::remoteCall pid] end\"\nclose $f\nrun -all\n");
+    long outer = 0, inner = 0;
+    killVsim(s.sb, "two.do", [&] {
+        std::ifstream in(s.sb.dir / "pids.txt");
+        std::string end;
+        return static_cast<bool>(in >> outer >> inner >> end) && end == "end" && isRunning(inner);
+    });
+    REQUIRE(outer > 0);
+    REQUIRE(inner > 0);
+    for (int i = 0; i < 100 && (isRunning(outer) || isRunning(inner)); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK_FALSE(isRunning(outer));
+    CHECK_FALSE(isRunning(inner));
 }

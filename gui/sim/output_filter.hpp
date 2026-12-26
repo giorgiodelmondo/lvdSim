@@ -30,8 +30,8 @@ struct FilteredOutput {
 
 /// Turns the raw output of `nvc -i` into transcript text. The shell wraps its prompt in the readline
 /// markers 0x01 0x02, uses CR LF, and the command compatibility layer reports GUI relevant commands (add
-/// wave) as lines starting with "@@lvd " followed by a Tcl list. Those lines are removed from the text and
-/// returned as notices. Lines that start with {"v": are replies of the `-json` commands and are returned
+/// wave) as lines starting with "@@lvd<key> " followed by a Tcl list. Those lines are removed from the text
+/// and returned as notices. Lines that start with {"v": are replies of the `-json` commands and are returned
 /// separately too, with the number of the prompt they follow. Both can also stand after text that the design
 /// wrote without a line end. The echo of a quiet command (shell_queries.hpp) is dropped together with its
 /// prompt, so that the text is the same as without the command. Chunks may end anywhere, even inside such a
@@ -44,7 +44,9 @@ public:
     /// the form a script would use, without the options the GUI added. Call it before the command is sent.
     void showCommandAs(int index, const QByteArray& sent, const QByteArray& shown);
 
-    static constexpr const char* kNoticePrefix = "@@lvd ";
+    /// The key of this session in the notices: text that the design prints does not have it.
+    void setKey(const QByteArray& key) { noticePrefix_ = "@@lvd" + key + " "; }
+
     static constexpr const char* kReplyPrefix = "{\"v\":";
     /// The prompt as the shell writes it (percent sign between readline markers).
     static const QByteArray& rawPrompt();
@@ -53,6 +55,7 @@ private:
     /// What the part of the present line that was already shown ends with.
     enum class LineState { Start, Text, Prompt, Command };
 
+    QByteArray noticePrefix_ = "@@lvd ";
     QByteArray pending_; ///< a partial line that might still turn out to be a notice or a reply
     LineState lineState_ = LineState::Start;
     struct Echo {

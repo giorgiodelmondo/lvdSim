@@ -228,6 +228,7 @@ void mergeCoverage(const std::vector<std::string>& dbs, const std::string& outDi
     const std::vector<std::string> m = cov::mergeArgs(dbs, merged);
     argv.insert(argv.end(), m.begin(), m.end());
     ProcessOptions po = env.processOptions();
+    po.endWithParent = true;
     po.capture = true;
     const ProcessResult r = runProcess(argv, po);
     if (!r.started || r.exitCode != 0) {
@@ -326,6 +327,7 @@ int runRegressCommand(const std::vector<std::string>& args, const Environment& e
     po.outDir = opts.out.empty() ? std::string() : fs::absolute(opts.out).lexically_normal().generic_string();
     po.nvcGlobalArgs = env.ctx.nvcGlobalArgs;
     po.compatTcl = env.ctx.compatTcl;
+    po.toolExe = env.ctx.toolExe;
     const Context pctx = build::projectContext(lp.project, lp.dir, env.ctx);
     po.libraries = build::projectLibraries(lp.project, lp.dir, pctx);
     po.only = opts.tests;

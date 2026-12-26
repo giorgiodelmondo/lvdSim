@@ -166,7 +166,8 @@ Coverage of 3 runs merged into D:/proj/lvdsim_regression/merged.ncdb: 87.5 % (35
 process it started.
 
 **Output.** Each run has a directory `<regression_dir>/<test>` (with seeds `<test>_s<seed>`) with `run.log` (everything nvc printed),
-`wave.fst` (with `wave = on`), `coverage.ncdb` (with `coverage = on`) and, for inline commands, `commands.do`. The regression writes
+`wave.fst` (with `wave = on`), `coverage.ncdb` (with `coverage = on`) and, for a script, `lvdsim_vsim_*` (the inline commands and what starts
+the script). The regression writes
 `results.txt` (`id<TAB>status<TAB>seconds<TAB>message` per run), and with coverage `merged.ncdb` (`nvc --cover-merge`) and
 `merged.xml`. `--junit F` writes JUnit XML: one `testcase` per run (`name` is the run id, `test@seed` for seeds), `failure` for a failed
 run, `error` with `type="timeout"` or `type="not-started"`, the last 200 lines of the log as `system-out`.
@@ -176,7 +177,9 @@ the other lines of `results.txt` are kept), `--timeout S`, `--wave`, `--coverage
 one did not, 2 the project, the compile or the plan failed (nothing was run).
 
 **How a run is started.** `nvc [-L ...] --std=STD --work=LIB:DIR --map=... [--seed=N] -e --jit --no-save [--cover=... --cover-file=...]
--gNAME=V ... TOP`, then `-r [--stop-time=T] [--wave=...] [+plusargs]` or `--do [--wave=...] lvdcompat.tcl SCRIPT [+plusargs]`. The working
+-gNAME=V ... TOP`, then `-r [--stop-time=T] [--wave=...] [+plusargs]` or `--do [--wave=...] lvdcompat.tcl STARTER [+plusargs]`. STARTER runs
+`do` or the inline commands exactly as `vsim -c -do` does: `onbreak`, `onerror`, exit status, `vcom`, `vsim` and `transcript file` in the script
+behave the same (a `vsim` in the script uses the `lvdsim.ini` of the project directory, not the libraries of the project file). The working
 directory is the project directory (relative file names in test benches work as in the GUI). Each run gets `NVC_MAX_THREADS=1` and its
 own directory as `TMP`/`TEMP`/`TMPDIR`.
 
