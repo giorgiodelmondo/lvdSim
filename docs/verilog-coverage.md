@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 196); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 198); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -246,6 +246,16 @@ by bit.
 are refused when the design is loaded. Two variables are compatible only when they have the same type. A structure is one object of the design, with
 the first member at the left.
 
+**Named events.** `->` starts the waiting processes at once, `->>` in the region of the non-blocking assignments or after a delay. `e.triggered` is true until
+the end of the time step. A port of type `event` is the same event as the one it is connected to; an open port is an event of its own. For `@(e[k])` the
+element is selected again when `k` changes; it cannot be part of a list (`@(e[k] or f)`). Events as arguments of subroutines, assignments and
+comparisons of events, and `->> @(...)` are refused. Events are not written to wave files.
+
+**Forks.** Each statement of a fork is a process. Local variables of the block or subroutine around it are shared with it and live as long as one of them
+runs; an `automatic` variable declared in the fork gets its value when the fork starts. `disable` of a block outside of the fork works through forks that
+end with `join`; through `join_any` and `join_none` it is refused. `disable fork` and `wait fork` act on the processes started by the calling one. At
+most 50 local variables can be shared with a statement, and the result of a function cannot be assigned in its fork.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
@@ -257,7 +267,8 @@ What does not work:
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` and `string'` casts, `localparam string`, `%p`, `$dumpports`, `$system`.
-- Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, events, `fork`/`join`, concurrent assertions, covergroups, DPI.
+- Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, concurrent assertions, covergroups, DPI.
+- `@(v[k])` with a variable index and `@(a & b)` also wake up when another bit of `v`, `a` or `b` changes and the value of the expression does not.
 - An integer is assigned to an enum without a cast and without a message.
 - `$sformatf` is limited to 512 characters. `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
   and two-state types are not written.

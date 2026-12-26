@@ -25,6 +25,9 @@ All notable changes to this project are documented here. The format follows
   `?:`. Assignment patterns for them take `default:`, index keys and replication (`'{4{8'h7}}`). Arrays with different sizes are an error.
 - Unpacked structures (`typedef struct { ... } s_t`) as variables, elements of arrays, ports, arguments and function results, with nested structures and
   arrays as members. Libraries must be compiled again.
+- Named events: `->`, `->>`, `->> #5`, `@e`, `wait (e.triggered)`, arrays of events, events connected to ports and events of other instances.
+- `fork` with `join`, `join_any` and `join_none`, also nested, in tasks and (`join_none`) in functions; `wait fork`, `disable fork`, and `disable` of a
+  block or a task from inside its fork. Libraries must be compiled again.
 - `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
   loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
