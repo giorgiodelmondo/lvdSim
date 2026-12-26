@@ -824,7 +824,7 @@ TEST_CASE("several do options run in the order given") {
 
     Context noTcl = c;
     noTcl.compatTcl.clear();
-    const Args& a = planVsim(w, noTcl).calls.at(0).args;
+    const Args a = planVsim(w, noTcl).calls.at(0).args;
     CHECK(Args(a.end() - 4, a.end()) ==
           Args{"a.do", "/tmp/t/lvdsim_vsim_cmds.do", "b c.do", "/tmp/t/lvdsim_vsim_cmds_2.do"});
 }
