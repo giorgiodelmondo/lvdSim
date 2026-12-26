@@ -184,6 +184,36 @@ private slots:
         }
     }
 
+    void aReplyOrNoticeAfterAnUnfinishedLineOfTheDesign() {
+        // $write("abc") and then the reply of run -json, or a notice
+        const QByteArray all = kPrompt + "run -json 1 ns\r\nabc{\"v\":1,\"now\":1}\r\n" + kPrompt +
+                               "add wave /a\r\n{x@@lvd add wave /a\r\n" + kPrompt;
+        for (int cut = 0; cut <= all.size(); ++cut) {
+            OutputFilter f;
+            const auto a = f.feed(all.left(cut));
+            const auto b = f.feed(all.mid(cut));
+            QCOMPARE(a.text + b.text, QString("% run -json 1 ns\nabc% add wave /a\n{x% "));
+            QCOMPARE(a.replies.size() + b.replies.size(), std::size_t(1));
+            const JsonLine r = a.replies.empty() ? b.replies[0] : a.replies[0];
+            QCOMPARE(r.text, QString("{\"v\":1,\"now\":1}"));
+            QCOMPARE(r.prompt, 1);
+            QCOMPARE(a.notices.size() + b.notices.size(), std::size_t(1));
+            QCOMPARE((a.notices.empty() ? b : a).noticePrompts[0], 2);
+            QCOMPARE(a.prompts + b.prompts, 3);
+        }
+    }
+
+    void theRepeatedCommandIsNoNotice() {
+        const QByteArray all = kPrompt + "puts {@@lvd commands}; puts {{\"v\":1}}\r\nx{\"v\":\r\n" + kPrompt;
+        for (int cut = 0; cut <= all.size(); ++cut) {
+            OutputFilter f;
+            const auto a = f.feed(all.left(cut));
+            const auto b = f.feed(all.mid(cut));
+            QCOMPARE(a.text + b.text, QString("% puts {@@lvd commands}; puts {{\"v\":1}}\nx{\"v\":\n% "));
+            QVERIFY(a.notices.empty() && b.notices.empty() && a.replies.empty() && b.replies.empty());
+        }
+    }
+
     void jsonLookalikesStayInTheText() {
         OutputFilter f;
         const auto o = f.feed("{\"x\":1}\r\n{ \"v\":1}\r\n");
