@@ -94,6 +94,25 @@ private slots:
         }
     }
 
+    void aFastBusIsSolidAcrossTileEdges() {
+        // One or two changes in a pixel, where a tile is still drawn from segments: the value held at its
+        // left edge is as short as the others and must not leave a gap there.
+        WaveStore st;
+        const SignalId id = st.addSignal(kRootScope, "b", SignalKind::Logic, 4);
+        for (int i = 0; i < 6000; ++i)
+            st.mutableSignal(id).appendLogic(static_cast<Time>(i) * 100, i % 2 ? "0101" : "1010");
+        const SignalSource src(st.signal(id), nullptr, false);
+        PainterRenderer r;
+        for (const double tpp : {53.0, 61.3, 87.0, 110.7, 133.0, 171.9, 270.3})
+            for (const int tile : {1, 2, 3}) {
+                const QImage img = r.renderTile(request(src, tpp, tile));
+                for (int x = 0; x < 4; ++x)
+                    for (int y = kHi; y <= kLo; ++y)
+                        QVERIFY2(img.pixel(x, y) == img.pixel(100, y) && drawn(img, x, y),
+                                 qPrintable(QString("%1 tile %2 at %3,%4").arg(tpp).arg(tile).arg(x).arg(y)));
+            }
+    }
+
     void valueHeldPastTheLastChange() {
         WaveStore st;
         const SignalId id = st.addSignal(kRootScope, "a", SignalKind::Logic, 1);

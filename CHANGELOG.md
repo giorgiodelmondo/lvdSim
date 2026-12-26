@@ -101,7 +101,7 @@ All notable changes to this project are documented here. The format follows
   of the wave window (`/filt/d1`; `/filt/avg_filter/d1` still works), and Objects shows the values. The ports of such modules print as bits, not as numbers.
 - Ending `vsim -c` from outside no longer leaves its simulator running.
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
-- At some zoom positions the traces had a gap of one pixel column every 256 pixels.
+- At some zoom positions the traces had a gap of one pixel column every 256 pixels, also buses that change about once per pixel.
 - `vsim` runs every `-do` it is given, in that order, also in the GUI; before, it ran the first and ignored the others.
 - GUI: saving a project keeps the comments, the unknown keys and the order of the file, and asks first when the file changed on disk.
 - A project's `generic` values mean the same in a regression as in the GUI: quotes around a string are not part of it, `16#FF#` is 255.

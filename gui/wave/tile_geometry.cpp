@@ -220,8 +220,9 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     // The last value is held up to the end of the data, not beyond it.
     const double tail = r.validEnd == std::numeric_limits<Time>::max() ? inf : static_cast<double>(r.validEnd);
     const std::size_t total = src.count();
-    if (lo > 0)
-        segs.push_back({-inf, lo < total ? static_cast<double>(src.time(lo)) : tail, lo - 1});
+    if (lo > 0) // from its real start: a value too short for an outline is none at the edge of a tile either
+        segs.push_back({static_cast<double>(src.time(lo - 1)),
+                        lo < total ? static_cast<double>(src.time(lo)) : tail, lo - 1});
     for (std::size_t i = hi > lo ? skipInitialDeltas(src, lo) : lo; i < hi; ++i) {
         const double t1 = i + 1 < total ? static_cast<double>(src.time(i + 1)) : tail;
         segs.push_back({static_cast<double>(src.time(i)), t1, i});
