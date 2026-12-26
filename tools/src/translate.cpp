@@ -2,6 +2,7 @@
 #include "translate.hpp"
 
 #include "coverage.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -18,20 +19,6 @@ std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
-}
-
-/// One Tcl word holding text exactly (a file name in a generated script): braces when they are safe, else
-/// every special character escaped.
-std::string tclWord(const std::string& text) {
-    if (!text.empty() && text.find_first_of("{}\\") == std::string::npos && text.back() != '\\')
-        return "{" + text + "}";
-    std::string out;
-    for (char c : text) {
-        if (std::string_view("{}[]$\"\\; \t").find(c) != std::string_view::npos)
-            out += '\\';
-        out += c;
-    }
-    return out.empty() ? "{}" : out;
 }
 
 bool startsWith(const std::string& s, const std::string& prefix) {
@@ -90,7 +77,7 @@ struct Parsed {
     std::vector<Option> options;
     std::vector<std::string> positional;
     std::vector<std::size_t> positionalAt; ///< where they were in the arguments
-    std::vector<std::string> nvcOptions; ///< from OptSpec::nvc, in the order given, each once
+    std::vector<std::string> nvcOptions;   ///< from OptSpec::nvc, in the order given, each once
 
     const Option* find(const std::string& name) const {
         for (const Option& o : options)
@@ -558,49 +545,10 @@ std::string pickStandard(const Parsed& p, const Context& ctx, Plan& plan) {
 // ---------------------------------------------------------------------------------------------
 // Names given with vopt -o
 
-// Words as one line of text, those with spaces or quotes in double quotes with \" and \\ inside.
 std::string joinWords(const std::vector<std::string>& words) {
     std::string out;
-    for (const std::string& w : words) {
-        if (!out.empty())
-            out += ' ';
-        if (!w.empty() && w.find_first_of(" \t\"") == std::string::npos) {
-            out += w;
-            continue;
-        }
-        out += '"';
-        for (const char c : w) {
-            if (c == '"' || c == '\\')
-                out += '\\';
-            out += c;
-        }
-        out += '"';
-    }
-    return out;
-}
-
-std::vector<std::string> splitWords(const std::string& text) {
-    std::vector<std::string> out;
-    std::size_t i = 0;
-    while (i < text.size()) {
-        if (text[i] == ' ') {
-            ++i;
-            continue;
-        }
-        std::string w;
-        if (text[i] == '"') {
-            for (++i; i < text.size() && text[i] != '"'; ++i) {
-                if (text[i] == '\\' && i + 1 < text.size())
-                    ++i;
-                w += text[i];
-            }
-            ++i;
-        } else {
-            while (i < text.size() && text[i] != ' ')
-                w += text[i++];
-        }
-        out.push_back(std::move(w));
-    }
+    for (const std::string& w : words)
+        out += (out.empty() ? "" : " ") + text::quoteWord(w);
     return out;
 }
 
@@ -616,7 +564,7 @@ std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args
         const auto stands = ctx.optimized.pathOf(parseDesignUnit(p.positional[k]).unit);
         if (!stands)
             continue;
-        const std::vector<std::string> words = splitWords(*stands);
+        const std::vector<std::string> words = text::splitWords(*stands);
         const auto at = out.erase(out.begin() + static_cast<std::ptrdiff_t>(p.positionalAt[k]));
         out.insert(at, words.begin(), words.end());
     }
@@ -676,13 +624,13 @@ void addScripts(const std::optional<std::string>& doArg, const Context& ctx, Pla
     TempFile w;
     w.path = ctx.tempDir + "/lvdsim_vsim_do.tcl";
     if (!ctx.toolExe.empty())
-        w.contents += "set ::lvd::toolExe " + tclWord(ctx.toolExe) + "\n";
+        w.contents += "set ::lvd::toolExe " + text::tclAsciiWord(ctx.toolExe) + "\n";
     if (plan.transcriptRequests)
         w.contents += "set ::lvd::hostWritesTranscript 1\n";
     if (gui)
         plan.startupDo = userScript; // the GUI sends `do <script>` itself (the transcript shows the name)
     else
-        w.contents += "do " + tclWord(userScript) + "\n";
+        w.contents += "do " + text::tclAsciiWord(userScript) + "\n";
     if (!w.contents.empty()) {
         scripts.push_back(w.path);
         plan.files.push_back(std::move(w));
@@ -733,9 +681,8 @@ std::optional<std::string> basedToDecimal(const std::string& text) {
     return (negative ? "-" : "") + std::to_string(sum);
 }
 
-// The value as nvc expects it: surrounding double quotes removed (a doubled quote inside stands for one),
-// based integers converted to decimal. Everything else (integers, reals, enumeration literals, x"..") is
-// passed as is.
+} // namespace
+
 std::string genericValue(const std::string& v) {
     if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
         std::string out;
@@ -750,6 +697,8 @@ std::string genericValue(const std::string& v) {
         return *d;
     return v;
 }
+
+namespace {
 
 struct GenericOverride {
     std::string name; ///< as nvc wants it: GENERIC or inst.inst.GENERIC (labels below the top level)
@@ -908,6 +857,24 @@ Planner plannerFor(const std::string& tool) {
         if (tool == t.name)
             return t.planner;
     return nullptr;
+}
+
+std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
+                                                   const std::vector<std::string>& args) {
+    std::vector<std::vector<std::string>> out;
+    for (const ToolSpec& t : toolSpecs()) {
+        if (tool != t.name)
+            continue;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            out.push_back({args[i]});
+            if (!looksLikeOption(args[i]))
+                continue;
+            const OptSpec* spec = findSpec(t.options(), args[i]);
+            for (int k = 0; spec != nullptr && k < spec->nargs && i + 1 < args.size(); ++k)
+                out.back().push_back(args[++i]);
+        }
+    }
+    return out;
 }
 
 std::string toolHelp(const std::string& tool) {
@@ -1155,13 +1122,15 @@ Plan planVopt(std::vector<std::string> args, const Context& ctx) {
             return plan;
         }
         if (lower(u.unit) == lower(name)) {
-            plan.error = "the name '" + name + "' given with -o is the design unit itself; choose another one";
+            plan.error =
+                "the name '" + name + "' given with -o is the design unit itself; choose another one";
             return plan;
         }
         stands.push_back(u.library.empty() ? lib + "." + text : text);
     }
     if (name.empty()) {
-        plan.warnings.push_back("(lvdsim) vopt without -o <name> does nothing: there is no optimisation step");
+        plan.warnings.push_back(
+            "(lvdsim) vopt without -o <name> does nothing: there is no optimisation step");
         return plan;
     }
     if (name.find_first_of(".()=[]#; \t") != std::string::npos) {

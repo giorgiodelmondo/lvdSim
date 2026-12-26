@@ -20,6 +20,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStatusBar>
@@ -124,10 +125,7 @@ void SimWindow::addProjectMenu() {
         if (recentProjectsMenu_->isEmpty())
             recentProjectsMenu_->addAction(tr("(none)"))->setEnabled(false);
     });
-    QAction* save = m->addAction(tr("&Save project"), this, [this] {
-        if (project_->isOpen() && !project_->save())
-            report(project_->lastError());
-    });
+    QAction* save = m->addAction(tr("&Save project"), this, [this] { saveProject(); });
     save->setObjectName("saveProject");
     m->addAction(tr("Save project &as..."), this, [this] {
         if (!project_->isOpen() || !dialogs_)
@@ -139,6 +137,13 @@ void SimWindow::addProjectMenu() {
         else if (!f.isEmpty())
             addRecentProject(project_->path());
     });
+    m->addSeparator();
+    m->addAction(tr("Add &library..."), this, [this] { projectPane_->addLibraryDialog(); });
+    m->addAction(tr("Add &test..."), this, [this] { projectPane_->addTestDialog(); });
+    m->addAction(tr("Project s&ettings..."), this, [this] {
+         projectPane_->projectSettingsDialog();
+     })->setObjectName("projectSettings");
+    m->addSeparator();
     m->addAction(tr("&Close project"), this, [this] {
         if (maybeSaveProject())
             project_->close();
@@ -279,11 +284,38 @@ bool SimWindow::maybeSaveProject() {
                                          QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (b == QMessageBox::Cancel)
         return false;
-    if (b == QMessageBox::Save && !project_->save()) {
-        report(project_->lastError());
+    return b != QMessageBox::Save || saveProject();
+}
+
+bool SimWindow::saveProject() {
+    if (!project_->isOpen())
         return false;
+    bool overwrite = false;
+    if (dialogs_ && project_->changedOnDisk()) {
+        QMessageBox box(QMessageBox::Warning, tr("lvdsim"),
+                        tr("%1 was changed by another program since it was read.")
+                            .arg(QDir::toNativeSeparators(project_->path())),
+                        QMessageBox::Cancel, this);
+        box.setInformativeText(
+            tr("Overwrite writes the project as it is here; Reload reads the file again, and "
+               "what was changed here is lost."));
+        QPushButton* write = box.addButton(tr("&Overwrite"), QMessageBox::DestructiveRole);
+        QPushButton* read = box.addButton(tr("&Reload"), QMessageBox::ResetRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
+        if (box.clickedButton() == read) {
+            if (!project_->reload())
+                report(project_->lastError());
+            return false; // nothing was saved
+        }
+        if (box.clickedButton() != write)
+            return false;
+        overwrite = true;
     }
-    return true;
+    if (project_->save(overwrite))
+        return true;
+    report(project_->lastError());
+    return false;
 }
 
 void SimWindow::newProjectDialog() {

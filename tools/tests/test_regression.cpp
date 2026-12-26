@@ -23,6 +23,8 @@ file = tb.vhd
 top = tb
 generic = N=3
 generic = /tb/u1/W=8
+generic = TITLE="say ""hi"" x"
+generic = MASK=16#FF#
 plusarg = +fast
 stop_time = 1 ms
 wave = on
@@ -78,6 +80,8 @@ TEST_CASE("regression plan: one job per seed with nvc arguments", "[regress]") {
     CHECK(contains(a, "--no-save"));
     CHECK(contains(a, "-gN=3"));
     CHECK(contains(a, "-gu1.W=8"));
+    CHECK(contains(a, "-gTITLE=say \"hi\" x")); // values as vsim -g reads them
+    CHECK(contains(a, "-gMASK=255"));
     CHECK(contains(a, "--stop-time=1ms"));
     CHECK(contains(a, "--wave=/p/lvdsim_regression/plain/wave.fst"));
     CHECK(indexOf(a, "-e") < indexOf(a, "tb"));

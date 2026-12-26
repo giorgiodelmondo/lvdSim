@@ -3,6 +3,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStringList>
 
 #include <hdl_scanner.hpp>
@@ -85,8 +86,12 @@ QString sourceFromPrintDeps(const QString& output, const QString& library, const
         const QString name = QFileInfo(line.left(colon)).fileName();
         if (name.compare(target, Qt::CaseInsensitive) != 0)
             continue;
-        const QStringList deps = line.mid(colon + 2).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        return deps.value(0);
+        // nvc does not mark spaces in names: a source name goes on up to the first word that ends like one.
+        const QString rest = line.mid(colon + 2).trimmed();
+        static const QRegularExpression source(QStringLiteral("^.*?\\.(vhdl?|vh[iot]|s?vh?)(?= |$)"),
+                                               QRegularExpression::CaseInsensitiveOption);
+        const auto m = source.match(rest);
+        return m.hasMatch() ? m.captured() : rest.section(QLatin1Char(' '), 0, 0);
     }
     return {};
 }

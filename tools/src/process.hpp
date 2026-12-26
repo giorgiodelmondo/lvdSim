@@ -32,6 +32,12 @@ struct ProcessResult {
 /// run) goes on.
 ProcessResult runProcess(const std::vector<std::string>& argv, const ProcessOptions& options = {});
 
+/// The arguments of main without the program name, in UTF-8 (on Windows main gets them in the ANSI code
+/// page).
+std::vector<std::string> programArguments(int argc, char** argv);
+/// An environment variable in UTF-8, empty if unset.
+std::string environmentValue(const char* name);
+
 /// Full path of the running executable, or empty if unknown.
 std::string executablePath();
 

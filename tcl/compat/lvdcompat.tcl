@@ -13,6 +13,22 @@ namespace eval ::lvd {
     if {![info exists gui]} { variable gui 0 }
     variable defaultRunFs 100000000   ;# 100 ns, the usual default run length
 
+    # The interpreter of the shell does not look at the locale and starts with ISO 8859-1 on Linux: file names
+    # with accented letters are not found and text is printed wrong. Take UTF-8 when the locale says so.
+    proc useLocaleEncoding {} {
+        if {$::tcl_platform(platform) ne "unix" || [encoding system] ne "iso8859-1"} { return }
+        foreach name {LC_ALL LC_CTYPE LANG} {
+            if {[info exists ::env($name)] && $::env($name) ne ""} {
+                if {[regexp -nocase {utf-?8} $::env($name)]} {
+                    encoding system utf-8
+                    foreach channel {stdout stderr} { fconfigure $channel -encoding utf-8 }
+                }
+                return
+            }
+        }
+    }
+    useLocaleEncoding
+
     proc warn {text} { puts stderr "** Warning: (lvdsim) $text" }
 
     proc notify {args} {
@@ -1255,6 +1271,16 @@ namespace eval ::lvd {
 
     proc inScript {} { variable frames; expr {[llength $frames] > 0} }
 
+    # The text of a script: UTF-8 when it is valid UTF-8, otherwise the encoding of the system.
+    proc readScript {file} {
+        set f [open $file rb]
+        try { set bytes [read $f] } finally { close $f }
+        if {[catch {encoding convertfrom utf-8 $bytes} text] || [encoding convertto utf-8 $text] ne $bytes} {
+            set text [encoding convertfrom [encoding system] $bytes]
+        }
+        return [string map {\r\n \n \r \n} [string trimleft $text \ufeff]]
+    }
+
     # The commands of a script as a list of {line text}. An incomplete command at the end has the line 0.
     proc splitScript {text} {
         set commands {}
@@ -1300,11 +1326,7 @@ namespace eval ::lvd {
         variable lastFrame
         variable reaction
         variable gui
-        if {$file ne {}} {
-            set f [open $file r]
-            set text [read $f]
-            close $f
-        }
+        if {$file ne {}} { set text [readScript $file] }
         set id [incr lastFrame]
         set outer $current
         set frame($id,file) $file

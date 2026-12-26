@@ -17,7 +17,7 @@ struct Context {
     LibraryMap libs;                                   ///< from lvdsim.ini
     std::function<bool(const std::string&)> dirExists; ///< is there a directory with this path
     std::function<std::optional<std::string>(const std::string&)>
-        readFile;                           ///< file contents, nullopt if missing
+        readFile;         ///< file contents, nullopt if missing
     LibraryMap optimized; ///< names given with vopt -o, each with the vsim arguments it stands for
     std::vector<std::string> nvcGlobalArgs; ///< put in front of every nvc call, e.g. {"-L", "<libdir>"}
     std::string compatTcl;                  ///< path of tcl/compat/lvdcompat.tcl, empty if not found
@@ -58,7 +58,8 @@ struct Plan {
     /// vsim -coverage: the coverage database the elaboration writes (relative to the working directory unless
     /// -lvdcoverfile gave an absolute path); empty without coverage.
     std::string coverageFile;
-    /// vsim: the plus arguments for the design (+NAME, +NAME=value), in the order given and without vsim's own
+    /// vsim: the plus arguments for the design (+NAME, +NAME=value), in the order given and without vsim's
+    /// own
     /// (+notimingchecks, +acc ...). They are in the arguments of the nvc call already.
     std::vector<std::string> plusargs;
     /// vsim: the top levels as they were written ("work.top", "glbl").
@@ -90,8 +91,8 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx);
 Plan planVlog(std::vector<std::string> args, const Context& ctx);
 /// With -c and -do a design is not needed: the script can load one with vsim.
 /// vsim [-c] [-do script|"cmds"] [-lib lib] [-L lib] [-g<name>=<value>] [-G<name>=<value>] [-wlf
-/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top [+NAME[=value]...]. Generic names may be
-/// hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
+/// file|-lvdlive file] [-coverage [-lvdcover kinds] [-lvdcoverfile db]] [lib.]top [+NAME[=value]...]. Generic
+/// names may be hierarchical (/top/inst/NAME or inst/NAME) and become nvc's inst.NAME.
 Plan planVsim(std::vector<std::string> args, const Context& ctx);
 
 /// True for a plus argument that vsim hands to the design, false for one of its own and any other word.
@@ -104,6 +105,16 @@ Plan planVopt(std::vector<std::string> args, const Context& ctx);
 /// The planner of a tool (vlib, vmap, vdir, vdel, vcom, vlog, vopt, vsim), nullptr for any other name.
 using Planner = Plan (*)(std::vector<std::string> args, const Context& ctx);
 Planner plannerFor(const std::string& tool);
+
+/// The words of a tool's command line in groups: an option together with its values ({"-L", "ieee"}), any
+/// other word alone.
+std::vector<std::vector<std::string>> optionGroups(const std::string& tool,
+                                                   const std::vector<std::string>& args);
+
+/// The value of a generic (vsim -g, a project's `generic`) as nvc expects it: surrounding double quotes
+/// removed (a doubled quote inside stands for one), based integers converted to decimal. Everything else
+/// (integers, reals, enumeration literals, x"..") is passed as is.
+std::string genericValue(const std::string& value);
 
 /// What `<tool> -help` prints, made from the tool's option table; empty for an unknown tool.
 std::string toolHelp(const std::string& tool);

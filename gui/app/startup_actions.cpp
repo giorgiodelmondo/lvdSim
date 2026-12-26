@@ -25,8 +25,8 @@ StartupActions::StartupActions(SimWindow* window, const GuiOptions& o, bool simu
             if (!at)
                 window_->transcript()->appendNote(
                     tr("** Warning: (lvdsim) --breakpoint takes FILE:LINE, not %1").arg(b));
-            else if (window_->lineBreakpoints().indexOf(at->file, at->line) < 0)
-                window_->toggleLineBreakpoint(at->file, at->line);
+            else
+                window_->addLineBreakpoint(at->file, at->line);
         });
     if (simulationFailed)
         return;

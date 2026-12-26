@@ -6,6 +6,7 @@
 #include "app/compile_libs_dialog.hpp"
 #include "app/console_text.hpp"
 #include "app/coverage_pane.hpp"
+#include "app/design_flow.hpp"
 #include "app/library_pane.hpp"
 #include "app/locals_pane.hpp"
 #include "app/objects_pane.hpp"
@@ -16,6 +17,7 @@
 #include "app/structure_pane.hpp"
 #include "app/transcript_widget.hpp"
 #include "rhi/rhi_wave_canvas.hpp"
+#include "sim/tool_text.hpp"
 #include "wave/find_value_dialog.hpp"
 #include "wave/icons.hpp"
 #include "wave/list_window.hpp"
@@ -44,7 +46,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -100,8 +101,6 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
     , settingsFile_(std::move(settingsFile)) {
     buildUi();
     connect(structure_, &StructurePane::scopeSelected, objects_, &ObjectsPane::setScope);
-    connect(library_, &LibraryPane::simulateRequested, this,
-            [this](const QString& unit) { startChosenDesign({unit}); });
     connect(library_, &LibraryPane::refreshRequested, this, [this] { refreshLibraries(); });
     restoreSession();
     loadLineBreakpoints(previousArgs_);
@@ -285,6 +284,7 @@ void SimWindow::buildUi() {
 
     createCoverageDock();
     createProjectDocks();
+    flow_ = new DesignFlow(this);
 
     applyDefaultLayout();
 
@@ -426,7 +426,7 @@ void SimWindow::buildUi() {
             [this](const QString& m) { statusBar()->showMessage(m, 8000); });
 
     QMenu* simMenu = menuBar()->addMenu(tr("&Simulation"));
-    simMenu->addAction(tr("&Start simulation..."), this, [this] { startDialog(); });
+    simMenu->addAction(tr("&Start simulation..."), this, [this] { flow_->showStart(); });
     simMenu->addAction(runAction_);
     simMenu->addAction(runAllAction_);
     simMenu->addAction(breakAction_);
@@ -473,6 +473,7 @@ void SimWindow::buildUi() {
     });
 
     QMenu* tools = menuBar()->addMenu(tr("&Tools"));
+    flow_->addMenuActions(tools);
     tools->addAction(tr("&Compile libraries..."), this, [this] { showCompileLibraries(); });
 
     buildTranscriptMenu();
@@ -1708,10 +1709,9 @@ void SimWindow::runExternalTool(const QString& tool, const QStringList& args) {
     if (!env_.nvcDllDir.empty())
         e.insert("PATH", QString::fromStdString(env_.nvcDllDir) + QDir::listSeparator() + e.value("PATH"));
     p->setProcessEnvironment(e);
-    connect(p, &QProcess::readyRead, this,
-            [this, p] { transcript_->append(QString::fromUtf8(p->readAll()).replace("\r\n", "\n")); });
+    connect(p, &QProcess::readyRead, this, [this, p] { transcript_->append(decodeToolText(p->readAll())); });
     connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus) {
-        transcript_->append(QString::fromUtf8(p->readAll()).replace("\r\n", "\n"));
+        transcript_->append(decodeToolText(p->readAll()));
         transcript_->appendNote(code == 0 ? tr("(done)") : tr("(failed with exit code %1)").arg(code));
         refreshLibraries();
         p->deleteLater();
@@ -1999,17 +1999,6 @@ void SimWindow::updateStatus() {
     stopLabel_->setText(stopText_);
 }
 
-void SimWindow::startDialog() {
-    bool ok = false;
-    const QString text = QInputDialog::getText(
-        this, tr("Start simulation"),
-        tr("vsim options and design unit, e.g.  -do \"add wave -r /*; run 100 ns\" work.top"),
-        QLineEdit::Normal, (lastArgs_.isEmpty() ? previousArgs_ : lastArgs_).join(' '), &ok);
-    if (!ok || text.trimmed().isEmpty())
-        return;
-    startChosenDesign(toQt(parseTclList(text.toStdString())));
-}
-
 void SimWindow::closeEvent(QCloseEvent* e) {
     if (!maybeSaveProject()) {
         e->ignore();
@@ -2029,8 +2018,10 @@ void SimWindow::closeEvent(QCloseEvent* e) {
 // Libraries, session, wave format
 
 void SimWindow::refreshLibraries() {
+    flow_->reloadMappings();
     libraryInfos_ = lvd::tools::scanLibraries(planContext(), ".");
     library_->setLibraries(libraryInfos_);
+    flow_->librariesChanged();
 }
 
 lvd::tools::Context SimWindow::planContext(QStringList* extraArgs, const QStringList& userArgs) const {

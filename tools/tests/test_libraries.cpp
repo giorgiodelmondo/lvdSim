@@ -191,3 +191,23 @@ TEST_CASE("only a directory that is an nvc library is deleted") {
         REQUIRE_FALSE(deleteLibrary(path("lib/WORK.T")).empty());
     }
 }
+
+TEST_CASE("the kinds of the units of a library are read from nvc --list") {
+    const auto units = parseUnitList("WORK.TB                  : Entity\n"
+                                     "WORK.TB-SIM              : Architecture\r\n"
+                                     "WORK.CFG : Configuration\n"
+                                     "WORK.P : Package\n"
+                                     "WORK.M : Verilog\n"
+                                     "** Note: something else\n\n");
+    const auto kind = [&](const std::string& name) {
+        for (const auto& u : units)
+            if (u.name == name)
+                return u.kind + (u.canBeTop() ? "+" : "-");
+        return std::string("none");
+    };
+    REQUIRE(kind("tb") == "Entity+");
+    REQUIRE(kind("cfg") == "Configuration+");
+    REQUIRE(kind("p") == "Package-");
+    REQUIRE(kind("m") == "Verilog+");
+    REQUIRE(parseUnitList("** Fatal: no such library\n").empty());
+}

@@ -192,7 +192,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `quit [-f] [-force] [-code n]` | wrapped | `exit -code n` |
 | `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on. Commands that need the design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors from then on, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint it also ends that run and closes standard input. The process keeps the design until it ends: waveform and coverage files are complete only when `vsim` has ended. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
 | `vsim` in a script | unsupported (batch) | clear error: one simulator process belongs to one design; use a separate `vsim` command |
-| `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way |
+| `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way; a script is read as UTF-8 when it is valid UTF-8, otherwise in the encoding of the system |
 | `quietly cmd` | wrapped | runs the command without printing its result |
 | `add wave [-r] [-radix r] [-color c] [-label l] [-group g] [-divider t] [-format analog] [-min x] [-max y] pattern...` | wrapped | in the GUI it fills the wave window (patterns like `/dut/*`, `/tb/dut/clk`; a vector named `count[7:0]` matches `count`); no effect in batch mode; lvdsim extensions: `-group a/b` nests (one level per `/`), `-group g` alone declares an empty group, `-collapse`, `-bits`, `-vbus`, see display-format.md; `-min`/`-max` need both limits with min < max (else the range stays automatic), the same range is edited by the wave window's "Analog Settings..." dialog; `-height P` is the row height in pixels of any row kind (12 to 800; analog rows: a multiple of 22 is kept as lines), also set with the wave window's "Height..." entry, by dragging a row's bottom border or Alt+Up/Down; `-vbus NAME -format analog*` draws the virtual bus as an analog trace; `-expr {EXPR}` adds an expression row (`-label` names it; see expressions.md), patterns may name a dataset (`ref:/tb/*`), `-compare [-tolerance T] REF TEST` adds compare rows for the signal pairs |
 | `delete wave [pattern...]` | wrapped | GUI: removes the matching signal rows, also inside groups, as one undo step (patterns as for `add wave`); `*` or no pattern removes every row, dividers and buses too; no match gives a message; batch: no effect |
@@ -272,7 +272,12 @@ the window; never in headless runs).
   **Source** is on the right, **Transcript**, **Processes** | **Breakpoints** | **Call Stack** and **Locals** are at the bottom. Library is in front until a design is
   loaded, then Sim. View > Reset layout restores this arrangement; the layout is otherwise saved in the session file.
 - The **Library** dock lists libraries and design units. Double-click (or the arrow) only expands or collapses a row. To simulate a unit
-  right-click it and choose **Simulate** (same as `vsim work.unit`), or type `vsim` as usual. Refresh rescans the libraries.
+  right-click it and choose **Simulate...** (the Start simulation dialog) or **Simulate now**, or type `vsim` as usual. Refresh rescans the libraries.
+- The dialogs only fill in commands; the translation to nvc is the one of the tools. Start simulation gives `vsim` with `-L`, `-coverage`, `-lvdcover`,
+  `-lvdcoverfile`, `-sdfmin/-sdftyp/-sdfmax`, `+notimingchecks`, `-lvdarrays`, `-g`, `-do` and the options typed; Compile files gives `vcom` and `vlog`
+  with `-work`, `-L`, the standard, `-explicit`, `-check_synthesis`, `-lvdpsl`, `-sv`, `-mfcu`, `+define+` and `+incdir+`, one command for each run of
+  files in the same language; the Library dock gives `vlib`, `vmap`, `vmap -del` and `vdel -all`. The commands are printed in the Transcript.
+- A string value goes to `vsim` in double quotes inside `-g` (`-gTITLE="two words"`), a quote in it is doubled. An empty string cannot be given: nvc refuses it.
 
 ### Navigation, Find value and the List dock (GUI)
 
@@ -328,5 +333,5 @@ the window; never in headless runs).
 - Debug menu and toolbar: Continue (F5, `run -json`), Step Into (F11, `step -into -json`), Step Over (F10, `step -over -json`), Step Out
   (Shift+F11, `step -out -json`). While stopped, Run (with a time), Step delta and Step time are disabled; a refused typed command shows
   the kernel's error in the transcript and in the status bar (`Refused while stopped: ...`).
-- Headless: `--breakpoint FILE:LINE` (as a gutter click, before the `--send` commands), `--frame N` (select a Call Stack frame after
+- Headless: `--breakpoint FILE:LINE` (as a gutter click; the bare name of a source of the design is enough; before the `--send` commands), `--frame N` (select a Call Stack frame after
   them), `--show-dock stack|locals`.
