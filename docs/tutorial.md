@@ -561,7 +561,8 @@ appears in the Breakpoints and Source docks.
   context menu does).
 - **Sim** is the instance tree of the elaborated design (`design` > `tb_mixed`, expandable). Selecting a scope chooses what Objects
   lists; double-click an instance to see its architecture (or module, or the block / generate statement).
-- **Objects** lists signals with their type and width; the filter box accepts `*` and `?`. Rows are added to the wave window with `add wave`. The left column is
+- **Objects** lists what the selected instance declares, with its value, type and width; the filter box accepts `*` and `?` (more in
+  [Values in Objects](#values-in-objects-watch-and-force)). Rows are added to the wave window with `add wave`. The left column is
   narrow by default, so long names are cut: drag the splitter to widen it. Return, **Add to Wave** in the context menu or a drag
   adds the selected signals at the end of the wave window; a **double-click shows the declaration** (next section).
 
@@ -629,6 +630,39 @@ The waveform of a run ends where the run ended, not at the last value change: af
 
 ![Three signals after run 100 ns, zoomed out: the data stops at 100 ns although the last change is at 40 ns](images/wave_end_of_run.png)
 
+#### Values in Objects, Watch and Force
+
+![Objects with generics, constants and process variables and their values; changed values in red; Watch and Forces docks](images/objects_values.png)
+
+**Objects** shows the signals of the selected instance and also its generics and constants (**G**, **C**), Verilog parameters and
+localparams (**P**, **L**), shared variables and the variables of its processes (**V**, named `process/variable`). The **Value** column is
+read again after every run, step, stop, force and restart; values that differ from the last time are red. While a run is going the
+simulator is not asked, so the values stay as they were until the run ends.
+
+- **All kinds** chooses what is listed, **Radix** how vectors and integers are written (`As printed` is the text of the simulator).
+- A click on a column title sorts, a second click turns the order round, a third one brings back the order of the source. A right click on the
+  titles chooses the columns (**Kind** is hidden at first). These choices are kept.
+- **View Declaration**, **Copy Path** and **Add to Watch** work for every row. What only signals can do (wave, list, force) is greyed for the
+  others, with the reason as a tool tip.
+- `(not available)` stands for values the simulator cannot show, for example files, access types and arrays of several dimensions.
+
+**Watch** (a tab next to Locals) keeps the objects you choose, from all over the design, each with its own radix. Add them from the context menus
+of Objects, the wave rows, Locals and the Source text, or type a path (`/dut/count`, `/dut/mem(3)`, `/dut/reg/total`) in the box
+below the list. The list belongs to the design and comes back with it.
+
+**Force...** in the context menu of a signal (Objects or a wave row) asks for the value, whether it stays until released (freeze) or until the
+next driver change (deposit), when it starts and when it is cancelled. Times count from the present time. **Clock...** makes a clock
+from a period, duty cycle, start value and offset. The dialogs show the command they send:
+
+```
+force -freeze /dut/count 16#2a
+force -freeze /clk 0 0, 1 5ns -repeat 10ns
+```
+
+A value that does not fit is refused in the dialog, with the reason. The command is written to the transcript with `>` in front; copy it into a
+`.do` script to have it at every start. **Release** is `noforce`. **View > Forces** opens the dock with everything that is forced now, the values still to come,
+and buttons to release them. Forces are refused while a process is stopped at a source line.
+
 ### Processes, Source and Breakpoints, stepping
 
 Start the design without a startup script, add some rows, set a time breakpoint, run, then step two cycles:
@@ -662,7 +696,19 @@ and in the transcript (or with `--send` from a script):
 
 ![Breakpoints dock listing pending breakpoints at 1500 ns and 1800 ns after running 1 us](images/breakpoints.png)
 
-`when` conditions are not implemented ([command-compat.md](command-compat.md)). Source line breakpoints are, see the next section.
+- **Run to cursor** (Ctrl+F10, next to **Run -all**, also in the Simulation menu and the context menu of the wave window) runs to the time of the active
+  wave cursor. The cursor must be after the present time; otherwise the transcript says why nothing runs.
+
+#### Conditions
+
+![Breakpoints dock with a condition that ended the run and a conditional line breakpoint](images/conditions.png)
+
+**Add condition...** in the Breakpoints dock ends the run when a condition on signals becomes true, wherever that happens:
+`/dut/state == ERROR and /dut/count > 5`. It can also run commands (`puts "at $now: [examine /dut/count]"`), and go on when **End the run** is
+not checked. The status bar then says `Condition 3 at 245 ns`, the transcript which condition it was. A condition that is true
+already acts when it becomes true the next time. Conditions typed as `when {...} {...}` join the list, `nowhen` removes them.
+The check box switches a condition off and on, a double-click edits it. Conditions are kept with the design like line
+breakpoints and are set before the startup script runs. One the simulator refuses (a misspelt name) says why in the Status column.
 
 ### The source debugger: line breakpoints, stepping, call stack and variables
 
@@ -680,7 +726,10 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   unit) and are kept in the settings: they come back the next time the design is started, and they are set again at every start and
   Restart, before the startup script runs (so `vsim -do "run -all"` stops at them). Without a simulation the dot is planned and sent
   when one starts. `breakpoint add tb.vhd:28` typed in the transcript works too and shows up in the gutter and the list.
-- **Looks**: red dot - set; red ring - disabled (kept, not in the simulator); grey dot - the simulator refused it (the tooltip and the
+- **Properties**: right-click the gutter (or **Properties...** in the Breakpoints dock) to stop only when a condition is true
+  (`total > 100 and en = '1'`; names without `/` are looked up in the process that reaches the line), only from the n-th hit on, or to run
+  commands at the stop.
+- **Looks**: red dot - set; red dot with a white bar - set, with properties; red ring - disabled (kept, not in the simulator); grey dot - the simulator refused it (the tooltip and the
   Breakpoints list say why) or the line has no statement (empty or only a comment), so it is never reached.
 - **When a process reaches the line** the run is suspended. The Source dock opens the file at that line with a **yellow arrow** and a
   yellow line; the status bar says `Stopped at tb.vhd:28 in /accumulate` and shows the simulation time of the stop. The waveform shows
@@ -700,6 +749,9 @@ lvdsim-gui --hide-dock library --hide-dock structure --hide-dock objects -do "ad
   While a process is stopped the simulator refuses `run` with a time, `force`, `noforce` and the cycle steps (**Run**, **Step delta**
   and **Step time** are disabled then; typed, the kernel's error appears in the transcript and the status bar). **Run -all**, `run`
   and `run -continue` resume. `examine`, `describe`, `processes`, `breakpoint` and other commands work as usual.
+- **Values in the text**: rest the pointer on a name in the Source dock to see its value: a variable of the selected frame, else a signal,
+  constant or generic of the process's instance or of one around it. When nothing is stopped the instance selected in **Sim** counts, if the file is used
+  by several.
 - **Call Stack** (a tab next to Processes and Breakpoints): the frames of the stopped process, innermost first. Select a frame to see
   where it is: the Source dock moves to the call with a **green arrow**, and Locals shows the variables of that frame.
 - **Locals**: name, type and value of the variables of the selected frame (process variables; variables and parameters of procedures

@@ -38,9 +38,10 @@ enum class Icon {
     StepOver,
     StepOut,
     Break, ///< interrupt the run in progress
+    RunToCursor,
 };
 
-inline constexpr int kIconCount = 28;
+inline constexpr int kIconCount = 29;
 
 /// One icon at a pixel size. `fg` is used for the outline shapes; Run, Stop and the cursor icons keep their
 /// own accent colour (green, red, amber) so they are recognised at a glance.

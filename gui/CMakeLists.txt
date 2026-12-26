@@ -86,6 +86,7 @@ add_library(lvdgui_app STATIC
     app/gui_options.cpp
     app/startup_actions.cpp
     app/sim_window.cpp
+    app/sim_inspector.cpp
     app/sim_window_coverage.cpp
     app/sim_window_source.cpp
     app/sim_window_wave_setup.cpp

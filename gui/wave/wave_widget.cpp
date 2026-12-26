@@ -1965,6 +1965,8 @@ QMenu* WaveWidget::createContextMenu(int row) {
         decl->setToolTip(why);
         connect(decl, &QAction::triggered, this, [this, path] { emit declarationRequested(path); });
         menu->addSeparator();
+        if (menuExtender_)
+            menuExtender_(menu, path);
     }
     QMenu* radix = menu->addMenu(tr("Radix"));
     for (Radix r : {Radix::Binary, Radix::Octal, Radix::Hex, Radix::Unsigned, Radix::Signed, Radix::Ascii,
