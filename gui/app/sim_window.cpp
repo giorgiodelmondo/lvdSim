@@ -1829,7 +1829,9 @@ void SimWindow::addWaveNotice(const QStringList& words) {
             return;
         }
     }
-    dropRestoredRows();
+    makeRoomForScript([&](lvd::wave::DisplayModel& m) {
+        return lvd::wave::applyAddWave(m, wave_->space(), req.value(), nullptr);
+    });
     if (wave_->addWaveSignals(req.value()) == 0 && !req.value().divider)
         transcript_->appendNote(wave_->lastEditError().isEmpty()
                                     ? tr("** add wave: no signal matches")
@@ -2300,14 +2302,22 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
         if (dsName.isEmpty() || !dsName[0].isLetter())
             dsName.prepend(QLatin1String("ds_"));
     }
-    if (datasets_.contains(dsName))
-        return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
+    if (const auto open = datasets_.find(dsName); open != datasets_.end()) {
+        if (!open->restored)
+            return fail(tr("open dataset: a dataset named %1 is already open").arg(dsName));
+        if (open->file == fi.absoluteFilePath()) { // named again by a script or the command line
+            open->restored = false;
+            return true;
+        }
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const WaveFileContents loaded = readWaveFile(path);
     QApplication::restoreOverrideCursor();
     if (!loaded.store)
         return fail(tr("open dataset: %1").arg(loaded.error));
-    datasets_.insert(dsName, {fi.absoluteFilePath(), loaded.store});
+    if (datasets_.contains(dsName)) // a restored one, of another file
+        closeDataset(dsName);
+    datasets_.insert(dsName, {fi.absoluteFilePath(), loaded.store, waveSetupKey_});
     if (QString why; !showDataset(dsName, &why)) {
         datasets_.remove(dsName);
         return fail(tr("open dataset: %1").arg(why));

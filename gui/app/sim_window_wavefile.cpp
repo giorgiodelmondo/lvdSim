@@ -149,9 +149,15 @@ QString SimWindow::waveFilePath() const {
 }
 
 bool SimWindow::openChosenWaveFile(const QString& path) {
-    if (!session_.running() && !maybeSaveWaveSetup(tr("Save them before opening %1?").arg(path)))
+    if (session_.running())
+        return openWaveFile(path);
+    const bool edited = waveUserEdited_;
+    if (!maybeSaveWaveSetup(tr("Save them before opening %1?").arg(path)))
         return false;
-    return openWaveFile(path);
+    if (openWaveFile(path))
+        return true;
+    nothingOpened(edited);
+    return false;
 }
 
 void SimWindow::noteFileWarnings(const QStringList& warnings) {

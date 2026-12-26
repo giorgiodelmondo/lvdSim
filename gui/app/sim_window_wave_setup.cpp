@@ -60,6 +60,8 @@ bool SimWindow::loadWaveLayout(const QString& path) {
         return false;
     }
     wave_->setDisplayModel(std::move(parsed).value());
+    waveRowsKey_ = waveSetupKey_;
+    waveRowsRestored_ = false;
     waveLayoutModified_ = false;
     waveUserEdited_ = false;
     return true;
@@ -101,10 +103,11 @@ bool SimWindow::loadWaveFormat(const QString& path) {
         return false;
     }
     applyingScript_ = true; // rows that come from a file are not lost with the window
-    const QByteArray script = f.readAll();
-    if (script.contains("add wave"))
-        dropRestoredRows();
-    const lvd::wave::ImportResult r = wave_->loadDoScript(script.toStdString());
+    const std::string script = f.readAll().toStdString();
+    makeRoomForScript([&](lvd::wave::DisplayModel& m) {
+        return lvd::wave::importDoScript(script, m, wave_->space()).rowsAdded;
+    });
+    const lvd::wave::ImportResult r = wave_->loadDoScript(script);
     applyingScript_ = false;
     transcript_->appendNote(tr("Loaded %1 row(s) from %2").arg(r.rowsAdded).arg(path));
     for (const std::string& e : r.errors)
@@ -172,7 +175,7 @@ bool SimWindow::maybeSaveWaveSetup(const QString& question) {
         box.setInformativeText(question);
         box.setDefaultButton(QMessageBox::Save);
         QPushButton* keep = nullptr;
-        if (restoreWaveSetups()) {
+        if (restoreWaveSetups() && !packedRows().isEmpty()) {
             keep = box.addButton(tr("&Keep for the next start"), QMessageBox::AcceptRole);
             keep->setToolTip(
                 tr("No file: the rows come back when this design or waveform file is opened again"));
@@ -207,8 +210,19 @@ bool SimWindow::confirmDesign(const QStringList& vsimArgs) {
     return maybeSaveWaveSetup(tr("Save them before starting %1?").arg(vsimArgs.value(vsimArgs.size() - 1)));
 }
 
+void SimWindow::nothingOpened(bool edited) {
+    waveSetupDiscarded_ = false;
+    waveUserEdited_ = edited && waveLayoutModified_; // not modified: they were saved
+}
+
 bool SimWindow::startChosenDesign(const QStringList& vsimArgs) {
-    return confirmDesign(vsimArgs) && startSimulation(vsimArgs);
+    const bool edited = waveUserEdited_;
+    if (!confirmDesign(vsimArgs))
+        return false;
+    if (startSimulation(vsimArgs))
+        return true;
+    nothingOpened(edited);
+    return false;
 }
 
 } // namespace lvd::gui

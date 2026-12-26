@@ -7,6 +7,7 @@
 #include "nvc_test_design.hpp"
 #include "wave/wave_widget.hpp"
 
+#include <QCryptographicHash>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -17,13 +18,13 @@ using Answer = SimWindow::WaveSetupAnswer;
 
 namespace {
 
-QByteArray vcd(const char* scope, int steps) {
+QByteArray vcd(const char* scope, int steps, int factor = 1) {
     QByteArray t = QByteArray("$timescale 1ns $end\n$scope module ") + scope +
                    " $end\n$var wire 1 ! clk $end\n$var wire 8 # count [7:0] $end\n$upscope $end\n"
                    "$enddefinitions $end\n";
     for (int i = 0; i <= steps; ++i)
         t += "#" + QByteArray::number(i * 10) + "\n" + (i % 2 ? "1" : "0") + "!\nb" +
-             QByteArray::number(i, 2) + " #\n";
+             QByteArray::number(i * factor, 2) + " #\n";
     return t;
 }
 
@@ -155,6 +156,173 @@ private slots:
         });
     }
 
+    void eachFileHasItsOwnRows() {
+        // The same hierarchy in both: the rows of one show something in the other.
+        Files f;
+        write(f.path("a.vcd"), vcd("tb", 20));
+        write(f.path("b.vcd"), vcd("tb", 20, 3));
+        write(f.path("c.vcd"), vcd("tb", 20));
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            w->sendCommand("add wave /tb/clk");
+            QVERIFY(w->close());
+        }
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("b.vcd")));
+            w->sendCommand("add wave /tb/count; add wave -divider mine; add wave -radix unsigned /tb/count; "
+                           "wave cursor add -time 50ns");
+            QVERIFY(w->close());
+        }
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 1);
+            QVERIFY(w->openWaveFile(f.path("b.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 3);
+            QCOMPARE(w->wave()->cursorCount(), 1);
+            QVERIFY(
+                w->openWaveFile(f.path("c.vcd"))); // nothing is stored: the rows stay, and are its own now
+            QCOMPARE(w->wave()->rowCount(), 3);
+            w->sendCommand("delete wave /tb/count");
+            QCOMPARE(w->wave()->rowCount(), 1);
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 1);
+            QCOMPARE(QString::fromStdString(w->wave()->rowName(0)), QString("tb.clk"));
+            QVERIFY(w->close());
+        }
+        auto w = f.window();
+        QVERIFY(w->openWaveFile(f.path("b.vcd")));
+        QCOMPARE(w->wave()->rowCount(), 3);
+        QVERIFY(w->openWaveFile(f.path("c.vcd")));
+        QCOMPARE(w->wave()->rowCount(), 1);
+        QCOMPARE(QString::fromStdString(w->wave()->rowName(0)), QString("mine"));
+    }
+
+    void eachFileHasItsOwnDatasets() {
+        Files f;
+        write(f.path("a.vcd"), vcd("tb", 20));
+        write(f.path("o.vcd"), vcd("top", 20));
+        write(f.path("n.vcd"), vcd("tb", 20));
+        write(f.path("r1.vcd"), vcd("tb", 20, 1));
+        write(f.path("r2.vcd"), vcd("tb", 20, 5));
+        const auto leave = [&](const char* file, const char* ref, const char* clk) {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path(file)));
+            QVERIFY(w->openDataset(f.path(ref), "ref"));
+            w->sendCommand(
+                QString("add wave %1; add wave -radix unsigned ref:/tb/count; wave cursor add -time "
+                        "105ns")
+                    .arg(clk));
+            QVERIFY(w->close());
+        };
+        leave("a.vcd", "r1.vcd", "/tb/clk");
+        leave("o.vcd", "r2.vcd", "/top/clk");
+        const auto value = [](SimWindow& w) { return QString::fromStdString(w.wave()->rowValueText(1)); };
+        for (int round = 0; round < 2; ++round) { // the second time what the first one stored
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            QCOMPARE(value(*w), QString("10"));
+            QVERIFY(w->openWaveFile(f.path("o.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 2);
+            QCOMPARE(value(*w), QString("50"));
+            QVERIFY(w->close());
+        }
+        {
+            // A file without a setup, next to a dataset another one left open: it is not stored with it.
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("o.vcd")));
+            QVERIFY(w->openWaveFile(f.path("n.vcd")));
+            w->sendCommand("delete wave *; add wave /tb/clk");
+            QVERIFY(w->close());
+        }
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("n.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 1);
+            QVERIFY(w->wave()->datasetNames().isEmpty());
+        }
+        // The command line names a dataset that came back already: the same file is fine, another one wins.
+        auto w = f.window();
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        QVERIFY(w->openDataset(f.path("r1.vcd"), "ref"));
+        QVERIFY(!w->openDataset(f.path("r2.vcd"), "ref")); // now it was named
+        w = f.window();
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        QVERIFY(w->openDataset(f.path("r2.vcd"), "ref"));
+        QCOMPARE(value(*w), QString("50"));
+    }
+
+    void aCommandThatAddsNothingKeepsTheRestoredRows() {
+        Files f;
+        write(f.path("a.vcd"), vcd("tb", 20));
+        write(f.path("other.do"), "add wave /dut/nosuch\nadd wave -radix hex /dut/none\n");
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            w->sendCommand("add wave /tb/clk; add wave /tb/count");
+            QVERIFY(w->close());
+        }
+        {
+            auto w = f.window();
+            QVERIFY(w->openWaveFile(f.path("a.vcd")));
+            w->sendCommand("add wave /tb/nosuch");
+            QCOMPARE(w->wave()->rowCount(), 2);
+            w->loadWaveFormat(f.path("other.do"));
+            QCOMPARE(w->wave()->rowCount(), 2);
+            w->sendCommand("add wave /tb/clk"); // the rows were not touched: this one takes their place
+            QCOMPARE(w->wave()->rowCount(), 1);
+            w->sendCommand("add wave /tb/count");
+            QCOMPARE(w->wave()->rowCount(), 2);
+            QVERIFY(w->close());
+        }
+        auto w = f.window();
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        QCOMPARE(w->wave()->rowCount(), 2);
+    }
+
+    void discardAndThenAFileThatDoesNotOpen() {
+        Files f;
+        write(f.path("a.vcd"), vcd("tb", 20));
+        auto w = f.window();
+        int asked = 0;
+        w->setWaveSetupPrompt([&](const QString&) {
+            ++asked;
+            return Answer{Answer::Discard, false, {}};
+        });
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        w->wave()->insertDivider("x");
+        QVERIFY(!w->openChosenWaveFile(f.path("none.vcd")));
+        QCOMPARE(asked, 1);
+        QCOMPARE(w->wave()->rowCount(), 1);
+        QVERIFY(w->waveSetupUnsaved());
+        QVERIFY(!w->startChosenDesign({"-nosuchoption"}));
+        QVERIFY(w->waveSetupUnsaved());
+        w->setWaveSetupPrompt([&](const QString&) { return Answer{Answer::Keep, false, {}}; });
+        QVERIFY(w->close());
+        w = f.window();
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        QCOMPARE(w->wave()->rowCount(), 1);
+    }
+
+    void tooManyRowsAreNotStored() {
+        Files f;
+        write(f.path("a.vcd"), vcd("tb", 5));
+        auto w = f.window();
+        QVERIFY(w->openWaveFile(f.path("a.vcd")));
+        QString command;
+        for (int i = 0; i < 3000; ++i) // names no packing makes short
+            command += "add wave -divider " +
+                       QCryptographicHash::hash(QByteArray::number(i), QCryptographicHash::Sha1).toHex() +
+                       ";";
+        w->sendCommand(command);
+        QCOMPARE(w->wave()->rowCount(), 3000);
+        QVERIFY(w->close());
+        QVERIFY(w->transcript()->text().contains("too many rows"));
+        QVERIFY(QFileInfo(f.path("settings.ini")).size() < 40000);
+    }
+
     void theQuestionAboutUnsavedRows() {
         Files f;
         write(f.path("a.vcd"), vcd("tb", 100));
@@ -270,6 +438,28 @@ private slots:
             QVERIFY(w->waitUntilIdle());
             QCOMPARE(w->wave()->rowCount(), 2);
             QCOMPARE(w->wave()->cursorCount(), 1);
+            QVERIFY(w->close());
+        }
+        {
+            // After a waveform file of the same design, whose rows would do here too.
+            write(d.file("run.vcd"), "$timescale 1ns $end $scope module t $end $var wire 1 ! clk $end\n"
+                                     "$upscope $end $enddefinitions $end\n#0\n0!\n#5\n1!\n");
+            auto w = window();
+            QVERIFY(w->openWaveFile(d.file("run.vcd")));
+            w->sendCommand("add wave /t/clk");
+            QVERIFY(w->startSimulation({"work.t"}));
+            QVERIFY(w->waitUntilIdle());
+            QCOMPARE(w->wave()->rowCount(), 2);
+            QVERIFY(w->close());
+        }
+        {
+            // The same with a startup script: its rows alone.
+            auto w = window();
+            QVERIFY(w->openWaveFile(d.file("run.vcd")));
+            QCOMPARE(w->wave()->rowCount(), 1);
+            QVERIFY(w->startSimulation({"-do", "add wave /nosuch; add wave /rst; add wave /clk", "work.t"}));
+            QVERIFY(w->waitUntilIdle());
+            QCOMPARE(w->wave()->rowCount(), 2);
             QVERIFY(w->close());
         }
         {

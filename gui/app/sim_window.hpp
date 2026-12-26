@@ -9,6 +9,7 @@
 #include "sim/parsers/json_replies.hpp"
 #include "wave/render_policy.hpp"
 
+#include <lvdwave/display_model.hpp>
 #include <lvdwave/live_reader.hpp>
 #include <lvdwave/store.hpp>
 
@@ -509,7 +510,14 @@ private:
     void enterWaveSetup(const QString& what, const QString& name); ///< a design or file is opened
     void storeWaveSetup();
     void restorePendingWaveSetup();
-    void dropRestoredRows(); ///< a script is about to add rows
+    /// A script adds rows: they take the place of restored rows, and of those of the design shown before.
+    /// `add` does it to an empty model and tells how many rows came: with none, nothing goes.
+    void makeRoomForScript(const std::function<std::size_t(lvd::wave::DisplayModel&)>& add);
+    bool rowsOfAnotherDesign() const { return !waveRowsKey_.isEmpty() && waveRowsKey_ != waveSetupKey_; }
+    void clearRowsOfAnotherDesign();
+    QByteArray packedRows() const; ///< for the settings; empty when there are none or too many
+    /// What was opened after the question about unsaved rows failed: the rows are as unsaved as before.
+    void nothingOpened(bool edited);
     // wave setup (sim_window_wave_setup.cpp)
     bool maybeSaveWaveSetup(const QString& question);
     bool confirmDesign(const QStringList& vsimArgs);
@@ -572,12 +580,15 @@ private:
     bool storeAttached_ = false;
     WaveFile* waveFile_ = nullptr;
     QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
+    QString waveRowsKey_; ///< the one the present rows were made or restored for (empty: before any)
     bool waveSetupPending_ = false;        ///< its stored setup is still to be shown
     bool waveSetupDiscarded_ = false;      ///< the user does not want the present one stored
     bool waveRowsRestored_ = false;        ///< the rows are the stored ones, not touched since
     struct OpenDataset {
         QString file;                                         ///< absolute
         std::shared_ptr<const lvd::wave::WaveStore> original; ///< as read, in the time unit of its file
+        QString key;           ///< the design or file it was opened for (as waveSetupKey_)
+        bool restored = false; ///< opened with a stored setup: one the user names wins
     };
     QMap<QString, OpenDataset> datasets_; ///< by name; also those the present time unit cannot show
     QStringList lastArgs_;
