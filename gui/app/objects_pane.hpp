@@ -57,6 +57,7 @@ class ObjectsPane : public QWidget {
     Q_OBJECT
 public:
     explicit ObjectsPane(QWidget* parent = nullptr);
+    ~ObjectsPane() override;
 
     /// Rebuilds the tree. Signal definitions must be complete; pass nullptr to clear.
     void setStore(const lvd::wave::WaveStore* store);

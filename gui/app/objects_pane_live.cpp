@@ -120,6 +120,11 @@ QString regionOf(const WaveStore& store, ScopeId scope) {
 
 } // namespace objects_rows
 
+ObjectsPane::~ObjectsPane() {
+    // The tree reports its last scroll range while it is destroyed: it goes while the timer is still there.
+    delete tree_;
+}
+
 void ObjectsPane::buildLiveUi() {
     filter_->setMinimumWidth(60);
     kindButton_ = new QToolButton(this);
