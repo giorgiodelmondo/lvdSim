@@ -188,9 +188,8 @@ add wave -radix unsigned /sample
 run 2 us
 ```
 
-The three captures below are **one window of one session**. A script ran `run 200 ns`, waited six seconds, ran `run 400 ns`, waited
-six seconds and ran the rest, and the window was captured (the window only, with the transcript cropped out) during each wait. Look at
-the ruler and at the `Now:` field of the status bar: 200 ns, 600 ns, then 2 us.
+The three captures below are **one window of one session**, with all docks closed: the first after `run 200 ns`, the second after
+`run 400 ns` more, the third after `run 1400 ns` more. Look at the ruler and at the `Now:` field of the status bar: 200 ns, 600 ns, then 2 us.
 
 ![The window after run 200 ns: the rows end at 200 ns, status bar Now: 200 ns](images/live_stage_1.png)
 
@@ -198,8 +197,7 @@ the ruler and at the `Now:` field of the status bar: 200 ns, 600 ns, then 2 us.
 
 ![The same window after the last run: Now: 2 us, the sine has completed a second period](images/live_stage_3.png)
 
-(The status bar says `Running...` in all three because the script was still executing between the runs.) With `-do sim.do` or `run -all`
-the same thing happens without pauses: the waveform is drawn as the kernel produces it.
+With `-do sim.do` or `run -all` the same thing happens without pauses: the waveform is drawn as the kernel produces it.
 
 ### 2.4 A long run: the waveform follows the kernel
 
@@ -215,6 +213,7 @@ come from the program, the ruler rescales as the stream grows:
 ![Mid-run capture 3: still Running..., Now: 13.017 ms](images/live_run_3.png)
 
 All three are the same window and the same session; nothing was reloaded in between. The run had not finished in any of them.
+(They were taken with an earlier version, whose menus and toolbar had fewer entries.)
 
 ### 2.5 What "live" means, and what it does not
 
@@ -247,11 +246,12 @@ brought back with the **View** menu.
 - **Buses** show their value in the bar when it fits; click the triangle to expand a bus into its bits. Undefined values (`U`, `X`) are
   drawn red.
 - **Radix**: `add wave -radix hexadecimal|binary|signed|unsigned|ascii ...` (shown above as `sample_hex`, `events_bin`,
-  `avg_signed`). `-label` renames a row, `-divider` adds a yellow separator line.
+  `avg_signed`). `-label` renames a row, `-divider` adds a yellow title band.
 - **Fixed point**: Radix > Signed fixed point... (or `-radix sfixed8`, `ufixed12`) reads the low bits of a vector as a fraction: with 8
   fraction bits `0180` is `1.500`. The value is rounded to as many decimals as tell neighbouring values apart; Find value takes the same
   numbers.
-- **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` with a time in femtoseconds on the command line): the value column shows each signal at cursor 1.
+- **Cursors** (toolbar buttons `|+` and `|-`, shift-click in the wave, or `--cursor` with a time in femtoseconds on the command line): the value column
+  shows each signal at the active cursor (its label is highlighted).
   With two cursors, the band between the ruler and the first row carries the labels `C1 400 ns`, `C2 1.1 us` and the delta
   `700 ns`. The same band holds the report arrows of [section 4](#4-reports-in-the-transcript-and-the-event-band), so labels never cover a wave.
   `|+` puts the new cursor exactly on the active one (the yellow one when there is only one); drag it from there, the drag takes the new
@@ -488,7 +488,7 @@ Bottom row: go to start, previous and next edge, the edge kind (any, rising, fal
 zoom out, zoom fit, Follow, add cursor, remove cursor, add divider.
 Hover a button for its tooltip. The menus mirror the actions:
 
-![Simulation menu: start, run, break, restart, stop, step, breakpoints, memories, coverage](images/menu_sim.png)
+![Simulation menu: start, run, run to cursor, break, restart, stop, step, breakpoints, memories, coverage](images/menu_sim.png)
 
 **Restart** (also `restart` typed in the transcript) normally happens inside the running simulator: the kernel goes back to time zero in
 the same process (a few tens of milliseconds), keeps the Tcl procedures and variables, the breakpoints and the forces, and the wave
@@ -549,7 +549,8 @@ Type any Tcl or simulator command in the line at the bottom of the window. The c
 "00101001"
 ```
 
-(`run` and `step` are sent with `-json` inserted: the GUI parses the machine-readable reply. You type plain `run 100 ns`.)
+(`run` and `step` are sent with `-json` inserted: the GUI parses the machine-readable reply. You type plain `run 100 ns`,
+and the transcript shows what you typed.)
 `force` takes values the way scripts write them: `force /rst 1` (the quotes shown above also work), `force /bus 16#55`, `force /bus 0101`.
 `force -deposit` sets a value that lasts until a driver changes it. A force can also play a list of
 values, with times counted from now: `force /rst 1 0, 0 100ns` is a reset pulse, `force /clk 0 0, 1 5ns -repeat 10ns` a clock, and `-cancel 1us`
@@ -1009,7 +1010,7 @@ The screenshot option `--open-menu` opens only the top-level menu, so the submen
 ![The design drawn by the GPU renderer in a real window, status bar showing Renderer: GPU (high-DPI display scaled down)](images/gpu_renderer.png)
 
 The GPU shot was taken in a real window with the default policy on a display with 150 percent scaling and reduced to 1400x800 here;
-the offscreen screenshots elsewhere in this tutorial always use QPainter (they show `Renderer: QPainter (GPU not available: ...)`).
+the offscreen screenshots elsewhere in this tutorial always use QPainter (they show `Renderer: QPainter`).
 Tiles are rasterised at logical resolution, so on high-DPI screens GPU output is slightly softer than QPainter.
 
 Why the GPU is the default: on a 3840x2160 wave window with many analog rows, `bench_paint` measures (CPU = QPainter, GPU):
@@ -1046,7 +1047,7 @@ Loading it into a fresh session of the same design (the transcript says `Loaded 
 
 ![Wave window after loading the saved wave format into a new session](images/wave_format_loaded.png)
 
-![File menu: save and load wave layout and wave format, ask to save changed rows, datasets, coverage](images/menu_file.png)
+![File menu: open a waveform file, save and load wave layout and wave format, ask to save changed rows, datasets, coverage](images/menu_file.png)
 
 ## 4. Reports in the transcript and the event band
 

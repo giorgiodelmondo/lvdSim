@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- GUI: the window could stay busy for good when a coverage refresh was asked for while the one at the end of the simulation was still
+  being read (`--coverage-refresh` after `run -all` failed now and then).
+- GUI: the hint of the command line no longer wraps into a second, half visible line.
+- GUI: `--breakpoint` shows its command in the transcript without `-json`; in commands the window notes only the file name is a link.
+- GUI: File > Exit shows Ctrl+Q instead of a key named "Exit".
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

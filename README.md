@@ -11,11 +11,11 @@ scratch (a GPU renderer by default, with a QPainter tile renderer as the always-
 
 ![lvdsim main window simulating the mixed_language example: analog row, buses, cursors with a delta label, stopped at a source-line breakpoint with call stack and locals](docs/images/hero.png)
 
-The same window and the same session captured while the simulation runs (status bar `Now: 200 ns`, `600 ns`, then `2 us`; nothing is
+The same window and the same session captured after each of three runs (status bar `Now: 200 ns`, `600 ns`, then `2 us`; nothing is
 reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live) shows all three and a mid-run capture of a long run):
 
 ![Live waveform: the rows end at 200 ns](docs/images/live_stage_1.png)
-![The same window a few seconds later, after another run: the rows reach 600 ns](docs/images/live_stage_2.png)
+![The same window after another run: the rows reach 600 ns](docs/images/live_stage_2.png)
 
 ## Features
 
