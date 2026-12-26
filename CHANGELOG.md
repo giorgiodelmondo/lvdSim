@@ -43,10 +43,15 @@ All notable changes to this project are documented here. The format follows
 - `find signals /tb/*` without `-r` no longer lists the signals of the instances inside `/tb`; with `-r` it does.
 - `vsim` options such as `+nospecify`, `+delay_mode_path` and `+maxdelays` are known: they give the usual warning and do not reach the design.
 - GUI: Simulate in the Library dock is now Simulate now; it uses the options chosen for the design the last time.
+- Scripts with `onerror` or `onbreak` can end with another exit status than in 0.2.1, which ignored both: `onerror {quit -f}` ends with 0 (use
+  `quit -code 1`), `onerror {resume}` goes on after an error, `onbreak {...}` without `resume` ends the script at a break, with 0.
+- The scripts of project tests run as with `vsim -c -do`: `onbreak`, `onerror`, `vcom`, `vsim` and `transcript file` in them work, results of commands are
+  in the log.
 - GUI: opening a project in another folder reads the library mappings of `lvdsim.ini` in that folder, as the tools do there; the mappings
   of the folder the program was started in no longer apply.
 
 ### Fixed
+- Ending `vsim -c` from outside no longer leaves its simulator running.
 - The wave window drew a short vertical line at time 0 for a signal that starts high, with the GPU renderer only.
 - At some zoom positions the traces had a gap of one pixel column every 256 pixels.
 - `vsim` runs every `-do` it is given, in that order, also in the GUI; before, it ran the first and ignored the others.

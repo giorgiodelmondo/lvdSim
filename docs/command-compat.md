@@ -98,7 +98,7 @@ There is no optimisation step. `vopt` exists so that scripts and Makefiles with 
 
 | Option | Status |
 |--------|--------|
-| `vopt [lib.]top [[lib.]unit ...] -o name` | wrapped: `name` is recorded in the section `[Optimized]` of `lvdsim.ini`, with the design units and the options `-L`, `-g`, `-G`. `vsim name` then means `vsim <options> <design units>`. A name is looked up before a design unit of the same name, in any case |
+| `vopt [lib.]top [[lib.]unit ...] -o name` | wrapped: `name` is recorded in the section `[Optimized]` of `lvdsim.ini`, with the design units and the options `-L`, `-g`, `-G`. `vsim name` then means `vsim <options> <design units>`. A name is looked up before a design unit of the same name, in any case; with a library in front (`other.name`, `-lib other`) only when the name was made for that library, which is `-work` or else the library of the first design unit |
 | `vopt top` without `-o` | nothing to do, status 0 |
 | `-work lib`, `-L lib`, `-g...`, `-G...`, `-l file` | wrapped, as for vsim |
 | `+acc*`, `-quiet`, `-nologo`, `-debug` | already so |
@@ -180,7 +180,12 @@ What the kernel does with a name:
 | `vsim -g/-G` with a path through generate or block statements | that instance | fork (10) | generate (`gen(1)`) and block labels are part of the kernel path; one override serves every match |
 
 The exit status of `vsim -c` is the status of the script: `quit -code N` exits with N. A script that ends
-without `quit` ends the session (other simulators stay at their prompt).
+without `quit` ends the session (other simulators stay at their prompt). When the commands of a `when` failed, `quit` and `exit` without
+`-code`, and a script that ends by itself, give 1.
+
+When `vsim -c` is ended from outside (its process killed, the terminal closed), the simulators it started end with it, those of a `vsim` in a
+script too. Ctrl-C ends the run of the design on the command line and the script goes on; while a design runs that the script loaded, it ends
+the whole program.
 
 ### Project commands (lvdsim's own)
 
@@ -219,10 +224,10 @@ These have no counterpart in the classic command set; they work on a project fil
 | `find instances [-r] pattern...`, `find blocks ...` | wrapped | instances, blocks and generate iterations, without a `/` at the end (`foreach i [find instances -r /*] {add wave $i/*}`). `find regions` is the native form with the `/`; both leave out record signals, which the kernel counts as regions |
 | `find objects ...`, `-json` forms of `find`, `examine -all` | native (kernel fork) | see [nvc-tcl-commands.md](nvc-tcl-commands.md) |
 | `describe`, `echo` | native | `describe -location` (fork, kernel PR 10) adds the source location of declarations, units and instantiations (protocol.md, "Source locations") |
-| `quit [-f] [-force] [-code n]` | wrapped | `exit -code n` |
-| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on; `vsim <design unit>` can load another one. Until then the commands that need a design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `when`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors, `no design is loaded; vsim <design unit> loads one`, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint it also ends that run. Waveform and coverage files of the design from the command line are complete when `vsim` has ended, those of a design the script loaded at once. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
+| `quit [-f] [-force] [-code n]` | wrapped | `exit -code n`; without `-code` the status is 0, or 1 when the commands of a `when` have failed. In the commands of a condition it ends the run and the program |
+| `quit -sim` | wrapped (batch) | in `vsim -c` the design counts as unloaded, one note is printed and the script goes on; `vsim <design unit>` can load another one. Until then the commands that need a design (`run`, `step`, `restart`, `examine`, `force`, `noforce`, `deposit`, `describe`, `find`, `when`, `bp`, `bd`, `add`, `delete`, `log`, `vhpi::*` and so on) are errors, `no design is loaded; vsim <design unit> loads one`, and the exit status is not 0; plain Tcl works. A script that only ends after it exits with 0, or with the code of `quit -code` / `exit -code`; `-code` given together with `-sim` is ignored with a warning. While a process is stopped at a breakpoint, and in the commands of a `when`, it also ends that run. Waveform and coverage files of the design from the command line are complete when `vsim` has ended, those of a design the script loaded at once. Typed in the GUI it ends the simulation like Stop and the window stays; in a script of the GUI it is an error, and the session stays |
 | `vsim [options] design` in a script | wrapped (batch) | loads a design, or another one in place of the present; see "vsim in a script" below. In the GUI: error, use Simulation > Start |
-| `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` in a script | wrapped | run the tools with the same options as on the command line and print their output. A failure is a Tcl error (`vcom failed (exit code 1)`), so it ends the script unless `catch` or `onerror` deals with it. Also in scripts of the GUI. They need `lvdsim-cli` next to `vsim`, as installed |
+| `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` in a script | wrapped | run the tools with the same options as on the command line and print their output. A failure is a Tcl error (`vcom failed (exit code 1)`), so it ends the script unless `catch` or `onerror` deals with it. Also in scripts of the GUI. They need `lvdsim-cli` next to `vsim`, as installed. Words that start with `<`, `>` or `\|` are arguments like any other |
 | `do file` | wrapped | runs the script one command at a time (also commands separated by `;`) and prints each non-empty result like the prompt (`examine /x` shows the value); errors name the file and line; `argv` is set. `vsim -do` (batch and GUI) runs the user's script this way; a script is read as UTF-8 when it is valid UTF-8, otherwise in the encoding of the system |
 | `quietly cmd` | wrapped | runs the command without printing its result |
 | `add wave [-r] [-radix r] [-color c] [-label l] [-group g] [-divider t] [-format analog] [-min x] [-max y] pattern...` | wrapped | in the GUI it fills the wave window (patterns like `/dut/*`, `/tb/dut/clk`; a vector named `count[7:0]` matches `count`); no effect in batch mode; lvdsim extensions: `-group a/b` nests (one level per `/`), `-group g` alone declares an empty group, `-collapse`, `-bits`, `-vbus`, see display-format.md; `-min`/`-max` need both limits with min < max (else the range stays automatic), the same range is edited by the wave window's "Analog Settings..." dialog; `-height P` is the row height in pixels of any row kind (12 to 800; analog rows: a multiple of 22 is kept as lines), also set with the wave window's "Height..." entry, by dragging a row's bottom border or Alt+Up/Down; `-vbus NAME -format analog*` draws the virtual bus as an analog trace; `-radix sfixedN` and `ufixedN` (or `-radix signed -fraction=N`) show fixed point numbers with N fraction bits; `-expr {EXPR}` adds an expression row (`-label` names it; see expressions.md), patterns may name a dataset (`ref:/tb/*`), `-compare [-tolerance T] REF TEST` adds compare rows for the signal pairs |
@@ -243,7 +248,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `onbreak [{commands}]`, `onerror [{commands}]` | wrapped | what a script does after a break or an error, see "Breaks and errors in scripts" below. `{}` removes the commands; without an argument the present ones are returned |
 | `resume`, `abort` | wrapped | in the commands of `onbreak` and `onerror`: the script goes on with the next command; all running scripts end |
 | `transcript on`, `transcript off` | wrapped | the commands of a script are printed as `# command` before they run, or not (the default) |
-| `transcript file name`, `transcript file {}` | wrapped (batch) | what is printed from here on also goes to the file, until another name or `{}`. vsim must see the command beforehand: it looks for the words `transcript file` in the `-do` script and in the scripts that one runs with `do name` or `source name`; when it did not (a name put together from variables, say), the command is an error that names `vsim -l file`. In the GUI a note, no effect |
+| `transcript file name`, `transcript file {}` | wrapped (batch) | what is printed from here on also goes to the file, until another name or `{}`. vsim must see the command beforehand: it looks for the words `transcript file` in the `-do` script and in the scripts that one runs with `do name` or `source name`; when it did not (a name put together from variables, say), the command is an error that names `vsim -l file`. In the tests of a project it always works; the files are written when the run has ended. In the GUI a note, no effect |
 | `add log` | accepted | no effect |
 | `restart [-nobreakpoint] [-noforce]` | fork (12) | back to time zero in the same process, Tcl state, breakpoints and forces kept (options drop them; a list of values and times starts again from time zero); a design analysed again after the start is not reloaded. `-f`, `-force`, `-nowave`, `-nolist`, `-nolog` are ignored. The GUI sends it for Restart and starts a new process when libraries changed |
 | `coverage save [file]` | fork (13) | lvdsim's own: writes the coverage counts so far of a design elaborated with coverage; the GUI's Simulation > Refresh coverage |
@@ -265,14 +270,19 @@ These have no counterpart in the classic command set; they work on a project fil
 
 - A comparison is `name operator value` or `name operator name` with `=`, `==`, `/=`, `!=`, `<`, `<=`, `>`, `>=`; join them with `and`, `or`,
   `not` (`&&`, `||`, `!`) and parentheses. `name'event` is true in a delta cycle where the signal changed. VHDL names in any case.
+- Names of objects in generate iterations and arrays of instances have the index in them: `/tb/g(0)/u/en = z`. An extended identifier works when
+  there is no blank or bracket in it (the kernel's conditions end the name there).
 - Values as `force` takes them: `1`, `'1'`, `"1"`, `z`; `true` or `1` for a boolean; `16#0A`, `0x0a`, `8'h0a`, `x"0a"`, `"00001010"` for vectors;
   enumeration literals; integers and reals.
 - A plain number for a vector is decimal, except when it has as many digits as the vector has bits: then these are the bits. A number of only
   zeros and ones that starts with a zero and has another length (`0010` for 8 bits) could mean both and is an error: write `2#0010` or `10#10`.
+- A letter of `std_logic` (`z`, `x` ...) is that value for a `std_logic` or a vector, also when a signal of the design has this name; `/z` is the signal.
+- A value the object can never have is an error: 300 or -1 for 8 bits of `std_logic_vector`, 2 for `std_logic`, 7.5 for an integer.
 - The condition is looked at after every delta cycle in which one of its signals changed. The commands run when it becomes true, not again
   while it stays true (with `'event` every time). `$now` is the time at which it became true.
 - In the commands `examine`, `force`, `noforce`, `deposit`, `when`, `nowhen`, `bp` and `stop` work, `run` and `step` do not. An error in them is
-  printed and ends the run as `stop` does.
+  printed and ends the run as `stop` does; the script goes on, but the exit status is 1 unless `quit -code` gives another.
+- `quit`, `quit -sim` and `vsim` in them end the run, too.
 - `restart` keeps conditions; `restart -nobreakpoint` and `breakpoint delete all` remove them.
 - Mistakes (an unknown name, a value that does not fit, a wrong operator) are errors of `when` or `bp`, and nothing is added.
 
@@ -287,12 +297,15 @@ line. A design that ends itself (`$finish`, `std.env.stop`, a failure) is not a 
 | `onbreak {commands}` without `resume` | runs the commands, then ends, the scripts around it too |
 | no `onbreak` | goes on after the `run`. At a source line without commands it reads commands from standard input first |
 | `onerror {commands}` with `resume` | prints the error, runs the commands, goes on with the next command |
-| `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error (`quit -code n` in them gives the exit code) |
+| `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error, exit status 1, also after `abort`. `quit -code n` in them gives the exit code; `quit -f` gives 0 |
 | no `onerror` | ends with the error, exit status 1 |
 
-- A script started with `do` takes over the `onbreak` and `onerror` of the script that runs it and can set its own.
+- A script started with `do` takes over the `onbreak` and `onerror` of the script that runs it and can set its own. Commands taken over run once for an error, not once in each script.
 - When a process stops at a source line inside a loop or a procedure of the script, the script goes on with the command after the whole loop
   while the process is stopped; the rest of the loop runs when the run has ended. A warning says so. Conditions (`when`) do not have this limit.
+  An error in the commands that follow ends the script, also when the interrupted command was `catch {run ...}`.
+- In the GUI `onbreak` is asked after a condition, a time breakpoint or Break, not when a process stops at a source line (`bp`): the window shows the
+  place then and waits for you, and the script goes on after its `run` when you let the process go on.
 
 ### vsim in a script
 
@@ -313,7 +326,8 @@ line. A design that ends itself (`$finish`, `std.env.stop`, a failure) is not a 
 - A Verilog `$stop` is a break for `onbreak` in such a design. In the design of the command line it reads commands from standard input
   instead (the kernel has no hook for it), and `onbreak` is not asked.
 - Not possible: a second `vsim` while a process is stopped at a source line (`run` or `quit -sim` first).
-- Commands are sent over a local connection (127.0.0.1, with a one-time key), so a command costs a little more than in the design of the command line.
+- Commands are sent over a local connection (127.0.0.1). The simulator shows a one-time key, which it gets in its environment; other programs that connect are
+  turned away. A command costs a little more than in the design of the command line.
 
 ### Values of force and deposit
 
