@@ -164,7 +164,9 @@ private slots:
         w.session().stop(400);
         QVERIFY(t.elapsed() < 5000);
         QCOMPARE(waited.size(), 2);
-        QVERIFY(waited[0] >= 400 && waited[1] >= 800);
+        constexpr int kEarly = 20; // the clock of the wait can be a little ahead of that of the elapsed time
+        QVERIFY2(waited[0] >= 400 - kEarly && waited[1] >= 800 - kEarly,
+                 qPrintable(QString("%1 ms, %2 ms").arg(waited[0]).arg(waited[1])));
         QVERIFY(!w.session().running());
     }
 
