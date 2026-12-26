@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 185); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 189); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -220,12 +220,17 @@ What works: `logic`, `always_ff`, `always_comb`, `always_latch`, typedefs, enums
 `export`, `'0 '1 'x 'z`, casts, `inside`, `==?`, assignment patterns, `unique` and `priority` (accepted, not checked at run time), `foreach`, `break`,
 `continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types.
 
+**Type parameters.** A module may have `parameter type` and `localparam type`, in the header or in the body, with values by name, by position or from the
+default. `vlog` reports errors of syntax and undeclared names; what depends on the type (members, widths, patterns) is checked when the design is loaded,
+once for each set of types, and the message names the instance. The value cannot be an unpacked array type, and methods of a type parameter are not
+supported.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- `parameter type`, arrays of instances, streaming (`{<<{a}}`), enum methods, `string` variables, `$onehot` and `$onehot0`.
+- Arrays of instances, streaming (`{<<{a}}`), enum methods, `string` variables, `$onehot` and `$onehot0`.
 - Assignment patterns in `?:`.
 - An open `input logic` port is `x`; the standard gives `z`.
 - Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.

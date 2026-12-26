@@ -247,8 +247,9 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 186 | `09017cdc2` (2026-12-26) | The member names of an assignment pattern are not references to variables: such functions are constant and work in packages; members of constant structures in constant expressions | src/vlog/{vlog-sem.c,vlog-fold.c} | `constpat1`, `constmem1` | branch `verilog-pattern-members` ready, not sent |
 | 187 | `8f9bbf5d2` (2026-12-26) | Choose the branch of a conditional generate before its contents are folded; `case` generate without the word `generate` | src/vlog/{vlog-fold.c,vlog-node.c,vlog-node.h,vlog-parse.c} | `genif1` | branch `verilog-case-generate` (only `case`) ready, not sent |
 | 188 | `4680b7307`, `a355ad93f` (2026-12-26) | Elaboration system tasks `$fatal`, `$error`, `$warning`, `$info` | src/{elab.c,vlog/vlog-fold.c,vlog/vlog-parse.c,vlog/vlog-phase.h} | `elabmsg1`, `elabmsg2`, `elabmsg3` | branch `verilog-elab-tasks` ready, not sent |
+| 189 | `e8c4e9c91` (2026-12-26) | Type parameters of modules (`parameter type`, `localparam type`): the module is checked again with the actual types for each set of types used; the library format changed | src/{elab.c,lexer.l,object.c}, src/vlog/{vlog-inst.c,vlog-parse.c,vlog-sem.c,vlog-util.c,vlog-node.c and others} | `typar1` to `typar5` | not prepared: needs the packed arrays of types and typed patterns of the fork |
 
-Rows 66 to 188 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 189 are version 0.3 (2026-12-26): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
