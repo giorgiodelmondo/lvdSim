@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 191); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 195); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -226,12 +226,22 @@ default. `vlog` reports errors of syntax and undeclared names; what depends on t
 once for each set of types, and the message names the instance. The value cannot be an unpacked array type, and methods of a type parameter are not
 supported.
 
+**Arrays of instances.** An instance may have one range, `u [3:0]` or `u [4]`. The width of a connection must be that of the port (every instance gets the
+whole) or that width times the number of instances; the rightmost instance gets the least significant part. The names are `u[3]` to `u[0]`, also in paths and
+`defparam`. More than one range is refused.
+
+**Methods of enumerations.** `first`, `last`, `next`, `prev`, `num` and `name`, on variables, members, elements and parameters. The argument of `next` and `prev`
+must be constant. A value that is not in the list gives an empty name, and `x` (0 for two-state types) for `next` and `prev`.
+
+**Array parameters.** A `localparam` with unpacked dimensions and a list of values can be read with constant and variable indexes. `default:`, index keys and
+replication in the list are refused, and arrays of `real` take only a constant index.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- Arrays of instances, streaming (`{<<{a}}`), enum methods, `string` variables.
+- Streaming (`{<<{a}}`), `string` variables, arrays of `real`.
 - An open `input logic` port is `x`; the standard gives `z`.
 - Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.

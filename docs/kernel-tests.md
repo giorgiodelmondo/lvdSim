@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `72667f53a` (2026-12-26, change sets 171 to 195, version 0.3)
+
+Arrays of instances, methods of enumerations, variable index of array parameters; 1733 entries in `testlist.txt`. The library format changed.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1627 ok, 106 skipped (`disabled on windows`), 0 failed | 1733 ok, 0 failed |
+| unit tests | not run (no fork support) | 1208 checks, 0 failures |
+
 ### Commit `4a2accf33` (2026-12-26, change sets 171 to 191, version 0.3)
 
 Bit vector and array query functions, assignment patterns in `?:`; 1727 entries in `testlist.txt`.

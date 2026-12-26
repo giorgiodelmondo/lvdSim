@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format follows
 - `parameter type` and `localparam type` in modules: ports, variables, structures, functions, `$bits` and assignment patterns may depend on the type, and
   the type can be passed on to instances. A module compiled with these is checked in full when the design is loaded, with the types of each instance.
   Libraries compiled with an earlier build of 0.3.0 must be compiled again; the simulator says so.
+- Arrays of instances of modules and primitives: `inv u [3:0] (.a(a), .y(y))`. Each instance takes its part of a vector, a concatenation or an unpacked
+  array, or the whole signal when the width is that of the port. The instances are called `u[3]` to `u[0]`.
+- The methods `first`, `last`, `next`, `prev`, `num` and `name` of enumerations; `$display("%s", state.name())` writes the name of the state.
+- Array parameters (`localparam logic [7:0] ROM [4] = '{...}`) can be read with a variable index and may have several dimensions.
 - `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
   loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
