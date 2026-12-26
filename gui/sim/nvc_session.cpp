@@ -312,6 +312,10 @@ void NvcSession::onReadyRead() {
         emit promptShown();
     }
     updateBusy();
+    // A receiver that ran an event loop (the coverage tool, a dialog) kept QProcess from announcing what
+    // arrived meanwhile, the prompt perhaps: it does not nest readyRead and does not repeat it.
+    if (process_.bytesAvailable() > 0)
+        QMetaObject::invokeMethod(this, &NvcSession::onReadyRead, Qt::QueuedConnection);
 }
 
 void NvcSession::onFinished(int exitCode, QProcess::ExitStatus status) {

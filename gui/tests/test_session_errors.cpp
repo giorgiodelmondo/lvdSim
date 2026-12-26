@@ -149,6 +149,25 @@ private slots:
         QCOMPARE(w.session().lastEnd().kind, Kind::StartupFailure);
         QVERIFY(w.lastError().contains("before the design was ready (exit code 1)"));
     }
+
+    // The prompt comes while the receiver of the reply waits for something else in an event loop: the session
+    // stayed busy for good.
+    void aPromptDuringANestedEventLoopIsSeen() {
+        PREPARE(d);
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.setDialogsEnabled(false);
+        QVERIFY(w.startSimulation({"work.t"}));
+        QVERIFY(w.waitUntilIdle());
+        int replies = 0;
+        connect(&w.session(), &NvcSession::reply, &w, [&] {
+            ++replies;
+            QTest::qWait(800);
+        });
+        w.sendCommand("puts {{\"v\":1}}; flush stdout; after 200");
+        QVERIFY(w.waitUntilIdle(5000));
+        QVERIFY(replies > 0); // the Objects dock asks, too
+        QVERIFY(!w.session().busy());
+    }
 };
 
 QTEST_MAIN(TestSessionErrors)
