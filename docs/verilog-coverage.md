@@ -306,8 +306,24 @@ An expression that is not an object has the type `logic` or `bit` with its size 
 has settled and is dropped when the procedure passes an event control or `wait` before that. The action must be one call of a subroutine; its arguments are
 evaluated together with the assertion. In a function of a package the report is immediate. `disable` does not drop reports.
 
-**Dynamic arrays.** Only `d = new[n]`, the array query functions and `type(d)` work. Reading or writing an element, copying, methods and `foreach` are errors. The size of
-an array with more than one dimension (`int m[][4]`) is unknown (`x`).
+**Dynamic arrays.** `d = new[n]`, `d.size()`, `d.delete()`, the array query functions and `type(d)` work. Reading or writing an element, copying, the other methods and
+`foreach` are errors. The size of an array with more than one dimension (`int m[][4]`) is unknown (`x`).
+
+**`$cast` and `$typename`.** `$cast(target, value)` checks the value only when the target is an enumeration; other targets always get the converted value, as in an
+assignment. When the value is not a member the function returns 0, and the task reports an error and the simulation goes on; the target keeps its value. Classes are
+not supported. `$typename` gives the resolved type, for example `logic[7:0]`, `int$[0:1][0:2]` or `enum{A=2'd0,B=2'd2}e_t`; the text differs between
+simulators, in particular for enumerations and structures. `reg` is printed as `logic` and `realtime` as `real`.
+
+**`shortreal`.** Values are rounded to single precision when they are assigned, passed or cast; expressions are evaluated in double precision, so `s == 0.1` is
+false. Some simulators keep double precision. Arrays of `shortreal` and members of unpacked structures are not supported, as for `real`.
+
+**Classes.** Only simple ones: members, `new` without arguments, handles that are copied or compared with `null`. The class must be declared in the module or program that
+uses it. Constructors, method calls and classes from a package or from outside of the module are errors with a clear message.
+
+**Names of blocks.** The name of a generate block, `begin` block or `fork` cannot be that of another object or block of the same scope. The branches of one conditional
+generate construct may share a name. A block with the name of a function or task is not reported.
+
+**System tasks which are not known.** `vlog` gives a warning, not an error, because a VPI plugin can provide them. The simulation stops when the call is reached.
 
 **Null items.** A `;` alone is accepted in modules, interfaces, packages, programs, generate blocks and between the units of a file.
 
@@ -333,7 +349,7 @@ What does not work:
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `%p`, `$dumpports`, `$system`.
-- Unpacked unions, dynamic and associative arrays, queues, classes, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
+- Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
   and two-state types are not written.

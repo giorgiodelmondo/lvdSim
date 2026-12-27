@@ -36,6 +36,13 @@ All notable changes to this project are documented here. The format follows
 - Module parameters can be unpacked arrays: `parameter int COEF [4] = '{1, 2, 3, 4}`, with another value for each instance. The value of an array parameter can be
   a pattern with keys, `default` or replication, another array parameter, or the result of a function that returns an array (tables computed at elaboration).
   Libraries must be compiled again.
+- `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
+- `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
+- `d.size()` and `d.delete()` of dynamic arrays; the other methods are reported as not supported.
+- Simple classes (members and `new` without arguments) can be declared in modules too. Constructors, and classes declared outside of the module, are reported by
+  `vlog` with a clear message.
+- **Changed:** the name of a generate block, `begin` block or `fork` that is already used in the same scope is an error of `vlog`.
+- **Changed:** `vlog` warns about system tasks and functions that are not known; the simulation stopped at the call before without a warning.
 - Programs with ports, parameters and generate blocks, connected like modules. Their procedures run after the design has settled in each time step, and the
   simulation ends when all of them have finished or have called `$exit`. **Changed:** a program without ports also ends the simulation now.
 - The `type()` operator: `type(a) b;`, `type(a + b)`, `type(x)'(y)`, `localparam type T = type(p)`, comparisons (`type(T) == type(int)`) and
