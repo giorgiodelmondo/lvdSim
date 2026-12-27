@@ -36,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 - Module parameters can be unpacked arrays: `parameter int COEF [4] = '{1, 2, 3, 4}`, with another value for each instance. The value of an array parameter can be
   a pattern with keys, `default` or replication, another array parameter, or the result of a function that returns an array (tables computed at elaboration).
   Libraries must be compiled again.
+- `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
 - `d.size()` and `d.delete()` of dynamic arrays; the other methods are reported as not supported.

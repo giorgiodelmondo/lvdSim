@@ -320,6 +320,13 @@ false. Some simulators keep double precision. Arrays of `shortreal` and members 
 **Classes.** Only simple ones: members, `new` without arguments, handles that are copied or compared with `null`. The class must be declared in the module or program that
 uses it. Constructors, method calls and classes from a package or from outside of the module are errors with a clear message.
 
+**Semaphores and mailboxes.** `semaphore`, `mailbox` and `mailbox #(type)` (also with `std::`) have all the methods of the standard: `new`, `get`, `try_get`, `put`, and for
+mailboxes also `peek`, `try_peek`, `try_put` and `num`. Messages can be vectors, enumerations, structures, strings, reals and other semaphores or mailboxes; not arrays or classes.
+Processes that wait are served in the order of arrival, but a semaphore gives keys to a later process if there are not enough for the first one. A process that waits for space or
+keys gets them at once, so `num()` after a `get` already includes its message. In a mailbox without a type, `try_get` returns -1 and `get` stops the simulation when the message has
+a type different from that of the variable; two-state and four-state vectors of the same size and sign are the same type. Assignment patterns as argument of `put` need their
+type (`item_t'{1, 2}`). `wait (m.num() > 0)` is an error: use `get` or `peek`. A null semaphore or mailbox stops the simulation with a message.
+
 **Names of blocks.** The name of a generate block, `begin` block or `fork` cannot be that of another object or block of the same scope. The branches of one conditional
 generate construct may share a name. A block with the name of a function or task is not reported.
 

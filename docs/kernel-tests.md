@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `a25818539` (2026-12-27, change sets 171 to 227, version 0.3)
+
+Semaphores and mailboxes; 1798 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1685 ok, 113 skipped (`disabled on windows`), 0 failed | 1798 ok, 0 failed |
+| unit tests | not run (no fork support) | 1224 checks, 0 failures |
+
 ### Commit `3ef39ed63` (2026-12-27, change sets 171 to 226, version 0.3)
 
 `$cast`, `$typename`, `shortreal`, methods of dynamic arrays, classes in modules and the check of block names; 1796 entries in `testlist.txt`.

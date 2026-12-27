@@ -285,8 +285,9 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 224 | `27065b0b8` (2026-12-27) | `size` and `delete` of dynamic arrays; a clear message for the other methods | src/vlog/vlog-parse.c | `dynarr2`, unit test `dynarr2` | not prepared: needs dynamic arrays |
 | 225 | `27065b0b8` (2026-12-27) | Classes in modules; errors of the analysis for constructors and for classes from another scope | src/vlog/vlog-parse.c, src/vlog/vlog-sem.c | `dynarr2`, unit test `class4` | not prepared |
 | 226 | `27065b0b8` (2026-12-27) | The name of a generate block, `begin` block or `fork` is checked against the other names of the scope | src/vlog/vlog-symtab.c, src/vlog/vlog-parse.c | unit test `blkname1` | branch `verilog-block-names` prepared, not sent |
+| 227 | `555c26648`, `a25818539` (2026-12-27) | `semaphore` and `mailbox` with all methods, as types that hold the number of an object of the runtime system. The format of the library changes: analyse Verilog units again | src/rt/model.c, src/rt/structs.h, src/rt/defs.h, src/jit/jit-exits.c, src/jit/jit-irgen.c, src/vlog/ | `mailbox1`, `semaphore1`, unit tests `queue1` and `queue2` | not prepared: uses the process control of `fork` and strings |
 
-Rows 66 to 226 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 227 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
