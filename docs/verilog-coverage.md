@@ -340,7 +340,7 @@ member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailb
 
 **`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
 
-**Not supported yet** (reported by an error, not always a clear one): modules declared in modules, assignments as expressions (`if ((a = b))`), types as keys of assignment
+**Not supported yet** (reported by an error, not always a clear one): modules declared in modules, types as keys of assignment
 patterns (`'{int: 1}`), and the index of elements of arrays of reals.
 
 **`bind`.** `bind target checker #(...) name (...);` works outside of modules and inside them, before or after the target and in another file. The target is a module or
@@ -352,6 +352,10 @@ of the file of the directive outside of modules.
 - Errors in the instantiation are reported during elaboration, not by `vlog`. Reported too: a module or instance that does not exist, a name already used in the target. A
   name that the target does not have creates an implicit net, with a warning.
 - Not supported, with an error: `bind` inside a generate block, and in a module that is only instantiated in a generate block which is not used.
+
+**Assignments as expressions.** `(a = b)`, `(a += b)` and the other assignment operators can be used in an expression if they are in parentheses. The value is that of
+the target after the assignment, with its type and size. Reported as errors: in a continuous assignment, a port connection or an event control, and with a whole array,
+a streaming concatenation or a character of a string as target.
 
 **`disable` of other processes.** `disable name` stops the named block (`begin` or `fork`) in every process of the instance that runs it, with the processes it started; the
 process that contained the block goes on after it. The name can also be that of a block declared later, or inside a block without a name. Refused: `break`, `continue`

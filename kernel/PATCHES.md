@@ -300,8 +300,10 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 239 | `d21ddf0a3` (2026-12-27) | Size of an array parameter given by another parameter; array queries of such parameters in constants | src/vlog/vlog-fold.c | `arrpar4` | not prepared: uses array parameters |
 | 240 | `d21ddf0a3` (2026-12-27) | Hierarchical calls of functions and tasks in generate blocks | src/vlog/vlog-parse.c | `gencall2` | not prepared: uses hierarchical calls |
 | 241 | `3aa25bfe3` (2026-12-27) | `bind` directives. The text of the directive is kept in the library (unit `<hash>$BIND$<n>`, or in the module that contains it) and analysed during elaboration in the scope of a copy of the target module. The format of the library changes: analyse Verilog units again | src/elab.c, src/vlog/vlog-parse.c, src/vlog/vlog-symtab.c, src/vlog/vlog-node.c, src/scan.c, src/lexer.l | `bind1`, `bind2`, unit test `bind1` | not prepared: a new language feature on top of the type parameters and interfaces of the fork |
+| 242 | `ce7c67421` (2026-12-27) | Assignments used as expressions | src/vlog/vlog-parse.c, src/vlog/vlog-sem.c, src/vlog/vlog-lower.c, src/vlog/vlog-util.c | `asgnexp1`, unit test `asgnexp2` | branch `verilog-assign-expr` prepared, not sent |
+| 243 | `ce7c67421` (2026-12-27) | Expressions in the target of an assignment operator, increment or decrement are evaluated once | src/vlog/vlog-lower.c, src/vlog/vlog-sem.c | `asgnexp1`, unit test `incdec2` | not prepared: needs the change of the increment operators in the fork |
 
-Rows 66 to 241 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 243 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

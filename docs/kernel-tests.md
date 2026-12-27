@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `ce7c67421` (2026-12-27, change sets 171 to 243, version 0.3)
+
+Assignments as expressions; 1816 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1700 ok, 116 skipped (`disabled on windows`), 0 failed | 1816 ok, 0 failed |
+| unit tests | not run (no fork support) | 1228 checks, 0 failures |
+
 ### Commit `3aa25bfe3` (2026-12-27, change sets 171 to 241, version 0.3)
 
 `bind` directives; 1815 entries in `testlist.txt`.
