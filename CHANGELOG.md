@@ -194,6 +194,9 @@ All notable changes to this project are documented here. The format follows
 - A `localparam` with a width that depends on a parameter was 0, without a message, when its value was an expression such as `{4'h3, 4'h4}`, and all names of an
   enumeration with such a width were 0. A part of such a constant in another one stopped `vlog`. Compile Verilog libraries again to correct the constants in them.
 - Flip-flops written as primitives without delays passed data through two stages on one clock edge, and one with its inverted output as input never stopped.
+- `always_comb` and `always @*` in a generate loop listened to the whole array when they used only their own element, as in `w[i]` or `v[8*i+:8]`: two of them could
+  wake each other until the limit of delta cycles. The same for an index that is a parameter.
+- `{2048{1'b0}}` and other wide replications took a time that grew with the square of the width.
 - `wand`, `wor`, `triand` and `trior` nets gave x for two different drivers, like a `wire`.
 - `q <= #t v` changed `q` before the processes that run at that time, which read the new value: a register with a clock to output delay of half a
   period or of a whole period was sampled one edge too early. The same holds for `->> #t e`.

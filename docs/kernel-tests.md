@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `ab6f990b0` (2026-12-28, change sets 171 to 250, version 0.3)
+
+Implicit event lists in generate loops and wide replications; 1822 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1706 ok, 116 skipped (`disabled on windows`), 0 failed | 1822 ok, 0 failed |
+| unit tests | not run (no fork support) | 1230 checks, 0 failures |
+
 ### Commit `9e5bd5390` (2026-12-28, change sets 171 to 248, version 0.3)
 
 Edges of primitives and constants whose width depends on a parameter; 1820 entries in `testlist.txt`.
