@@ -51,6 +51,8 @@ All notable changes to this project are documented here. The format follows
   another file. Verilog libraries must be compiled again.
 - Assignments used as expressions, in parentheses: `if ((a = b) == 3)`, `while ((c -= 1) > 0)`, `x = (y = 5) + 1`.
 - Data types as keys of assignment patterns, `'{int: 7, default: 0}`, for structures, arrays, parameters and nested members; names of constants as index in `'{IDX: 5, default: 0}`.
+- Modules, programs and interfaces declared inside a module. They can use the names of the enclosing module, and one without ports is instantiated on its own. Verilog
+  libraries must be compiled again.
 - `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.

@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `c8ec30a78` (2026-12-27, change sets 171 to 246, version 0.3)
+
+Nested modules; 1818 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1702 ok, 116 skipped (`disabled on windows`), 0 failed | 1818 ok, 0 failed |
+| unit tests | not run (no fork support) | 1230 checks, 0 failures |
+
 ### Commit `1bd4171b7` (2026-12-27, change sets 171 to 245, version 0.3)
 
 Data types as keys of assignment patterns; 1817 entries in `testlist.txt`.

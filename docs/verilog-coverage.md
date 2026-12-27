@@ -340,7 +340,7 @@ member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailb
 
 **`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
 
-**Not supported yet** (reported by an error, not always a clear one): modules declared in modules, and the index of elements of arrays of reals.
+**Not supported yet** (reported by an error, not always a clear one): type parameters of a nested module, and the index of elements of arrays of reals.
 
 **`bind`.** `bind target checker #(...) name (...);` works outside of modules and inside them, before or after the target and in another file. The target is a module or
 interface (all its instances), a list (`bind dut : top.u1, top.u2 ...`), or the path of one instance (`bind top.g[1].u ...`); a path starts at the top module, or
@@ -351,6 +351,11 @@ of the file of the directive outside of modules.
 - Errors in the instantiation are reported during elaboration, not by `vlog`. Reported too: a module or instance that does not exist, a name already used in the target. A
   name that the target does not have creates an implicit net, with a warning.
 - Not supported, with an error: `bind` inside a generate block, and in a module that is only instantiated in a generate block which is not used.
+
+**Nested modules.** A module, program or interface can be declared inside a module, also at several levels. It is only known there and hides a library unit with the same
+name. It can use the parameters, types, objects, functions and tasks of the enclosing module that are declared before it. One without ports that is never instantiated gets
+one instance with its own name; one with ports that is not instantiated is ignored. Not supported, with an error: type parameters of a nested module, and a nested module
+as the target of `bind`.
 
 **Types as keys of assignment patterns.** In `'{int: 7, byte_t: 1, default: 0}` the value of a type is used for the members or elements with a matching type that have no
 key of their own. The last key which matches is used, and `default` gives the rest. Like `default`, the keys also apply inside nested structures and arrays. A name that is
