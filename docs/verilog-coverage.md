@@ -274,8 +274,15 @@ with interface ports, `logic v = b.x` as an initial value when `b` is instantiat
 **Casts.** The operand of `N'(...)`, `t'(...)` and `int'(...)` is evaluated as if it was assigned to a variable of that type: `9'(a + b)` has the carry of two
 8 bit vectors, `16'(a * b)` the whole product. A cast to `real` leaves the width of the operand alone.
 
-**`iff`.** `@(posedge clk iff en)` works in processes, waits and lists of events; the condition is evaluated when its event happens. An event control inside an assignment
-(`q = @(posedge clk) d;`) is still refused, with or without `iff`.
+**`iff`.** `@(posedge clk iff en)` works in processes, waits and lists of events; the condition is evaluated when its event happens.
+
+**Time units and literals.** `timeunit 1ns / 1ps;` and `timeprecision` are accepted in modules, interfaces, packages, programs and outside them, before any other item.
+A `` `timescale`` directive has precedence over a declaration outside the design units. A time literal is converted to the unit of the design unit and rounded to its
+precision, as in the standard: with 1 ns / 1 ns `2.5ns` is 3. Delays are rounded in the same way.
+
+**Delays and events in assignments.** `a = #1 b;`, `a = @(posedge clk) b;` and `a = repeat (n) @(posedge clk) b;` read `b` first, then wait, then evaluate the target.
+With `<=` and `->>` the process goes on and the indexes of the target are evaluated at once; a count of zero or less does not wait. The blocking forms are an
+error in a function, and in `always_comb` only `<= #1` is accepted. The delay of a net that is not assigned in its declaration (`wire #2 w;`) is ignored with a warning.
 
 **Null items.** A `;` alone is accepted in modules, interfaces, packages, programs, generate blocks and between the units of a file.
 

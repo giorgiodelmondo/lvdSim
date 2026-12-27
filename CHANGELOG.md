@@ -31,6 +31,13 @@ All notable changes to this project are documented here. The format follows
 - `string`: variables, parameters, ports, arguments and results, arrays and members of structures; comparison, concatenation, `s[i]`, all methods (`len`,
   `substr`, `toupper`, `atoi`, `itoa`...), `string'(v)`, `foreach`, `case` and `inside`. `$sformatf` gives a string and is no longer cut at 512 characters.
   `examine` shows the text and `force` takes it.
+- `timeunit` and `timeprecision` in modules, interfaces, packages, programs and files, and time literals such as `5ns` or `2.5us` in every expression.
+- Event controls inside an assignment: `q = @(posedge clk) d;`, `q <= repeat (3) @(posedge clk) d;`, `->> @(posedge clk) done;`.
+- Delays are rounded to the time precision: `#1.26` with `` `timescale 1ns/100ps`` waits 1.3 ns, not 1.26 ns.
+- `a = #1 b;` reads `b` before the delay. It took the value `b` had after the delay.
+- `wire #2 w = a;` uses its delay, and its drive strength when one is given. Both were ignored. The delay of a net that is not assigned in its declaration is still
+  ignored, with a warning.
+- A delay or an event control in a function is an error. The simulation repeated the function without end.
 - `iff` in event controls: `always_ff @(posedge clk iff en or negedge rst_n)`, `@(negedge clk iff n == 2);`. Libraries must be compiled again.
 - Null items: a `;` alone in a module, package or generate block, `if (W > 8) ; else $error("W");`, `endfunction;`.
 - Streaming operators: `y = {<<8{a}}`, `{>>{a, b}} = c`, also with arrays, in `assign`, in constants and in casts. Libraries must be compiled again.
