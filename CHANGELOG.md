@@ -36,6 +36,12 @@ All notable changes to this project are documented here. The format follows
 - Module parameters can be unpacked arrays: `parameter int COEF [4] = '{1, 2, 3, 4}`, with another value for each instance. The value of an array parameter can be
   a pattern with keys, `default` or replication, another array parameter, or the result of a function that returns an array (tables computed at elaboration).
   Libraries must be compiled again.
+- Waveforms of SystemVerilog types: `int`, `byte`, `time`... as vectors, `real` as a number, enumerations with the names of their values, packed structures and
+  arrays as one vector, and unpacked structures as a group with one signal for each member. `add wave` with the name of a structure adds its members.
+- `$asin`, `$acos`, `$atan`, `$atan2`, `$hypot`, `$sinh`, `$cosh`, `$tanh`, `$asinh`, `$acosh` and `$atanh`; `@(edge clk)`.
+- `` `line `` and `` `pragma ``; `` `include `` also searches the folder of the file that contains it.
+- `force` and procedural `assign` follow their expression: after `force a = b + 1;` a change of `b` changes `a`. They kept the first value.
+  Verilog libraries must be compiled again.
 - `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
@@ -167,6 +173,10 @@ All notable changes to this project are documented here. The format follows
   constant, and `release` kept the forced value. `input var logic` declares a variable. Two modules that answer each other through ports that are
   unpacked arrays no longer reach the limit of delta cycles. A procedure that assigns an `input` or `inout` net is an error.
 - With `NVC_MAX_THREADS` above 10 the simulator stopped with an internal error and did not end. After an internal error the program now always ends.
+- Functions and tasks of a module that were called from a generate block could read and write wrong variables, or stop the simulator.
+- A macro in the argument of another macro (`` `ADD(1, `ADD(2, 3)) ``) was not expanded.
+- `default:` in an assignment pattern for an array of structures gives the value to the elements when it has their type.
+- The index of a signal of one bit is an error of `vlog`, and a module that contains itself is reported at a depth of 500 instances. Both stopped the simulator.
 - `wand`, `wor`, `triand` and `trior` nets gave x for two different drivers, like a `wire`.
 - `q <= #t v` changed `q` before the processes that run at that time, which read the new value: a register with a clock to output delay of half a
   period or of a whole period was sampled one edge too early. The same holds for `->> #t e`.

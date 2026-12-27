@@ -327,6 +327,24 @@ keys gets them at once, so `num()` after a `get` already includes its message. I
 a type different from that of the variable; two-state and four-state vectors of the same size and sign are the same type. Assignment patterns as argument of `put` need their
 type (`item_t'{1, 2}`). `wait (m.num() > 0)` is an error: use `get` or `peek`. A null semaphore or mailbox stops the simulation with a message.
 
+**`force` and procedural `assign`.** They follow their expression until `release`, `deassign` or another `force` of the same object. The value is taken only once
+when the expression contains local variables or arguments of a task, or when the target has a variable index. After `release` of a variable that also has an active
+procedural `assign`, the assigned value does not come back until its expression changes.
+
+**Waveforms.** Vectors and integer types (`int`, `byte`, `time`...) are recorded as bits, `real` as a number, enumerations as the name of the value (or the bits when no
+name has it). Packed arrays, structures and unions are one vector; their members are not separate signals. An unpacked structure is a group with one signal for each
+member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailboxes, dynamic arrays and class objects are not recorded.
+
+**Preprocessor.** Macros in the arguments of other macros are expanded. `` `line `` changes `` `__LINE__ `` and `` `__FILE__ `` but not the place given in messages.
+`` `pragma `` is ignored. `` `include `` also searches the folder of the file that contains it.
+
+**`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
+
+**Not supported yet** (reported by an error, not always a clear one): `bind`, modules declared in modules, assignments as expressions (`if ((a = b))`), calls of functions
+inside a generate block from outside (`g[1].f(5)`), types as keys of assignment patterns (`'{int: 1}`), the size of an array parameter given by another parameter
+of the instance, patterns assigned to a member of an interface whose type is a parameter, `disable` of a block of another branch of the same `fork`, and the index of
+elements of arrays of reals. **No error is given for `trireg`**: it is simulated like `wire`, so it does not keep its value when all drivers are off (it becomes z).
+
 **Names of blocks.** The name of a generate block, `begin` block or `fork` cannot be that of another object or block of the same scope. The branches of one conditional
 generate construct may share a name. A block with the name of a function or task is not reported.
 

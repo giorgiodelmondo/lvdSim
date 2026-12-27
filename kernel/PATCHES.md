@@ -286,8 +286,16 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 225 | `27065b0b8` (2026-12-27) | Classes in modules; errors of the analysis for constructors and for classes from another scope | src/vlog/vlog-parse.c, src/vlog/vlog-sem.c | `dynarr2`, unit test `class4` | not prepared |
 | 226 | `27065b0b8` (2026-12-27) | The name of a generate block, `begin` block or `fork` is checked against the other names of the scope | src/vlog/vlog-symtab.c, src/vlog/vlog-parse.c | unit test `blkname1` | branch `verilog-block-names` prepared, not sent |
 | 227 | `555c26648`, `a25818539` (2026-12-27) | `semaphore` and `mailbox` with all methods, as types that hold the number of an object of the runtime system. The format of the library changes: analyse Verilog units again | src/rt/model.c, src/rt/structs.h, src/rt/defs.h, src/jit/jit-exits.c, src/jit/jit-irgen.c, src/vlog/ | `mailbox1`, `semaphore1`, unit tests `queue1` and `queue2` | not prepared: uses the process control of `fork` and strings |
+| 228 | `1455bbbde` (2026-12-27) | Functions and tasks called from generate blocks use the scope of their declaration, also from nested blocks | src/elab.c, src/mir/mir-unit.c, src/mir/mir-unit.h, src/vlog/vlog-lower.c | `gencall1` | branch `verilog-generate-scope` prepared, not sent |
+| 229 | `8d0c4b743` (2026-12-27) | `default` with the type of the elements in assignment patterns | src/vlog/ | `defelem1` | not prepared: uses the patterns of the fork |
+| 230 | `823c20731` (2026-12-27) | Macros in the arguments of macros, `` `line ``, `` `pragma ``, include files next to the file that includes them | src/lexer.l, src/scan.c, src/vlog/vlog-pp.c | `ppargs1` | branch `verilog-macro-arguments` prepared, not sent |
+| 231 | `380f86355` (2026-12-27) | Trigonometric and hyperbolic functions | src/vpi/vpi-systf.c | `mathfn1` | branch `verilog-math-functions` prepared, not sent |
+| 232 | `edf800365` (2026-12-27) | `edge` in event controls | src/vlog/vlog-parse.c, src/vlog/vlog-lower.c | `edge4` | branch `verilog-event-edge` prepared (needs `verilog-event-expressions`), not sent |
+| 233 | `440c93a22` (2026-12-27) | Errors for the index of a single bit and for endless recursion of instances | src/elab.c, src/vlog/ | `recurse9`, unit test `index1` | not prepared |
+| 234 | `6827ec57f`, `40139a812` (2026-12-27) | `force` and procedural `assign` follow the expression, with a process for each statement. The format of the library changes: analyse Verilog units again | src/vlog/, src/mir/, src/jit/, src/rt/model.c, src/rt/structs.h | `force7` | not prepared: large |
+| 235 | `ed6582fd8` (2026-12-27) | Verilog objects of all vector, real, enumeration and structure types in FST, VCD and live waveforms | src/rt/wave.c | `wave15`, `wave16`, `vwavemem3` | not prepared: uses the types of the fork |
 
-Rows 66 to 227 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 235 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
