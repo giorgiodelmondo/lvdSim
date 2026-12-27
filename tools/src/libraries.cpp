@@ -36,6 +36,15 @@ bool endsWith(const std::string& s, const std::string& suffix) {
     return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+/// Units for the declarations and bind directives outside of Verilog modules: the hash of the
+/// file name, `$` and a number. They are not something to simulate.
+bool isInternalUnit(const std::string& name) {
+    constexpr std::size_t kHashLength = 40;
+    return name.size() > kHashLength && name[kHashLength] == '$' &&
+           std::all_of(name.begin(), name.begin() + kHashLength,
+                       [](unsigned char c) { return std::isxdigit(c) != 0; });
+}
+
 LibraryInfo scan(const std::string& name, const fs::path& dir) {
     LibraryInfo info;
     info.name = name;
@@ -49,6 +58,8 @@ LibraryInfo scan(const std::string& name, const fs::path& dir) {
         if (dot == std::string::npos || dot == 0)
             continue; // _index, _NVC_LIB and other bookkeeping
         std::string rest = file.substr(dot + 1);
+        if (isInternalUnit(rest))
+            continue;
 
         bool elab = false;
         if (endsWith(rest, ".elab")) {
@@ -95,7 +106,9 @@ std::vector<UnitKindEntry> parseUnitList(const std::string& text) {
         const std::size_t end = line.find(' ');
         if (colon == std::string::npos || dot == std::string::npos || dot == 0 || end < dot || line[0] == '*')
             continue;
-        out.push_back({lower(line.substr(dot + 1, end - dot - 1)), line.substr(colon + 3)});
+        const std::string name = line.substr(dot + 1, end - dot - 1);
+        if (!isInternalUnit(name))
+            out.push_back({lower(name), line.substr(colon + 3)});
     }
     return out;
 }

@@ -96,6 +96,17 @@ TEST_CASE("an empty or missing root has no libraries") {
     REQUIRE(scanLibraries(ctxWith(t), (t.root / "nope").string()).empty());
 }
 
+TEST_CASE("internal units of a library are not listed") {
+    Tree t;
+    t.file("lib/_NVC_LIB");
+    t.file("lib/LIB.9ee2de32c41dacfe6c0d97f3ad7ba91328e07630$BIND$1");
+    t.file("lib/LIB.TOP");
+    const auto libs = scanLibraries(ctxWith(t), t.root.string());
+    REQUIRE(libs.size() == 1);
+    REQUIRE(libs[0].units.size() == 1);
+    REQUIRE(libs[0].units[0].name == "top");
+}
+
 TEST_CASE("an empty library has no units") {
     Tree t;
     t.file("lib/_NVC_LIB");
@@ -234,4 +245,9 @@ TEST_CASE("the kinds of the units of a library are read from nvc --list") {
     REQUIRE(kind("p") == "Package-");
     REQUIRE(kind("m") == "Verilog+");
     REQUIRE(parseUnitList("** Fatal: no such library\n").empty());
+
+    // Declarations and bind directives outside of modules
+    const std::string hash = "9ee2de32c41dacfe6c0d97f3ad7ba91328e07630";
+    REQUIRE(parseUnitList("WORK." + hash + "$1  : Verilog\nWORK." + hash + "$BIND$1  : Verilog\n").empty());
+    REQUIRE(parseUnitList("WORK." + hash + "  : Verilog\n").size() == 1);
 }

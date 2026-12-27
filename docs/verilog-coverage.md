@@ -340,8 +340,18 @@ member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailb
 
 **`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
 
-**Not supported yet** (reported by an error, not always a clear one): `bind`, modules declared in modules, assignments as expressions (`if ((a = b))`), types as keys of assignment
+**Not supported yet** (reported by an error, not always a clear one): modules declared in modules, assignments as expressions (`if ((a = b))`), types as keys of assignment
 patterns (`'{int: 1}`), and the index of elements of arrays of reals.
+
+**`bind`.** `bind target checker #(...) name (...);` works outside of modules and inside them, before or after the target and in another file. The target is a module or
+interface (all its instances), a list (`bind dut : top.u1, top.u2 ...`), or the path of one instance (`bind top.g[1].u ...`); a path starts at the top module, or
+in the module that contains the directive. The names in the parameters and ports are those of the target (also `.*`, types, functions and hierarchical names), then those
+of the file of the directive outside of modules.
+- Every directive in the libraries of the simulation is used, also if its file is not named again. One whose module is not in the design is ignored. Compile the file again
+  after removing a directive from it; if the file itself is deleted, the directive stays in the library until the library is made again.
+- Errors in the instantiation are reported during elaboration, not by `vlog`. Reported too: a module or instance that does not exist, a name already used in the target. A
+  name that the target does not have creates an implicit net, with a warning.
+- Not supported, with an error: `bind` inside a generate block, and in a module that is only instantiated in a generate block which is not used.
 
 **`disable` of other processes.** `disable name` stops the named block (`begin` or `fork`) in every process of the instance that runs it, with the processes it started; the
 process that contained the block goes on after it. The name can also be that of a block declared later, or inside a block without a name. Refused: `break`, `continue`

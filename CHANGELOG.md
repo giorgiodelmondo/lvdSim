@@ -47,6 +47,8 @@ All notable changes to this project are documented here. The format follows
 - Functions and tasks declared in a generate block can be called from outside: `g[1].f(5)`.
 - The size of an array parameter can be another parameter: `parameter int N = 4, parameter int D [N] = '{1, 2, 3, 4}`.
 - Assignment patterns for objects of an interface whose type is a parameter, also as arguments of its tasks. Verilog libraries must be compiled again.
+- `bind` adds instances, for example of checkers, to all instances of a module or interface, to some of them, or to one given by its path. The directive can be in
+  another file. Verilog libraries must be compiled again.
 - `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
