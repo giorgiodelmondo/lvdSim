@@ -274,6 +274,11 @@ with interface ports, `logic v = b.x` as an initial value when `b` is instantiat
 **Casts.** The operand of `N'(...)`, `t'(...)` and `int'(...)` is evaluated as if it was assigned to a variable of that type: `9'(a + b)` has the carry of two
 8 bit vectors, `16'(a * b)` the whole product. A cast to `real` leaves the width of the operand alone.
 
+**`iff`.** `@(posedge clk iff en)` works in processes, waits and lists of events; the condition is evaluated when its event happens. An event control inside an assignment
+(`q = @(posedge clk) d;`) is still refused, with or without `iff`.
+
+**Null items.** A `;` alone is accepted in modules, interfaces, packages, programs, generate blocks and between the units of a file.
+
 **Wired nets.** `wand`, `triand`, `wor` and `trior` combine the drivers of the greatest strength with the wired function. A `wire` connected to a port with such a type
 takes the type of the port. Limit: this does not happen when the port is connected to a part of a vector (`wire [1:0] n; m u(n[1]);`); declare the vector as `wand` or `wor`.
 

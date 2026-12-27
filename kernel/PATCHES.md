@@ -270,8 +270,10 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 209 | `d9aca7a98`, `1e8ebb598` (2026-12-27) | `wand`, `wor`, `triand` and `trior` nets were resolved like a `wire`: two different drivers gave x. A wire connected to a wired port takes the type of the port | lib/nvc/verilog.vhd, lib/nvc/verilog-body.vhd, src/vlog/vlog-lower.c | `wired1` | branch `verilog-wired-nets` prepared, not sent |
 | 210 | `cbcf90ffa` (2026-12-27) | `q <= #t v` and `->> #t e` happen in the NBA region of their time, not before the processes that run at that time; `force` on a variable with a pending assignment lost its value | src/rt/model.c | `nbdelay1`, `forcenb1` | branch `verilog-nba-delay` prepared, not sent (without `->>`) |
 | 211 | `22f043827` (2026-12-27) | Internal error with `NVC_MAX_THREADS` above 10 (name of the thread longer than its buffer), and a program that did not end after an internal error or an error in code generation | src/thread.c, src/util.c | `threads1` | branch `thread-name-length` prepared, not sent |
+| 212 | `76429aa6a` (2026-12-27) | Null items (`;`) in modules, interfaces, packages, programs, generate blocks and between the descriptions of a file; `if (c) ; else $error(...)` | src/vlog/vlog-parse.c | `nullitem1` | branch `verilog-null-items` prepared, not sent |
+| 213 | `916026318` (2026-12-27) | `iff` in an event control. The format of the library changes: analyse Verilog units again | src/lexer.l, src/scan.c, src/scan.h, src/vlog/ | `iff1` | branch `verilog-iff` prepared (stacked on `verilog-event-expressions`), not sent |
 
-Rows 66 to 211 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 213 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

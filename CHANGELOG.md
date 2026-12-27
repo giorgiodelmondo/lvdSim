@@ -31,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 - `string`: variables, parameters, ports, arguments and results, arrays and members of structures; comparison, concatenation, `s[i]`, all methods (`len`,
   `substr`, `toupper`, `atoi`, `itoa`...), `string'(v)`, `foreach`, `case` and `inside`. `$sformatf` gives a string and is no longer cut at 512 characters.
   `examine` shows the text and `force` takes it.
+- `iff` in event controls: `always_ff @(posedge clk iff en or negedge rst_n)`, `@(negedge clk iff n == 2);`. Libraries must be compiled again.
+- Null items: a `;` alone in a module, package or generate block, `if (W > 8) ; else $error("W");`, `endfunction;`.
 - Streaming operators: `y = {<<8{a}}`, `{>>{a, b}} = c`, also with arrays, in `assign`, in constants and in casts. Libraries must be compiled again.
 - `interface` and `modport`: ports of modules with or without a modport, arrays of interfaces, generic ports (`interface b`), parameters and type parameters,
   functions and tasks called through the port, `import` and expressions in modports. The interface can be compiled before or after the modules. Writing to an
