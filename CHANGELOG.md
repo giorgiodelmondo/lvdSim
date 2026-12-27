@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-26
+## [0.3.0] - 2026-12-27
 
 ### Added
 - SystemVerilog: packages (`import`, `p::x`, `export`, across files and libraries), `'0 '1 'x 'z`, `unique`, `unique0` and `priority`, `inside`, `==?`, `!=?`,
@@ -32,6 +32,9 @@ All notable changes to this project are documented here. The format follows
   `substr`, `toupper`, `atoi`, `itoa`...), `string'(v)`, `foreach`, `case` and `inside`. `$sformatf` gives a string and is no longer cut at 512 characters.
   `examine` shows the text and `force` takes it.
 - Streaming operators: `y = {<<8{a}}`, `{>>{a, b}} = c`, also with arrays, in `assign`, in constants and in casts. Libraries must be compiled again.
+- `interface` and `modport`: ports of modules with or without a modport, arrays of interfaces, generic ports (`interface b`), parameters and type parameters,
+  functions and tasks called through the port, `import` and expressions in modports. The interface can be compiled before or after the modules. Writing to an
+  `input` of the modport, or using a name that is not in it, is an error. Libraries must be compiled again.
 - `$fatal`, `$error`, `$warning` and `$info` in a module or a generate block, outside of a procedure: checks of the parameters when the design is
   loaded. After `$error` or `$fatal` the simulation does not start.
 - Verilog system tasks: `$strobe`, `$monitor`, `$fmonitor`, `$sformat`, `$sformatf`, `$swrite`, `$writememh`, `$writememb`, `$test$plusargs`,
@@ -109,7 +112,9 @@ All notable changes to this project are documented here. The format follows
   of the folder the program was started in no longer apply.
 
 ### Fixed
+- The simulator crashed on Windows when its output was redirected to `NUL`.
 - Verilog, wrong results without a message, all of them also in 0.2.1:
+  - A `real` of another instance (`u.r`) was read as an integer in expressions.
   - `always @*` and `always_comb` did not react to signals that are used only in the items of a `case` (`case (1'b1) r[0]: ...`), in the initial
     value of a local variable or in a nested index.
   - The operands of `&&` and `||` had the width of the larger one: `~a && 1` was true for `a = 8'hff`.

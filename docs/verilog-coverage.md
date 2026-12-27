@@ -205,7 +205,7 @@ that the corrections matter inside the models.
 
 ## SystemVerilog
 
-State of version 0.3 (change sets 66 to 201); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
+State of version 0.3 (change sets 66 to 204); the numbers were measured at change set 170, with 469 small cases for Verilog and SystemVerilog, written from the IEEE 1364 and 1800 rules:
 
 | Result | 0.2.1 | 0.3 |
 |---|---|---|
@@ -264,6 +264,13 @@ cast (`string'(v)`), a literal does not; zero characters are dropped. `compare` 
 element, member or function call in front, not a hierarchical name. `s[i] = c` works in blocking assignments only. Every different string is kept until the simulation ends:
 about 50 bytes each besides the text. Strings are not written to wave files.
 
+**Interfaces.** An interface can have ports, parameters (also types), variables, nets, functions, tasks, procedures and modports. A port `bus.m b`, `bus b` or `interface b` is
+connected to an instance, an element of an array of instances, a whole array, a modport of an instance (`b.m`) or another interface port. The size of a declaration may use the
+parameters of an interface (`logic [b.W-1:0] v`), also when it is instantiated in the same module. Access is checked when the design is loaded: assigning an `input` of the modport and using a
+name that is not in it are errors; some other simulators accept the first. Compile the interface before the modules that call methods of its objects (`b.str.len()`, `b.state.name()`).
+Not supported, with a message: virtual interfaces, clocking blocks, `export` and `clocking` in modports, generic ports outside of the list of ports, a slice of an array of instances (`a[1:2]`), a top level
+with interface ports, `logic v = b.x` as an initial value when `b` is instantiated in the same module (use an `initial`).
+
 **Streaming.** `{<<n{...}}` and `{>>n{...}}` can be the source or target of an assignment and the operand of a cast, not of other operators. The source goes to
 the left of a wider target; a narrower target is an error when the simulation starts. As a target, `<<` is the exact inverse of `<<` as a source, also when the width is not a
 multiple of the slice, as in the standard; other simulators may differ there. `with [...]` is refused.
@@ -279,7 +286,7 @@ What does not work:
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `%p`, `$dumpports`, `$system`.
-- Unpacked unions, dynamic and associative arrays, queues, classes, interfaces and modports, concurrent assertions, covergroups, DPI.
+- Unpacked unions, dynamic and associative arrays, queues, classes, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
   and two-state types are not written.

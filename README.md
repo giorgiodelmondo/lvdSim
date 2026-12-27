@@ -27,7 +27,7 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
   ([tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live)).
 - **Languages**: VHDL up to 2008 (what NVC supports), Verilog and SystemVerilog **as far as vendor simulation models need them**,
   and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
-  runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, interfaces, UVM and testbench features are not supported
+  runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, UVM and most testbench features are not supported
   (see Status).
 - **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
   `lvdsim.ini` maps libraries. The Tcl package `tcl/compat/lvdcompat.tcl` provides `add wave`, `force`, `noforce`, `examine`, `log` and friends.
@@ -200,8 +200,8 @@ lvdsim is at version 0.3.0. What does not work yet:
 
 - **Platforms**: Windows and Linux
 - **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
-  `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks. Variables in packages, operations on whole
-  unpacked arrays, unpacked structs, dynamic arrays, queues, classes, interfaces, events, `fork`/`join`, concurrent assertions, covergroups and DPI
+  `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks, unpacked arrays and structs, interfaces and modports,
+  `string`, events and `fork`/`join`. Variables in packages, dynamic arrays, queues, classes, virtual interfaces, concurrent assertions, covergroups and DPI
   do not work; most of them give a clear error. Details: [docs/verilog-coverage.md](docs/verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the
   testbench language.
 - **Xilinx models**: all 428 Verilog unisim files compile and 318 models run; about 110 are wrappers of encrypted secureip modules
