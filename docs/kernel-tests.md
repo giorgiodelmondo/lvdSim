@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `d21ddf0a3` (2026-12-27, change sets 171 to 240, version 0.3)
+
+`disable` of other processes, `trireg`, patterns for interfaces, sizes of array parameters and calls into generate blocks; 1813 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1698 ok, 115 skipped (`disabled on windows`), 0 failed | 1813 ok, 0 failed |
+| unit tests | not run (no fork support) | 1226 checks, 0 failures |
+
 ### Commit `40139a812` (2026-12-27, change sets 171 to 235, version 0.3)
 
 Scope of functions in generate blocks, `force` that follows its expression, macros, math functions, `edge` and types in waveforms; 1808 entries in `testlist.txt`.

@@ -340,10 +340,16 @@ member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailb
 
 **`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
 
-**Not supported yet** (reported by an error, not always a clear one): `bind`, modules declared in modules, assignments as expressions (`if ((a = b))`), calls of functions
-inside a generate block from outside (`g[1].f(5)`), types as keys of assignment patterns (`'{int: 1}`), the size of an array parameter given by another parameter
-of the instance, patterns assigned to a member of an interface whose type is a parameter, `disable` of a block of another branch of the same `fork`, and the index of
-elements of arrays of reals. **No error is given for `trireg`**: it is simulated like `wire`, so it does not keep its value when all drivers are off (it becomes z).
+**Not supported yet** (reported by an error, not always a clear one): `bind`, modules declared in modules, assignments as expressions (`if ((a = b))`), types as keys of assignment
+patterns (`'{int: 1}`), and the index of elements of arrays of reals.
+
+**`disable` of other processes.** `disable name` stops the named block (`begin` or `fork`) in every process of the instance that runs it, with the processes it started; the
+process that contained the block goes on after it. The name can also be that of a block declared later, or inside a block without a name. Refused: `break`, `continue`
+or `return` that leaves a block which another process disables, hierarchical names (`disable u.b`), a block of a function, and a task that is not the one which contains
+the statement. Pending non-blocking assignments still happen.
+
+**`trireg`.** The net keeps its last value while its drivers are z, and is x before the first one. The charge strength (`small`, `medium`, `large`) counts against `weak`
+drivers. The charge does not decay: the third delay is ignored, with a warning. Arrays of `trireg` nets are an error.
 
 **Names of blocks.** The name of a generate block, `begin` block or `fork` cannot be that of another object or block of the same scope. The branches of one conditional
 generate construct may share a name. A block with the name of a function or task is not reported.

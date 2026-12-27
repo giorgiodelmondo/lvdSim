@@ -294,8 +294,13 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 233 | `440c93a22` (2026-12-27) | Errors for the index of a single bit and for endless recursion of instances | src/elab.c, src/vlog/ | `recurse9`, unit test `index1` | not prepared |
 | 234 | `6827ec57f`, `40139a812` (2026-12-27) | `force` and procedural `assign` follow the expression, with a process for each statement. The format of the library changes: analyse Verilog units again | src/vlog/, src/mir/, src/jit/, src/rt/model.c, src/rt/structs.h | `force7` | not prepared: large |
 | 235 | `ed6582fd8` (2026-12-27) | Verilog objects of all vector, real, enumeration and structure types in FST, VCD and live waveforms | src/rt/wave.c | `wave15`, `wave16`, `vwavemem3` | not prepared: uses the types of the fork |
+| 236 | `d21ddf0a3` (2026-12-27) | `disable` of blocks which run in other processes. Such a block runs in a process of its own that can be terminated. The format of the library changes: analyse Verilog units again | src/vlog/, src/rt/model.c, src/rt/structs.h, src/rt/defs.h | `disable3`, unit test `trireg2` | not prepared: uses the process control of `fork` |
+| 237 | `d21ddf0a3` (2026-12-27) | `trireg` nets keep their value, with the charge strength | src/vlog/vlog-parse.c | `trireg1`, unit test `trireg2` | branch `verilog-trireg` prepared, not sent |
+| 238 | `d21ddf0a3` (2026-12-27) | Patterns for objects of an interface with the type of a parameter | src/elab.c, src/vlog/vlog-inst.c, src/vlog/vlog-parse.c | `ifpat1` | not prepared: uses interfaces |
+| 239 | `d21ddf0a3` (2026-12-27) | Size of an array parameter given by another parameter; array queries of such parameters in constants | src/vlog/vlog-fold.c | `arrpar4` | not prepared: uses array parameters |
+| 240 | `d21ddf0a3` (2026-12-27) | Hierarchical calls of functions and tasks in generate blocks | src/vlog/vlog-parse.c | `gencall2` | not prepared: uses hierarchical calls |
 
-Rows 66 to 235 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 240 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

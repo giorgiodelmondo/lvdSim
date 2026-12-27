@@ -42,6 +42,11 @@ All notable changes to this project are documented here. The format follows
 - `` `line `` and `` `pragma ``; `` `include `` also searches the folder of the file that contains it.
 - `force` and procedural `assign` follow their expression: after `force a = b + 1;` a change of `b` changes `a`. They kept the first value.
   Verilog libraries must be compiled again.
+- `disable` stops a block that runs in another process: a time limit in a `fork`, or a block of another `initial`.
+- `trireg` nets keep their value when nothing drives them, with their charge strength. They were simulated like `wire`.
+- Functions and tasks declared in a generate block can be called from outside: `g[1].f(5)`.
+- The size of an array parameter can be another parameter: `parameter int N = 4, parameter int D [N] = '{1, 2, 3, 4}`.
+- Assignment patterns for objects of an interface whose type is a parameter, also as arguments of its tasks. Verilog libraries must be compiled again.
 - `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
@@ -177,6 +182,7 @@ All notable changes to this project are documented here. The format follows
 - A macro in the argument of another macro (`` `ADD(1, `ADD(2, 3)) ``) was not expanded.
 - `default:` in an assignment pattern for an array of structures gives the value to the elements when it has their type.
 - The index of a signal of one bit is an error of `vlog`, and a module that contains itself is reported at a depth of 500 instances. Both stopped the simulator.
+- `$size` and the other array queries of an array parameter in a constant gave 0 when the size depended on a parameter.
 - `wand`, `wor`, `triand` and `trior` nets gave x for two different drivers, like a `wire`.
 - `q <= #t v` changed `q` before the processes that run at that time, which read the new value: a register with a clock to output delay of half a
   period or of a whole period was sampled one edge too early. The same holds for `->> #t e`.
