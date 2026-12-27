@@ -36,6 +36,13 @@ All notable changes to this project are documented here. The format follows
 - Module parameters can be unpacked arrays: `parameter int COEF [4] = '{1, 2, 3, 4}`, with another value for each instance. The value of an array parameter can be
   a pattern with keys, `default` or replication, another array parameter, or the result of a function that returns an array (tables computed at elaboration).
   Libraries must be compiled again.
+- Programs with ports, parameters and generate blocks, connected like modules. Their procedures run after the design has settled in each time step, and the
+  simulation ends when all of them have finished or have called `$exit`. **Changed:** a program without ports also ends the simulation now.
+- The `type()` operator: `type(a) b;`, `type(a + b)`, `type(x)'(y)`, `localparam type T = type(p)`, comparisons (`type(T) == type(int)`) and
+  `case (type(T))`, also in generate constructs.
+- Deferred assertions `assert #0`, `assert final`, with `assume` and `cover` as well, in procedures and directly in a module: no reports of glitches, one report
+  with the values of the last evaluation. Libraries must be compiled again.
+- `$size`, `$left`, `$right`, `$low`, `$high`, `$increment` and `$bits` of a dynamic array give its present size; they crashed the simulator before.
 - `timeunit` and `timeprecision` in modules, interfaces, packages, programs and files, and time literals such as `5ns` or `2.5us` in every expression.
 - Event controls inside an assignment: `q = @(posedge clk) d;`, `q <= repeat (3) @(posedge clk) d;`, `->> @(posedge clk) done;`.
 - Delays are rounded to the time precision: `#1.26` with `` `timescale 1ns/100ps`` waits 1.3 ns, not 1.26 ns.

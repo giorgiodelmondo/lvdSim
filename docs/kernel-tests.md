@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `14001667b` (2026-12-27, change sets 171 to 221, version 0.3)
+
+Programs with ports, the `type` operator, deferred assertions and the size of dynamic arrays; 1792 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1679 ok, 113 skipped (`disabled on windows`), 0 failed | 1792 ok, 0 failed |
+| unit tests | not run (no fork support) | 1218 checks, 0 failures |
+
 ### Commit `91fdcdd71` (2026-12-27, change sets 171 to 217, version 0.3)
 
 Arguments passed by reference and arrays as module parameters; 1785 entries in `testlist.txt`.

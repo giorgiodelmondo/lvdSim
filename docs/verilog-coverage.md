@@ -292,6 +292,23 @@ precision, as in the standard: with 1 ns / 1 ns `2.5ns` is 3. Delays are rounded
 With `<=` and `->>` the process goes on and the indexes of the target are evaluated at once; a count of zero or less does not wait. The blocking forms are an
 error in a function, and in `always_comb` only `<= #1` is accepted. The delay of a net that is not assigned in its declaration (`wire #2 w;`) is ignored with a warning.
 
+**Programs.** A `program` can have ports, parameters, generate blocks, tasks, `initial` and `final` procedures; `always`, gates and instances in it are errors. Its
+procedures run in the reactive region: they see the values after the non-blocking assignments of the design. The simulation ends when the `initial` procedures of all
+programs have finished, also when modules are still active, and prints a note. `$exit` ends the program that calls it and has no effect in a module; it cannot be
+called in a function. Programs declared inside a module are not supported.
+
+**The `type` operator.** `type(expression)` and `type(data type)` can stand wherever a type is allowed (declarations, ports, `typedef`, parameters, casts, results of functions) and
+in comparisons with another `type(...)`, `case (type(T))` and generate constructs. The expression is not evaluated. Types match as in the standard: `int` and
+`bit signed [31:0]` match, two structures only when they come from the same declaration; other simulators may say that the first two are different.
+An expression that is not an object has the type `logic` or `bit` with its size and sign.
+
+**Deferred assertions.** `assert #0`, `assert final`, `assume` and `cover` with the same forms can stand in procedures and directly in a module. A report waits until the time step
+has settled and is dropped when the procedure passes an event control or `wait` before that. The action must be one call of a subroutine; its arguments are
+evaluated together with the assertion. In a function of a package the report is immediate. `disable` does not drop reports.
+
+**Dynamic arrays.** Only `d = new[n]`, the array query functions and `type(d)` work. Reading or writing an element, copying, methods and `foreach` are errors. The size of
+an array with more than one dimension (`int m[][4]`) is unknown (`x`).
+
 **Null items.** A `;` alone is accepted in modules, interfaces, packages, programs, generate blocks and between the units of a file.
 
 **Wired nets.** `wand`, `triand`, `wor` and `trior` combine the drivers of the greatest strength with the wired function. A `wire` connected to a port with such a type
