@@ -177,7 +177,7 @@ members of packed structs, `.name` and `.*`, defaults of input ports, variables 
 loops and `return`.
 
 Still not supported, with a clear message: unpacked unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
-the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths, `wand`/`wor`, forms of `$readmem` and
+the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths, `wand`/`wor` (corrected later, see "Wired nets"), forms of `$readmem` and
 notifiers of timing checks. x and z are not converted to 0 in two-state vectors above 64 bits.
 
 The vendor models give the same result, model by model, as before. They mostly run with open inputs, so this shows that nothing broke, not
@@ -273,6 +273,11 @@ with interface ports, `logic v = b.x` as an initial value when `b` is instantiat
 
 **Casts.** The operand of `N'(...)`, `t'(...)` and `int'(...)` is evaluated as if it was assigned to a variable of that type: `9'(a + b)` has the carry of two
 8 bit vectors, `16'(a * b)` the whole product. A cast to `real` leaves the width of the operand alone.
+
+**Wired nets.** `wand`, `triand`, `wor` and `trior` combine the drivers of the greatest strength with the wired function. A `wire` connected to a port with such a type
+takes the type of the port. Limit: this does not happen when the port is connected to a part of a vector (`wire [1:0] n; m u(n[1]);`); declare the vector as `wand` or `wor`.
+
+**Delayed non-blocking assignments.** `q <= #t v` and `->> #t e` happen in the NBA region of their time: a process that runs at that time still reads the old value.
 
 **Ports.** An `input` or `inout` port is a net unless it is declared with `var` (`input var logic a`), also when it has a type (`input logic a`): left open it is
 `z`, a procedure cannot assign it, and after `release` it has the value of its driver again. A port with a type that a net cannot have (`int`, `bit`, `real`,

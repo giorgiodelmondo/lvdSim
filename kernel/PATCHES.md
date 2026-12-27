@@ -267,8 +267,10 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 206 | `f1990639a` (2026-12-27) | A process sensitive to a net was started at time zero also when the net was still x | src/rt/model.c | `vinport1` | not prepared: needs the open branch `verilog-language` |
 | 207 | `a9e0966ef` (2026-12-27) | `vlog` crashed on `'{default: v}` in a function (only in builds of 0.3.0) | src/vlog/vlog-sem.c | `constpat2` | correction for the open branch `verilog-pattern-members` (#1814) prepared, not sent |
 | 208 | `0cf8dc265`, `075a325ef` (2026-12-27) | The operand of a cast is evaluated with the width of the result: `9'(a + b)` lost the carry, `16'(a * b)` the upper half | src/vlog/vlog-lower.c | `cast6`, `cast5` | branch `verilog-cast-width` prepared, not sent |
+| 209 | `d9aca7a98`, `1e8ebb598` (2026-12-27) | `wand`, `wor`, `triand` and `trior` nets were resolved like a `wire`: two different drivers gave x. A wire connected to a wired port takes the type of the port | lib/nvc/verilog.vhd, lib/nvc/verilog-body.vhd, src/vlog/vlog-lower.c | `wired1` | branch `verilog-wired-nets` prepared, not sent |
+| 210 | `cbcf90ffa` (2026-12-27) | `q <= #t v` and `->> #t e` happen in the NBA region of their time, not before the processes that run at that time; `force` on a variable with a pending assignment lost its value | src/rt/model.c | `nbdelay1`, `forcenb1` | branch `verilog-nba-delay` prepared, not sent (without `->>`) |
 
-Rows 66 to 208 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 66 to 210 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

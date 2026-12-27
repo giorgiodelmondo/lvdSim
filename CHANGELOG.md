@@ -137,6 +137,10 @@ All notable changes to this project are documented here. The format follows
 - An `input logic` port was a variable and not a net: it was `x` and not `z` when left open, `always @*` did not run behind a port connected to a
   constant, and `release` kept the forced value. `input var logic` declares a variable. Two modules that answer each other through ports that are
   unpacked arrays no longer reach the limit of delta cycles. A procedure that assigns an `input` or `inout` net is an error.
+- `wand`, `wor`, `triand` and `trior` nets gave x for two different drivers, like a `wire`.
+- `q <= #t v` changed `q` before the processes that run at that time, which read the new value: a register with a clock to output delay of half a
+  period or of a whole period was sampled one edge too early. The same holds for `->> #t e`.
+- `force` on a variable with a pending non-blocking assignment gave 0 instead of the forced value.
 - The operand of a cast is evaluated with the width of the result: `9'(a + b)` lost the carry and `16'(a * b)` the upper half, without a message.
 - Verilog system tasks in a second instance of a module printed the values of the first.
 - Output of the design and of a script comes in the order it was produced, also in a file or a pipe.
