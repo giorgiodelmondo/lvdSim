@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `f1990639a` (2026-12-27, change sets 171 to 206, version 0.3)
+
+Input ports are nets; 1765 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1653 ok, 112 skipped (`disabled on windows`), 0 failed | 1765 ok, 0 failed |
+| unit tests | not run (no fork support) | 1209 checks, 0 failures |
+
 ### Commit `6d6d6d152` (2026-12-27, change sets 171 to 204, version 0.3)
 
 Interfaces and modports; 1763 entries in `testlist.txt`. The library format changed.

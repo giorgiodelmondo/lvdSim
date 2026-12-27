@@ -134,6 +134,9 @@ All notable changes to this project are documented here. The format follows
   `@(posedge (a & b))` stopped with an internal error, and `@(posedge v[k])` used the first value of `k` for the whole simulation.
 - An input port connected to a variable saw values that an `always_comb` assigns on the way to the final one: extra events, and an endless loop
   of delta cycles between two modules that answer each other.
+- An `input logic` port was a variable and not a net: it was `x` and not `z` when left open, `always @*` did not run behind a port connected to a
+  constant, and `release` kept the forced value. `input var logic` declares a variable. Two modules that answer each other through ports that are
+  unpacked arrays no longer reach the limit of delta cycles. A procedure that assigns an `input` or `inout` net is an error.
 - Verilog system tasks in a second instance of a module printed the values of the first.
 - Output of the design and of a script comes in the order it was produced, also in a file or a pipe.
 - Breakpoints and steps stop at `if rising_edge(clk) then` when it is the only statement of a process, and at assignments of one signal to another. A

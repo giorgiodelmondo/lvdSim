@@ -271,6 +271,10 @@ name that is not in it are errors; some other simulators accept the first. Compi
 Not supported, with a message: virtual interfaces, clocking blocks, `export` and `clocking` in modports, generic ports outside of the list of ports, a slice of an array of instances (`a[1:2]`), a top level
 with interface ports, `logic v = b.x` as an initial value when `b` is instantiated in the same module (use an `initial`).
 
+**Ports.** An `input` or `inout` port is a net unless it is declared with `var` (`input var logic a`), also when it has a type (`input logic a`): left open it is
+`z`, a procedure cannot assign it, and after `release` it has the value of its driver again. A port with a type that a net cannot have (`int`, `bit`, `real`,
+`string`) is a variable. An `output` port with a type is a variable. Compile modules again to get this for libraries made with an earlier build.
+
 **Streaming.** `{<<n{...}}` and `{>>n{...}}` can be the source or target of an assignment and the operand of a cast, not of other operators. The source goes to
 the left of a wider target; a narrower target is an error when the simulation starts. As a target, `<<` is the exact inverse of `<<` as a source, also when the width is not a
 multiple of the slice, as in the standard; other simulators may differ there. `with [...]` is refused.
@@ -281,8 +285,6 @@ simulation does not start. The arguments must be constant; `$sformatf` is allowe
 
 What does not work:
 - Arrays of `real`, streaming with `with`, `foreach` over the characters of an element of an array of strings.
-- An open `input logic` port is `x`; the standard gives `z`.
-- Ports that are unpacked arrays share the signal of what they are connected to: values within a time step are visible through them.
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `%p`, `$dumpports`, `$system`.
