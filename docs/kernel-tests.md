@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `91fdcdd71` (2026-12-27, change sets 171 to 217, version 0.3)
+
+Arguments passed by reference and arrays as module parameters; 1785 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1672 ok, 113 skipped (`disabled on windows`), 0 failed | 1785 ok, 0 failed |
+| unit tests | not run (no fork support) | 1213 checks, 0 failures |
+
 ### Commit `2516b0281` (2026-12-27, change sets 171 to 215, version 0.3)
 
 Time units, time literals and event controls in assignments; 1779 entries in `testlist.txt`.

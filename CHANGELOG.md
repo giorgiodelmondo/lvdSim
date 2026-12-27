@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
 - `string`: variables, parameters, ports, arguments and results, arrays and members of structures; comparison, concatenation, `s[i]`, all methods (`len`,
   `substr`, `toupper`, `atoi`, `itoa`...), `string'(v)`, `foreach`, `case` and `inside`. `$sformatf` gives a string and is no longer cut at 512 characters.
   `examine` shows the text and `force` takes it.
+- Arguments passed by reference: `ref` and `const ref` in functions and tasks. The argument is the variable of the caller itself, so a task can wait for events
+  on it (`@(posedge clk)`, `wait (done)`), and what it writes is visible at once.
+- Module parameters can be unpacked arrays: `parameter int COEF [4] = '{1, 2, 3, 4}`, with another value for each instance. The value of an array parameter can be
+  a pattern with keys, `default` or replication, another array parameter, or the result of a function that returns an array (tables computed at elaboration).
+  Libraries must be compiled again.
 - `timeunit` and `timeprecision` in modules, interfaces, packages, programs and files, and time literals such as `5ns` or `2.5us` in every expression.
 - Event controls inside an assignment: `q = @(posedge clk) d;`, `q <= repeat (3) @(posedge clk) d;`, `->> @(posedge clk) done;`.
 - Delays are rounded to the time precision: `#1.26` with `` `timescale 1ns/100ps`` waits 1.3 ns, not 1.26 ns.

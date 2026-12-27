@@ -233,8 +233,16 @@ whole) or that width times the number of instances; the rightmost instance gets 
 **Methods of enumerations.** `first`, `last`, `next`, `prev`, `num` and `name`, on variables, members, elements and parameters. The argument of `next` and `prev`
 must be constant. A value that is not in the list gives an empty name, and `x` (0 for two-state types) for `next` and `prev`.
 
-**Array parameters.** A `localparam` with unpacked dimensions and a list of values can be read with constant and variable indexes. `default:`, index keys and
-replication in the list are refused, and arrays of `real` take only a constant index.
+**Arrays as module parameters.** A `parameter` or `localparam` of a module, interface or package can have unpacked dimensions, or a type that is an unpacked array.
+The value can be a pattern (by position, with index keys, `default:` or replication, nested), another array, or a call of a constant function that returns
+an array. A wrong number of elements, a single value for an array and an array for a single value are errors. Not supported: `defparam` for an array parameter, and
+a pattern with member names for a parameter in an instance (give it a type, `T'{a: 1}`). Array parameters of type `real` can only be read with constant indexes.
+
+**Arguments by reference.** `ref` and `const ref` arguments of functions and tasks are aliases of the variable in the call: a variable, an element of an unpacked array
+or a member of an unpacked structure, with the same type. A net, a bit of a vector or an expression is an error, and so are an assignment to a `const ref` argument,
+a non-blocking assignment to a `ref` argument and its use in a process started with `join_any` or `join_none`. An element outside its array reads as the default value
+and assignments to it are lost. A part of a local variable of a subroutine (an element of an array, a member of a structure) is copied in and out, not aliased;
+there is no event for a local variable. That the subroutine must be automatic is not checked. Arguments of class methods are not covered.
 
 **Whole unpacked arrays.** They can be assigned (blocking, non-blocking, continuous, `force`), compared with `==`, `!=`, `===` and `!==`, sliced, passed through
 ports, given to and returned from subroutines, used as arms of `?:` and initialised. The number of dimensions, the number of elements and the width of the elements
