@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `22f043827` (2026-12-27, change sets 171 to 211, version 0.3)
+
+Worker threads; 1771 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1658 ok, 113 skipped (`disabled on windows`), 0 failed | 1771 ok, 0 failed |
+| unit tests | not run (no fork support) | 1209 checks, 0 failures |
+
 ### Commit `1e8ebb598` (2026-12-27, change sets 171 to 210, version 0.3)
 
 Wired nets and delayed non-blocking assignments; 1770 entries in `testlist.txt`.
