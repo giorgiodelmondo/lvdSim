@@ -271,6 +271,9 @@ name that is not in it are errors; some other simulators accept the first. Compi
 Not supported, with a message: virtual interfaces, clocking blocks, `export` and `clocking` in modports, generic ports outside of the list of ports, a slice of an array of instances (`a[1:2]`), a top level
 with interface ports, `logic v = b.x` as an initial value when `b` is instantiated in the same module (use an `initial`).
 
+**Casts.** The operand of `N'(...)`, `t'(...)` and `int'(...)` is evaluated as if it was assigned to a variable of that type: `9'(a + b)` has the carry of two
+8 bit vectors, `16'(a * b)` the whole product. A cast to `real` leaves the width of the operand alone.
+
 **Ports.** An `input` or `inout` port is a net unless it is declared with `var` (`input var logic a`), also when it has a type (`input logic a`): left open it is
 `z`, a procedure cannot assign it, and after `release` it has the value of its driver again. A port with a type that a net cannot have (`int`, `bit`, `real`,
 `string`) is a variable. An `output` port with a type is a variable. Compile modules again to get this for libraries made with an earlier build.
