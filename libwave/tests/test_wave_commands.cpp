@@ -132,6 +132,28 @@ TEST_CASE("wildcards and recursion") {
     REQUIRE(expandWavePattern(st, "/C*", false) == Words{"tb.clk"}); // case-insensitive
 }
 
+TEST_CASE("the name of a structure or record stands for its members") {
+    WaveStore st;
+    const ScopeId tb = st.addScope(kRootScope, "tb");
+    st.addSignal(tb, "clk", SignalKind::Logic, 1);
+    const ScopeId rec = st.addScope(tb, "rec", 6);
+    st.addSignal(rec, "st", SignalKind::String, 0);
+    const ScopeId in = st.addScope(rec, "in", 6);
+    st.addSignal(in, "p[4:0]", SignalKind::Logic, 5);
+    const ScopeId vhdl = st.addScope(tb, "vrec", 15);
+    st.addSignal(vhdl, "a", SignalKind::Logic, 1);
+    const ScopeId dut = st.addScope(tb, "dut", 0);
+    st.addSignal(dut, "q", SignalKind::Logic, 1);
+
+    REQUIRE(expandWavePattern(st, "/tb/rec", false) == Words{"tb.rec.st", "tb.rec.in.p[4:0]"});
+    REQUIRE(expandWavePattern(st, "/tb/rec/in", false) == Words{"tb.rec.in.p[4:0]"});
+    REQUIRE(expandWavePattern(st, "/tb/rec/st", false) == Words{"tb.rec.st"});
+    REQUIRE(expandWavePattern(st, "/tb/vrec", false) == Words{"tb.vrec.a"});
+    REQUIRE(expandWavePattern(st, "/tb/*", false) ==
+            Words{"tb.clk", "tb.rec.st", "tb.rec.in.p[4:0]", "tb.vrec.a"});
+    REQUIRE(expandWavePattern(st, "/tb/dut", false).empty());
+}
+
 TEST_CASE("an empty store matches nothing") {
     const WaveStore empty;
     REQUIRE(expandWavePattern(empty, "/*", true).empty());

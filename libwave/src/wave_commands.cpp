@@ -69,6 +69,11 @@ std::string withoutRange(const std::string& name) {
     return name.substr(0, open);
 }
 
+// Scope type numbers of the FST format: Verilog structure and VHDL record.
+bool isRecord(const Scope& s) {
+    return s.type == 6 || s.type == 15;
+}
+
 struct Matcher {
     const WaveStore& store;
     bool recursive;
@@ -87,9 +92,13 @@ struct Matcher {
             if (globMatch(glob, name) || globMatch(glob, withoutRange(name)))
                 add(id);
         }
-        if (descend)
-            for (ScopeId c : store.scope(scope).children)
+        for (ScopeId c : store.scope(scope).children) {
+            // A structure or record is an object made of the variables of its members
+            if (isRecord(store.scope(c)) && globMatch(glob, store.scope(c).name))
+                signalsIn(c, "*", true);
+            if (descend)
                 signalsIn(c, glob, true);
+        }
     }
 
     // segs[idx] is the next component to match below `scope`
