@@ -50,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 - `bind` adds instances, for example of checkers, to all instances of a module or interface, to some of them, or to one given by its path. The directive can be in
   another file. Verilog libraries must be compiled again.
 - Assignments used as expressions, in parentheses: `if ((a = b) == 3)`, `while ((c -= 1) > 0)`, `x = (y = 5) + 1`.
+- Data types as keys of assignment patterns, `'{int: 7, default: 0}`, for structures, arrays, parameters and nested members; names of constants as index in `'{IDX: 5, default: 0}`.
 - `semaphore` and `mailbox`, with or without the type of the messages, with all their methods. Processes are served in the order of arrival.
 - `$cast` as function and as task, and `$typename` for objects, expressions and types, also in constants.
 - `shortreal` with single precision, `$shortrealtobits` and `$bitstoshortreal`.
@@ -187,6 +188,7 @@ All notable changes to this project are documented here. The format follows
 - The index of a signal of one bit is an error of `vlog`, and a module that contains itself is reported at a depth of 500 instances. Both stopped the simulator.
 - `$size` and the other array queries of an array parameter in a constant gave 0 when the size depended on a parameter.
 - A function called in the target of `+=`, `++` and similar, as in `a[f()] += 1`, was called twice. Now `a[i++] += 1` is accepted too.
+- `'{default: 5}` for an array parameter of structures stopped the simulator. The value is now given to each member.
 - `wand`, `wor`, `triand` and `trior` nets gave x for two different drivers, like a `wire`.
 - `q <= #t v` changed `q` before the processes that run at that time, which read the new value: a register with a clock to output delay of half a
   period or of a whole period was sampled one edge too early. The same holds for `->> #t e`.
