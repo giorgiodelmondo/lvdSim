@@ -358,8 +358,11 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 297 | `a001b39f4` (2026-12-28) | Violations of `unique`, `unique0` and `priority` are reported at the end of the time step; option `--no-unique-checks` | src/vlog/vlog-parse.c, src/vlog/vlog-lower.c, src/rt/model.c, src/nvc.c, src/lib.[ch], nvc.1 | `unique2`, `unique3` | local |
 | 298 | `ce29b13fc` (2026-12-28) | Folding of a function that uses a class with methods (assertion in debug builds) | src/vlog/vlog-fold.c | `class1` | local |
 | 299 | `7330346af` (2026-12-28) | Test `intf6`: a clocking block can be declared but not used | test/regress/intf6.sh | `intf6` | local |
+| 300 | `edaab1839` (2026-12-28) | A watch is removed without searching the list of all watches | src/rt/model.c, src/rt/structs.h | `wavelog1` | local (used by 301) |
+| 301 | `b36cfee7a` (2026-12-28) | Record selected signals: shell commands `log` and `nolog`, option `--log=`, record `W` in the live stream; an FST or VCD file has the signals logged before the first run | src/nvc.c, src/rt/wave.[ch], src/rt/wave-live.[ch], src/rt/model.[ch], src/tcl/tcl-shell.[ch], src/tcl/tcl-structs.h | `wavelog1`, `wavelog2`, `wavelog3` | local |
+| 302 | `776c6d965` (2026-12-28) | Tests and documentation of `log` and `nolog` | nvc.1, test/regress/wavelog*.*, test/Makemodule.am | `wavelog1`, `wavelog2`, `wavelog3` | local |
 
-Rows 286 to 299 are for version 0.5; the library format is that of 0.4 so far. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 286 to 302 are for version 0.5; the library format is that of 0.4 so far. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.
