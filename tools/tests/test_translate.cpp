@@ -262,6 +262,12 @@ TEST_CASE("vlog translates defines, include directories and -sv") {
     REQUIRE(p.calls[0].args == Args{"--work=work:work", "-a", "--keywords=1800-2017", "-D", "A=1", "-D", "B",
                                     "-I", "inc1", "-I", "inc2", "x.sv", "y.v"});
 
+    const auto nosva = planVlog({"-sv", "-nosva", "x.sv"}, makeCtx());
+    REQUIRE(nosva.ok());
+    const Args& na = nosva.calls.at(0).args;
+    CHECK(std::count(na.begin(), na.end(), "--no-assertions") == 1);
+    CHECK(na.back() == "x.sv");
+
     auto plain = planVlog({"x.v"}, makeCtx());
     REQUIRE(plain.calls[0].args == Args{"--work=work:work", "-a", "x.v"});
     REQUIRE_FALSE(planVlog({}, makeCtx()).ok());
@@ -739,6 +745,10 @@ TEST_CASE("vsim: plus arguments for the design") {
     const Args& both = p.calls.at(0).args;
     CHECK(std::find(both.begin(), both.end(), "--no-specify") != both.end());
     CHECK(std::find(both.begin(), both.end(), "--no-timing-checks") == both.end());
+
+    p = planVsim({"-c", "top", "-nosva"}, c);
+    CHECK(p.warnings.empty());
+    CHECK(indexOf(p.calls.at(0).args, "--no-assertions") < indexOf(p.calls.at(0).args, "top"));
 
     // the value of an option is no plus argument
     p = planVsim({"-c", "-do", "+x.do", "top"}, c);

@@ -85,6 +85,7 @@ The default standard is VHDL-2008 (other simulators default to 2002; use `-2002`
 | `+define+A=1+B` | wrapped (`-D A=1 -D B`) |
 | `+incdir+d1+d2` | wrapped (`-I d1 -I d2`) |
 | `-permissive` | wrapped (`--relaxed`): a port without a net type under `` `default_nettype none `` gives a warning and not an error |
+| `-nosva` | wrapped (`nvc -a --no-assertions`): the concurrent assertions of the files are left out without a warning; needs the fork. Without it one warning per file gives their number |
 | `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros and declarations outside modules of one file are known in the next |
 | `-l file`, `+notimingchecks` | as vcom |
 | `-quiet -novopt -nologo -sfcu`, `+acc*` | already so |
@@ -134,6 +135,7 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-pli -foreign` (and their argument) | unsupported, warning |
 | `+notimingchecks` | wrapped (`nvc -e --no-timing-checks`): Verilog `specify` timing checks are off and the VITAL generic `TimingChecksOn` is false |
 | `+nospecify` | wrapped (`nvc -e --no-specify`): the delays and the timing checks of Verilog `specify` blocks are off; includes `+notimingchecks` |
+| `-nosva` | wrapped (`nvc -e --no-assertions`): no warning at the start about concurrent assertions, which are parsed but not checked |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
 | `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |
 | `-t x -sv_seed n -sv_lib x -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |

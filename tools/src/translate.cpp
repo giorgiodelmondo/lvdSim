@@ -337,6 +337,8 @@ const std::vector<OptSpec>& vlogOptions() {
         {"-sv", 0, Use::Handled, "--keywords=1800-2017", "SystemVerilog"},
         {"-mfcu", 0, Use::Handled, "--single-unit", "all files are one compilation unit (macros carry over)"},
         {"-permissive", 0, Use::Handled, "--relaxed", "warnings for some violations of the standard"},
+        {"-nosva", 0, Use::Handled, "--no-assertions",
+         "leave the concurrent assertions out (they are not checked), without a warning"},
         {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
         {"+cover=*", kJoined, Use::Handled},
         {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
@@ -424,6 +426,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"+notimingchecks", 0, Use::Handled, "--no-timing-checks", "switch the timing checks off"},
         {"+nospecify", 0, Use::Handled, "--no-specify",
          "ignore the delays and timing checks of specify blocks"},
+        {"-nosva", 0, Use::Handled, "--no-assertions",
+         "no warning about concurrent assertions, which are not checked"},
         {"-pli", 1, Use::Handled},
         {"-foreign", 1, Use::Handled},
         {"-quiet", 0, Use::AlreadySo},
@@ -1312,7 +1316,9 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     }
 
     call.args.push_back("-e");
-    for (const std::string& o : p.nvcOptions) // --no-specify includes --no-timing-checks
+    std::vector<std::string> switches = p.nvcOptions; // independent of each other: one order, however they were given
+    std::sort(switches.begin(), switches.end());
+    for (const std::string& o : switches) // --no-specify includes --no-timing-checks
         if (o != "--no-timing-checks" || !p.has("+nospecify"))
             call.args.push_back(o);
     for (const GenericOverride& g : generics)

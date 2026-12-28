@@ -397,6 +397,12 @@ takes the type of the port. Limit: this does not happen when the port is connect
 the left of a wider target; a narrower target is an error when the simulation starts. As a target, `<<` is the exact inverse of `<<` as a source, also when the width is not a
 multiple of the slice, as in the standard; other simulators may differ there. `with [...]` is refused.
 
+**Concurrent assertions are not checked.** The whole syntax is accepted: `assert`, `assume`, `cover` and `restrict property`, `cover sequence`, declarations of properties, sequences,
+`let` and clocking blocks, in modules, interfaces, programs, packages and procedures, also in modules added with `bind`. The assertions and their action blocks are skipped: `vlog` gives
+one warning per file and the start of a simulation one with the number of assertions in the design and the place of the first. `vlog -nosva` leaves them out without a warning, `vsim -nosva`
+only drops the warning at the start. Names in a skipped assertion are not looked up. `expect` does not wait and gives a warning. `$assertoff`, `$assertkill` and similar have no effect on
+immediate assertions and say so.
+
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
@@ -406,7 +412,8 @@ What does not work:
 - Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `%p`, `$dumpports`, `$system`.
-- Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
+- Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers, DPI.
+- `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions: a message says so.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories.
 - `extern`, `config` and the delay `1step`: a message says so.
