@@ -79,8 +79,7 @@ const Signal* ListModel::lookup(const std::string& path) {
             WaveSpace own; // without the wave window's space: the store alone
             own.setCurrent(store_);
             const WaveSpace& sp = space_ != nullptr ? *space_ : own;
-            auto r =
-                ExpressionSignal::create(std::string_view(path).substr(1), sp.resolver(), path.substr(1));
+            auto r = ExpressionSignal::create(std::string_view(path).substr(1), sp, path.substr(1));
             if (!r.ok())
                 return nullptr;
             it = exprs_.emplace(path, std::move(r).value()).first;

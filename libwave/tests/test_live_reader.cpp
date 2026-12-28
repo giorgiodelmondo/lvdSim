@@ -450,7 +450,7 @@ TEST_CASE("a restart starts the incremental readers of the values again") {
     NumericIndex idx = NumericIndex::build(a);
     WaveSpace space;
     space.setCurrent(st);
-    auto expr = ExpressionSignal::create("a ^ b", space.resolver());
+    auto expr = ExpressionSignal::create("a ^ b", space);
     REQUIRE(expr.ok());
     SignalCompare cmp(a, b);
     cmp.update(st->endTime());

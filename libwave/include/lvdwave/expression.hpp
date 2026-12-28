@@ -36,6 +36,8 @@ namespace lvd::wave {
 /// never give X: they compare the values bit for bit (L equals 0, H equals 1). `&&`, `||` and `!` reduce each
 /// operand to one bit first (any 1 bit is true).
 
+class WaveSpace;
+
 /// Resolves a name of an expression to a signal. Returns nullptr and fills `error` when the name is unknown.
 using SignalResolver = std::function<const Signal*(std::string_view name, std::string& error)>;
 
@@ -91,23 +93,30 @@ private:
 /// already evaluated, the value of that step is appended again (the last change at a time wins, as in the
 /// store). Cost: O(input changes x expression size x width) for all calls together; nothing is re-evaluated.
 ///
-/// The input signals must outlive this object and may only grow (append) between calls, or be cleared
-/// (Signal::clearChanges, a restarted live run): then the next update() evaluates everything again.
+/// If the inputs are of several waveforms, the result ends with the shortest of them and goes on when that
+/// one grows: a dataset is there from the start, while the current run still has to reach the times in it.
+///
+/// The input signals and their waveforms must outlive this object and may only grow (append) between calls,
+/// or be cleared (Signal::clearChanges, a restarted live run): then the next update() evaluates everything
+/// again.
 class ExpressionSignal {
 public:
-    static Result<std::unique_ptr<ExpressionSignal>>
-    create(std::string_view text, const SignalResolver& resolve, std::string name = "expr");
+    static Result<std::unique_ptr<ExpressionSignal>> create(std::string_view text, const WaveSpace& space,
+                                                            std::string name = "expr");
 
     /// Processes new input changes; returns the number of changes appended to signal().
     std::size_t update();
+    /// The end of the shortest waveform with an input; the largest time if there is no input.
+    Time end() const noexcept;
     const Signal& signal() const noexcept { return out_; }
     const Expression& expression() const noexcept { return expr_; }
 
 private:
-    ExpressionSignal(Expression expr, std::string name);
+    ExpressionSignal(Expression expr, std::vector<const WaveStore*> stores, std::string name);
     void evaluateAt(Time t);
 
     Expression expr_;
+    std::vector<const WaveStore*> stores_; ///< of the inputs, each once
     Signal out_;
     std::vector<std::size_t> next_;  ///< per input: index of the next unread change
     std::vector<std::size_t> index_; ///< per input: change in effect (kNoIndex if none)

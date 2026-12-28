@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <lvdwave/expression.hpp>
+#include <lvdwave/wave_space.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -1414,8 +1415,9 @@ Expression::Value Expression::evaluate(const std::vector<std::size_t>& index,
 
 // ---- ExpressionSignal -------------------------------------------------------------------------------------
 
-ExpressionSignal::ExpressionSignal(Expression expr, std::string name)
+ExpressionSignal::ExpressionSignal(Expression expr, std::vector<const WaveStore*> stores, std::string name)
     : expr_(std::move(expr))
+    , stores_(std::move(stores))
     , out_(std::move(name), kRootScope, expr_.resultKind(), expr_.width()) {
     const std::size_t n = expr_.inputs().size();
     next_.assign(n, 0);
@@ -1423,13 +1425,21 @@ ExpressionSignal::ExpressionSignal(Expression expr, std::string name)
     changed_.assign(n, 0);
 }
 
-Result<std::unique_ptr<ExpressionSignal>>
-ExpressionSignal::create(std::string_view text, const SignalResolver& resolve, std::string name) {
+Result<std::unique_ptr<ExpressionSignal>> ExpressionSignal::create(std::string_view text,
+                                                                   const WaveSpace& space, std::string name) {
     using R = Result<std::unique_ptr<ExpressionSignal>>;
-    auto e = Expression::compile(text, resolve);
+    std::vector<const WaveStore*> stores;
+    auto e = Expression::compile(text, [&](std::string_view input, std::string& error) {
+        const Signal* s = space.findName(input, error);
+        const WaveStore* store = space.storeOf(input);
+        if (s != nullptr && std::find(stores.begin(), stores.end(), store) == stores.end())
+            stores.push_back(store);
+        return s;
+    });
     if (!e.ok())
         return R::failure(e.error());
-    std::unique_ptr<ExpressionSignal> s(new ExpressionSignal(std::move(e).value(), std::move(name)));
+    std::unique_ptr<ExpressionSignal> s(
+        new ExpressionSignal(std::move(e).value(), std::move(stores), std::move(name)));
     s->update();
     return R(std::move(s));
 }
@@ -1461,6 +1471,13 @@ void ExpressionSignal::evaluateAt(Time t) {
     haveLast_ = true;
 }
 
+Time ExpressionSignal::end() const noexcept {
+    Time t = std::numeric_limits<Time>::max();
+    for (const WaveStore* s : stores_)
+        t = std::min(t, s->endTime());
+    return t;
+}
+
 std::size_t ExpressionSignal::update() {
     const std::vector<const Signal*>& in = expr_.inputs();
     const std::size_t n = in.size();
@@ -1476,12 +1493,15 @@ std::size_t ExpressionSignal::update() {
         inputGeneration_ = generation;
     }
     const std::size_t before = out_.changeCount();
+    const Time until = stores_.size() > 1 ? end() : std::numeric_limits<Time>::max();
     while (true) {
         bool any = false;
         Time t = 0;
         for (std::size_t k = 0; k < n; ++k)
             if (next_[k] < in[k]->changeCount()) {
                 const Time tk = in[k]->time(next_[k]);
+                if (tk > until)
+                    continue;
                 if (!any || tk < t)
                     t = tk;
                 any = true;
@@ -1499,6 +1519,8 @@ std::size_t ExpressionSignal::update() {
             if (changed_[k] != 0)
                 index_[k] = next_[k] - 1;
         }
+        if (!haveLast_) // the first step, also after a restart: nothing of the old run may be left
+            std::fill(changed_.begin(), changed_.end(), 1);
         evaluateAt(t);
     }
     return out_.changeCount() - before;

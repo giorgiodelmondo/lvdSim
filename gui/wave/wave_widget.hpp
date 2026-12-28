@@ -874,7 +874,6 @@ private:
     struct ExprEntry {
         std::unique_ptr<lvd::wave::ExpressionSignal> signal;
         QString error;
-        std::vector<std::string> datasets; ///< the waveforms its names come from ("" = current)
         bool used = false;
     };
     std::map<std::string, ExprEntry> exprCache_; ///< by expression text

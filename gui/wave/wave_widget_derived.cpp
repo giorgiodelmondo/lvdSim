@@ -241,16 +241,7 @@ const Signal* WaveWidget::expressionSignal(const DisplayItem& item, QString* err
     ExprEntry& e = exprCache_[item.expr];
     e.used = true;
     if (!e.signal && e.error.isEmpty()) {
-        // the resolver of the space, noting which waveforms the names come from
-        std::vector<std::string>& used = e.datasets;
-        const SignalResolver resolve = [this, &used](std::string_view name, std::string& err) {
-            const Signal* s = space_.findName(name, err);
-            const std::string ds(WaveSpace::split(name).dataset);
-            if (s != nullptr && std::find(used.begin(), used.end(), ds) == used.end())
-                used.push_back(ds);
-            return s;
-        };
-        auto r = ExpressionSignal::create(item.expr, resolve, item.displayName());
+        auto r = ExpressionSignal::create(item.expr, space_, item.displayName());
         if (r.ok())
             e.signal = std::move(r).value();
         else
@@ -258,14 +249,8 @@ const Signal* WaveWidget::expressionSignal(const DisplayItem& item, QString* err
     }
     if (error != nullptr)
         *error = e.error;
-    if (dataEnd != nullptr && e.signal) {
-        // an expression is known where all of its inputs are
-        Time end = std::numeric_limits<Time>::max();
-        for (const std::string& ds : e.datasets)
-            if (const WaveStore* st = space_.store(ds))
-                end = std::min(end, st->endTime());
-        *dataEnd = end;
-    }
+    if (dataEnd != nullptr && e.signal)
+        *dataEnd = e.signal->end(); // an expression is known where all of its inputs are
     return e.signal ? &e.signal->signal() : nullptr;
 }
 

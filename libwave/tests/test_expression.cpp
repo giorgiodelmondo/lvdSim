@@ -33,7 +33,7 @@ struct Fixture {
     Signal& sig(SignalId id) { return store->mutableSignal(id); }
 
     std::unique_ptr<ExpressionSignal> make(std::string_view text) {
-        auto r = ExpressionSignal::create(text, space.resolver());
+        auto r = ExpressionSignal::create(text, space);
         INFO(text << ": " << (r.ok() ? std::string() : r.error()));
         REQUIRE(r.ok());
         return std::move(r).value();
@@ -283,6 +283,8 @@ TEST_CASE("expression: dataset names and searching the result") {
     f.sig(f.a).appendLogic(0, "0");
     f.sig(f.a).appendLogic(12, "1");
     f.sig(f.a).appendLogic(30, "0");
+    ref->extendTimeRange(30);
+    f.store->extendTimeRange(30);
 
     auto d = f.make("ref:/tb/a xor /tb/a");
     CHECK(changes(d->signal()) == C{{0, "0"}, {10, "1"}, {12, "0"}});
@@ -290,4 +292,84 @@ TEST_CASE("expression: dataset names and searching the result") {
     CHECK(findEdge(SearchTarget{&d->signal(), -1}, std::nullopt, SearchDirection::Forward,
                    EdgeKind::Rising) == Time{10});
     CHECK(f.make("ref:tb.a = a")->signal().changeCount() == 3);
+}
+
+TEST_CASE("expression: the result ends with the shortest waveform and goes on with it") {
+    // The last value of every time step, without repeats: what a reader sees
+    const auto steps = [](const Signal& s) {
+        std::vector<std::pair<Time, std::string>> last, out;
+        for (std::size_t i = 0; i < s.changeCount(); ++i) {
+            if (!last.empty()) {
+                REQUIRE(s.time(i) >= last.back().first); // never back in time
+                if (s.time(i) == last.back().first)
+                    last.pop_back();
+            }
+            last.emplace_back(s.time(i), s.bits(i));
+        }
+        for (const auto& c : last)
+            if (out.empty() || out.back().second != c.second)
+                out.push_back(c);
+        return out;
+    };
+    const auto addSignals = [](WaveStore& st) {
+        const ScopeId tb = st.addScope(kRootScope, "tb");
+        st.addSignal(tb, "a", SignalKind::Logic, 1);
+        st.addSignal(tb, "v", SignalKind::Logic, 4);
+        st.extendTimeRange(0);
+    };
+    const auto grow = [](WaveStore& st, std::mt19937& rng, Time& t, unsigned changes) {
+        for (unsigned i = 0; i < changes; ++i) {
+            t += rng() % 3 == 0 ? rng() % 9 : 0; // else a delta cycle
+            Signal& s = st.mutableSignal(static_cast<SignalId>(rng() % 2));
+            std::string v;
+            for (std::uint32_t b = 0; b < s.width(); ++b)
+                v += "01X"[rng() % 20 == 0 ? 2 : rng() % 2];
+            s.appendLogic(t, v);
+        }
+        st.extendTimeRange(t);
+    };
+    const char* exprs[] = {"tb.a xor ref:tb.a", "tb.v & ref:tb.v", "ref:tb.v = tb.v", "tb.v + 1",
+                           "ref:tb.a and other:tb.a"};
+    for (const unsigned length :
+         {0u, 60u, 1500u, 20000u}) { // of the dataset; the live run has about 1500 changes
+        for (std::uint32_t seed = 1; seed <= 4; ++seed) {
+            INFO("dataset of " << length << ", seed " << seed);
+            std::mt19937 rng(seed);
+            WaveSpace space;
+            auto live = std::make_shared<WaveStore>(), ref = std::make_shared<WaveStore>(),
+                 other = std::make_shared<WaveStore>();
+            Time now = 0, refEnd = 0, otherEnd = 0;
+            for (WaveStore* st : {live.get(), ref.get(), other.get()})
+                addSignals(*st);
+            grow(*ref, rng, refEnd, length);
+            grow(*other, rng, otherEnd, 300);
+            space.setCurrent(live);
+            REQUIRE(space.addDataset("ref", ref).empty());
+            REQUIRE(space.addDataset("other", other).empty());
+            std::vector<std::unique_ptr<ExpressionSignal>> rows;
+            for (const char* e : exprs)
+                rows.push_back(ExpressionSignal::create(e, space).value());
+            for (int poll = 0; poll < 60; ++poll) {
+                if (poll ==
+                    30) { // a restart, with a new run that is at once longer or shorter than the old one
+                    live->clearValues();
+                    live->extendTimeRange(0);
+                    now = 0;
+                    grow(*live, rng, now, seed % 2 ? 2000 : 1);
+                }
+                grow(*live, rng, now, rng() % 50);
+                for (std::size_t k = 0; k < rows.size(); ++k) {
+                    INFO("poll " << poll << ", " << exprs[k]);
+                    rows[k]->update();
+                    const auto fresh = ExpressionSignal::create(exprs[k], space).value();
+                    const auto got = steps(rows[k]->signal());
+                    REQUIRE(got == steps(fresh->signal()));
+                    REQUIRE(rows[k]->end() == fresh->end());
+                    if (!got.empty())
+                        REQUIRE(got.back().first <= rows[k]->end());
+                }
+            }
+            CHECK(rows[0]->end() == std::min(now, refEnd));
+        }
+    }
 }

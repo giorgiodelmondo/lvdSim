@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
     };
     for (const char* text : exprs) {
         t0 = Clock::now();
-        auto one = ExpressionSignal::create(text, space.resolver());
+        auto one = ExpressionSignal::create(text, space);
         const double full = msSince(t0);
         if (!one.ok()) {
             std::printf("%-44s error: %s\n", text, one.error().c_str());
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
             dst[k] = &grow->mutableSignal(grow->addSignal(tb, names[k], SignalKind::Logic, widths[k]));
         WaveSpace gs;
         gs.setCurrent(grow);
-        auto inc = ExpressionSignal::create(text, gs.resolver());
+        auto inc = ExpressionSignal::create(text, gs);
         double incMs = 0.0;
         const std::size_t chunk = std::max<std::size_t>(1, n / 1000);
         for (std::size_t from = 0; from < n; from += chunk) {
