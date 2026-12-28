@@ -31,6 +31,11 @@ Change set 42 (2026-11-14, pull request 10) adds `describe -location` (source lo
 - `SimWindow` polls the file about every 60 ms with `LiveReader` (`libwave/include/lvdwave/live_reader.hpp`) and appends the new
   records to the in-memory store the wave pane draws from. A waveform therefore grows on screen while the simulation runs; there
   is no "simulate, write a file, load it" step. The whole design is streamed, so `add wave` only chooses rows.
+- Storage: `Signal` keeps the newest changes in plain arrays and seals every 1024 (fewer for wide signals) into a compact block that can
+  be read at any position without unpacking (`libwave/src/change_block.hpp`). `BlockArena` keeps the blocks on the heap up to a limit
+  (2 GB, `LVDSIM_WAVE_MEMORY` in MB) and then in mapped temporary files.
+- The GUI is the only reader of the stream: `LiveReader::setReleaseRead` turns the parts already read into holes of the file (NTFS sparse
+  file, `fallocate` on Linux), in steps of 64 MB. The size of the file does not change.
 - FST is not read while it is being written (the file is complete only when it is closed). FST is used for saving a trace in
   batch runs (`-lvdwave`).
 

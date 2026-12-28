@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <lvdwave/store.hpp>
 
+#include "change_block.hpp"
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -8,32 +10,114 @@
 
 namespace lvd::wave {
 
-Signal::Signal(std::string name, ScopeId scope, SignalKind kind, std::uint32_t width, SignalId aliasOf)
+Signal::Signal(std::string name, ScopeId scope, SignalKind kind, std::uint32_t width, SignalId aliasOf,
+               std::shared_ptr<BlockArena> arena)
     : name_(std::move(name))
     , scope_(scope)
     , kind_(kind)
     , width_(kind == SignalKind::Logic ? std::max<std::uint32_t>(width, 1) : 1)
-    , aliasOf_(aliasOf) {}
+    , aliasOf_(aliasOf)
+    , arena_(std::move(arena)) {
+    // Fewer changes per block for wide signals, so that the plain part stays small
+    while (blockShift_ > 6 && (std::uint64_t{width_} << blockShift_) > 65536)
+        --blockShift_;
+}
+
+void Signal::seal() {
+    // A buffer that is kept: sealing happens once per signal and block, for all signals
+    thread_local std::vector<std::uint8_t> buffer;
+    switch (kind_) {
+    case SignalKind::Real:
+        block::encodeReal(buffer, times_.data(), times_.size(), reals_.data());
+        break;
+    case SignalKind::String:
+        block::encodeText(buffer, times_.data(), times_.size(), textIds_.data());
+        break;
+    case SignalKind::Logic:
+        if (width_ == 1)
+            block::encodeLogic(buffer, times_.data(), times_.size(), scalar_.data(), 1);
+        else
+            block::encodeLogic(buffer, times_.data(), times_.size(), packed_.data(), width_);
+        break;
+    }
+    if (!arena_)
+        arena_ = std::make_shared<BlockArena>();
+    if (blocks_.size() == blocks_.capacity())
+        blocks_.reserve(blocks_.size() + blocks_.size() / 2 + 4);
+    blocks_.push_back({times_.front(), arena_->store(buffer)});
+    sealed_ += times_.size();
+    sealedBytes_ += buffer.size();
+    times_.clear();
+    scalar_.clear();
+    packed_.clear();
+    reals_.clear();
+    textIds_.clear();
+}
+
+Time Signal::time(std::size_t change) const noexcept {
+    if (change >= sealed_)
+        return times_[change - sealed_];
+    return block::time(blocks_[change >> blockShift_].data, change & (blockSize() - 1));
+}
+
+double Signal::real(std::size_t change) const noexcept {
+    if (change >= sealed_)
+        return reals_[change - sealed_];
+    return block::real(blocks_[change >> blockShift_].data, change & (blockSize() - 1));
+}
+
+std::uint32_t Signal::textId(std::size_t change) const noexcept {
+    if (change >= sealed_)
+        return textIds_[change - sealed_];
+    return block::text(blocks_[change >> blockShift_].data, change & (blockSize() - 1));
+}
+
+std::size_t Signal::countUntil(Time t) const noexcept {
+    if (blocks_.empty() || (!times_.empty() && times_.front() <= t))
+        return sealed_ + static_cast<std::size_t>(std::upper_bound(times_.begin(), times_.end(), t) - times_.begin());
+    const auto it = std::upper_bound(blocks_.begin(), blocks_.end(), t,
+                                     [](Time v, const Block& b) { return v < b.start; });
+    if (it == blocks_.begin())
+        return 0;
+    const auto b = static_cast<std::size_t>(it - blocks_.begin()) - 1;
+    return (b << blockShift_) + block::countUntil(blocks_[b].data, blockSize(), t);
+}
 
 std::size_t Signal::holdIndex(Time t) const noexcept {
-    auto it = std::upper_bound(times_.begin(), times_.end(), t);
-    if (it == times_.begin())
-        return kNoIndex;
-    return static_cast<std::size_t>(it - times_.begin()) - 1;
+    return countUntil(t) - 1; // kNoIndex if there is none
 }
 
 std::pair<std::size_t, std::size_t> Signal::changesIn(Time t0, Time t1) const noexcept {
-    auto lo = std::lower_bound(times_.begin(), times_.end(), t0);
-    auto hi = std::lower_bound(lo, times_.end(), t1);
-    return {static_cast<std::size_t>(lo - times_.begin()), static_cast<std::size_t>(hi - times_.begin())};
+    const std::size_t lo = t0 == 0 ? 0 : countUntil(t0 - 1);
+    const std::size_t hi = t1 <= t0 ? lo : countUntil(t1 - 1);
+    return {lo, hi};
 }
 
 Logic Signal::bit(std::size_t change, std::uint32_t bitIndex) const noexcept {
+    if (change < sealed_)
+        return block::bit(blocks_[change >> blockShift_].data, change & (blockSize() - 1), bitIndex);
+    change -= sealed_;
     if (width_ == 1)
         return static_cast<Logic>(scalar_[change]);
     const std::size_t base = change * bytesPerChange();
     const std::uint8_t byte = packed_[base + bitIndex / 2];
     return static_cast<Logic>((bitIndex & 1u) ? (byte >> 4) : (byte & 0xFu));
+}
+
+bool Signal::word(std::size_t change, std::uint64_t& value) const noexcept {
+    if (width_ > 64)
+        return false;
+    if (change < sealed_)
+        return block::word(blocks_[change >> blockShift_].data, change & (blockSize() - 1), width_, value);
+    std::uint64_t v = 0;
+    for (std::uint32_t i = 0; i < width_; ++i) {
+        const Logic b = bit(change, i);
+        if (!isKnown(b))
+            return false;
+        v |= std::uint64_t{bitValue(b)} << i;
+    }
+    value = v;
+    return true;
 }
 
 std::string Signal::bits(std::size_t change) const {
@@ -45,17 +129,29 @@ std::string Signal::bits(std::size_t change) const {
 
 bool Signal::sameValue(std::size_t a, std::size_t b) const noexcept {
     switch (kind_) {
-    case SignalKind::Real:
-        return reals_[a] == reals_[b] || (std::isnan(reals_[a]) && std::isnan(reals_[b]));
+    case SignalKind::Real: {
+        const double x = real(a), y = real(b);
+        return x == y || (std::isnan(x) && std::isnan(y));
+    }
     case SignalKind::String:
-        return textIds_[a] == textIds_[b];
+        return textId(a) == textId(b);
     case SignalKind::Logic:
         break;
     }
-    if (width_ == 1)
-        return scalar_[a] == scalar_[b];
-    const std::size_t n = bytesPerChange();
-    return std::memcmp(&packed_[a * n], &packed_[b * n], n) == 0;
+    if (a >= sealed_ && b >= sealed_) {
+        a -= sealed_;
+        b -= sealed_;
+        if (width_ == 1)
+            return scalar_[a] == scalar_[b];
+        const std::size_t n = bytesPerChange();
+        return std::memcmp(&packed_[a * n], &packed_[b * n], n) == 0;
+    }
+    if (a < sealed_ && b < sealed_ && (a >> blockShift_) == (b >> blockShift_))
+        return block::sameLogic(blocks_[a >> blockShift_].data, a & (blockSize() - 1), b & (blockSize() - 1));
+    for (std::uint32_t i = 0; i < width_; ++i)
+        if (bit(a, i) != bit(b, i))
+            return false;
+    return true;
 }
 
 void Signal::setNibble(std::size_t byteBase, std::uint32_t bitIndex, Logic v) noexcept {
@@ -68,10 +164,11 @@ void Signal::setNibble(std::size_t byteBase, std::uint32_t bitIndex, Logic v) no
 void Signal::appendLogic(Time t, std::string_view msbFirst) {
     assert(kind_ == SignalKind::Logic);
     assert(times_.empty() || t >= times_.back());
-    times_.push_back(t);
+    sealIfFull();
 
     if (width_ == 1) {
         scalar_.push_back(static_cast<std::uint8_t>(msbFirst.empty() ? Logic::X : fromChar(msbFirst.back())));
+        times_.push_back(t);
         return;
     }
 
@@ -92,19 +189,21 @@ void Signal::appendLogic(Time t, std::string_view msbFirst) {
         const Logic v = i < n ? fromChar(msbFirst[n - 1 - i]) : pad;
         setNibble(base, i, v);
     }
+    times_.push_back(t);
 }
 
 void Signal::appendReal(Time t, double v) {
     assert(kind_ == SignalKind::Real);
     assert(times_.empty() || t >= times_.back());
-    times_.push_back(t);
+    sealIfFull();
     reals_.push_back(v);
+    times_.push_back(t);
 }
 
 void Signal::appendText(Time t, std::string_view s) {
     assert(kind_ == SignalKind::String);
     assert(times_.empty() || t >= times_.back());
-    times_.push_back(t);
+    sealIfFull();
 
     std::string key(s);
     auto it = tableIndex_.find(key);
@@ -113,6 +212,7 @@ void Signal::appendText(Time t, std::string_view s) {
         table_.push_back(std::move(key));
     }
     textIds_.push_back(it->second);
+    times_.push_back(t);
 }
 
 std::vector<std::size_t> Signal::bitChanges(std::uint32_t bitIndex) const {
@@ -120,7 +220,7 @@ std::vector<std::size_t> Signal::bitChanges(std::uint32_t bitIndex) const {
     if (kind_ != SignalKind::Logic || bitIndex >= width_)
         return out;
     Logic prev = Logic::L0;
-    for (std::size_t i = 0; i < times_.size(); ++i) {
+    for (std::size_t i = 0; i < changeCount(); ++i) {
         const Logic v = bit(i, bitIndex);
         if (i == 0 || v != prev)
             out.push_back(i);
@@ -130,7 +230,7 @@ std::vector<std::size_t> Signal::bitChanges(std::uint32_t bitIndex) const {
 }
 
 std::size_t Signal::memoryBytes() const noexcept {
-    return times_.capacity() * sizeof(Time) + scalar_.capacity() + packed_.capacity() +
+    return sealedBytes_ + blocks_.capacity() * sizeof(Block) + times_.capacity() * sizeof(Time) + scalar_.capacity() + packed_.capacity() +
            reals_.capacity() * sizeof(double) + textIds_.capacity() * sizeof(std::uint32_t);
 }
 
@@ -155,7 +255,7 @@ ScopeId WaveStore::addScope(ScopeId parent, std::string name, int type) {
 
 SignalId WaveStore::addSignal(ScopeId scope, std::string name, SignalKind kind, std::uint32_t width) {
     const auto id = static_cast<SignalId>(signals_.size());
-    signals_.emplace_back(std::move(name), scope, kind, width);
+    signals_.emplace_back(std::move(name), scope, kind, width, kNoSignal, arena_);
     scopes_[scope].signalIds.push_back(id);
     pathIndexValid_ = false;
     return id;
@@ -229,7 +329,7 @@ ScopeId WaveStore::findScope(std::string_view path) const {
 }
 
 bool Signal::dropRepeatedLast() {
-    const std::size_t n = times_.size();
+    const std::size_t n = changeCount();
     if (n < 2 || !sameValue(n - 1, n - 2))
         return false;
     times_.pop_back();
@@ -251,6 +351,8 @@ bool Signal::dropRepeatedLast() {
 }
 
 void Signal::clearChanges() {
+    blocks_ = {};
+    sealed_ = sealedBytes_ = 0;
     times_.clear();
     scalar_.clear();
     packed_.clear();
@@ -262,8 +364,13 @@ void Signal::clearChanges() {
 }
 
 void WaveStore::clearValues() {
-    for (Signal& s : signals_)
+    auto arena = std::make_shared<BlockArena>(); // releases the blocks of the old run
+    for (Signal& s : signals_) {
         s.clearChanges();
+        if (s.aliasOf() == kNoSignal)
+            s.arena_ = arena;
+    }
+    arena_ = std::move(arena);
     start_ = end_ = 0;
     haveTime_ = false;
 }

@@ -9,6 +9,7 @@
 #include <lvdwave/memory.hpp>
 #include <lvdwave/wave_space.hpp>
 #include <memory>
+#include <vector>
 
 using namespace lvd::wave;
 namespace fs = std::filesystem;
@@ -499,4 +500,41 @@ TEST_CASE("a restart starts the incremental readers of the values again") {
     CHECK(image.writes()[0].time == 5);
     CHECK(image.bits(0, 9) == "0011");
     CHECK(image.bits(1, 9) == "0000");
+}
+
+TEST_CASE("the disk space of what was read is given back") {
+    LiveFile f("lvdwave_live_release.lvw");
+    f.write("LVW 1\nS 12 t\nV 1 23 64 L v[63:0]\nU\nE\n");
+    std::string piece;
+    WaveStore st;
+    LiveReader r(f.path.string());
+    r.setReleaseRead(true);
+    std::ofstream writer(f.path, std::ios::binary | std::ios::app); // stays open, as the simulator keeps it
+    std::uint64_t t = 0;
+    for (int k = 0; k < 10; ++k) { // 80 MB
+        piece.clear();
+        while (piece.size() < 8000000) {
+            piece += "#" + std::to_string(t) + "\n1 L " + std::string(63, '0') + (t % 2 ? "1\n" : "0\n");
+            ++t;
+        }
+        writer << piece << std::flush;
+        const auto res = r.poll(st);
+        REQUIRE(res.ok());
+        REQUIRE(res.value().badLines == 0);
+    }
+    const Signal& s = st.signal(st.findSignal("t.v[63:0]"));
+    REQUIRE(s.changeCount() == t);
+    CHECK(s.time(t - 1) == t - 1);
+    std::uint64_t v = 0;
+    CHECK(s.word(t - 1, v));
+    CHECK(v == (t - 1) % 2);
+    // where the file system can do it, the start of the file now reads as zeros
+    std::ifstream in(f.path, std::ios::binary);
+    char c = 'x';
+    in.get(c);
+#ifdef _WIN32
+    CHECK(c == 0);
+#else
+    CHECK((c == 0 || c == 'L'));
+#endif
 }

@@ -1112,7 +1112,8 @@ private slots:
     void docksCanBeHiddenAndRaised() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        QTemporaryDir own; // not the layout the user has saved
+        SimWindow w(d.environment(), own.filePath("settings.ini"));
         w.show();
         QDockWidget* source = w.findChild<QDockWidget*>("sourceDock");
         QVERIFY(source != nullptr);

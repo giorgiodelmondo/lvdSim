@@ -700,6 +700,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
     store_ = std::make_shared<WaveStore>();
     reader_ = std::make_unique<LiveReader>(liveFile_.toStdString());
+    reader_->setReleaseRead(true); // only this window reads the stream; it can reach hundreds of GB
     storeAttached_ = false;
     resetDebugState();
     sessionDir_ = QDir::currentPath();
@@ -2031,6 +2032,9 @@ void SimWindow::pollNow() {
     if (!res.ok())
         return; // the simulator may not have created the file yet
     const PollResult& r = res.value();
+    if (r.outOfMemory)
+        transcript_->appendNote(tr("** Warning: no memory or disk space left for the waveform: the recording stops here. The "
+                                   "simulation goes on."));
 
     if (r.definitionsCompleted) {
         wave_->setStore(store_);

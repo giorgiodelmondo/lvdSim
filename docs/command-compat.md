@@ -27,6 +27,7 @@ visible, no optimisation step) are silent. The tables below call the first kind 
 |----------|---------|
 | `LVDSIM_NVC` | nvc executable. Default: `nvc/bin/nvc[.exe]` inside the installation (next to the tool or one directory up), then next to the tool, then `PATH`. |
 | `LVDSIM_NVC_LIBDIR` | extra library directory for nvc (`-L`); for a build tree use `<build>/lib`. Default for a packaged nvc: `nvc/lib` of the installation. |
+| `LVDSIM_WAVE_MEMORY` | GUI: megabytes of waveform data kept in memory before the rest goes to temporary files (default 2048) |
 | `LVDSIM_NVC_OPTS` | extra global nvc options, split at spaces, for example `-M 256m` when nvc stops with "memory exhausted while creating unit" (its hint names the nvc option `-M`, which is set here, not on `vcom`/`vsim`). Without `-M` here, lvdsim passes `-M 128m` (nvc's own default, 16 MB, is too small for Xilinx `unisim_VCOMP` and for elaborating medium designs). |
 | `LVDSIM_NVC_DLLDIR` | directory with the DLLs nvc needs, put in front of `PATH` (MSYS2: `C:/msys64/mingw64/bin`). Default for a packaged nvc: `nvc/bin`. |
 | `LVDSIM_TCL_DIR` | directory containing `lvdcompat.tcl`. Default: next to the tool, then the source tree. |

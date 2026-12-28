@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace lvd::wave {
@@ -20,6 +21,7 @@ struct PollResult {
     /// values of the new run were added. Signals and scopes stay. Views must drop what they derived from the old
     /// values; incremental indexes notice it through Signal::generation().
     bool restarted = false;
+    bool outOfMemory = false; ///< no room for more values: recording stopped in this poll (see recordingStopped())
     std::size_t badLines = 0;            ///< records that could not be understood and were skipped
 
     bool changed() const noexcept { return valueChanges != 0 || newSignals != 0 || timeAdvanced || restarted; }
@@ -48,11 +50,20 @@ public:
     Time currentTime() const noexcept { return time_; }
     /// Bytes consumed so far.
     std::uint64_t bytesRead() const noexcept { return offset_; }
+    /// Give the disk space of the parts already read back to the system (default: off). For a stream that nobody
+    /// else reads: what was read becomes zeros. The file keeps its size; without support by the file system
+    /// nothing happens.
+    void setReleaseRead(bool on) noexcept { releaseRead_ = on; }
+    /// True after memory and disk space ran out: later values are skipped, until a restart of the simulation.
+    bool recordingStopped() const noexcept { return stopped_; }
     /// Number of restart records read so far.
     unsigned restartCount() const noexcept { return restarts_; }
 
 private:
+    bool line(std::string_view line, WaveStore& store, PollResult& out);
+    bool applyValue(std::string_view line, WaveStore& store, PollResult& out);
     bool apply(const std::string& line, WaveStore& store, PollResult& out);
+    void releaseRead();
 
     std::string path_;
     std::uint64_t offset_ = 0;
@@ -65,6 +76,9 @@ private:
     std::vector<SignalId> byHandle_;  ///< stream handle (1-based) to signal; index 0 unused
     std::uint64_t handleBase_ = 0;    ///< added to the handles of value records since the last R record
     unsigned restarts_ = 0;
+    bool releaseRead_ = false;
+    std::uint64_t released_ = 0; ///< bytes at the start of the file whose disk space was given back
+    bool stopped_ = false;
 };
 
 }  // namespace lvd::wave

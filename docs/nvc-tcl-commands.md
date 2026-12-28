@@ -236,7 +236,7 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
 | Measure | Result | Budget (100 M changes) |
 |---------|--------|------------------------|
 | FST load | 1.5 s, 13 M changes/s | < 20 s, projected 8 s |
-| Memory | 510 MB (about 25 bytes per change) | none set, projected 2.5 GB |
+| Memory | 510 MB (about 25 bytes per change); about 4 bytes per change since the compact blocks of 2026-12-28 | none set |
 | Numeric index build (200 signals) | 2.0 s | < 10 s, projected 10 s, borderline |
 | Column query (hold + range) | 350 ns median, 530 ns p99 | < 1 us, met |
 | Min/max range query | 134 ns median | met |

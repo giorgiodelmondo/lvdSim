@@ -221,6 +221,10 @@ All three are the same window and the same session; nothing was reloaded in betw
   `run` ends and whenever its output buffer fills during a long run. The window reads what was appended about every 60 ms and adds it to
   an in-memory store that the wave pane draws from. The whole design is streamed, so a row added later with `add wave` shows its full
   history from time 0. Details: [protocol.md](protocol.md).
+- **Long runs.** Every signal of the design is recorded, so the size grows with the simulated time: about 1 to 3 bytes per value
+  change. Up to 2 GB stay in memory (`LVDSIM_WAVE_MEMORY`, in MB, sets another limit); the rest goes to temporary files, which need free
+  disk space and disappear when the window closes. On Linux they are in `/var/tmp` unless `TMPDIR` is set. For very long runs that need
+  no waveform use batch mode.
 - **What you get.** Run, run -all, step delta, step time and time breakpoints act on the live session ([section 3](#processes-source-and-breakpoints-stepping)).
   After a pause you can add or change rows, move cursors, zoom, and continue. **Break** ends a run that is still going (see
   [Break and Stop](#break-and-stop)); Stop ends the simulation; the waveform stays on screen.

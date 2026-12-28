@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [Unreleased]
+
+### Changed
+- **Waveforms of a running simulation need about ten times less memory** (a RISC-V system: 1.7 bytes per value change instead of 18). At most 2 GB of them stay in memory, the rest goes
+  to temporary files that the system keeps in memory only as long as there is room. `LVDSIM_WAVE_MEMORY` sets another limit, in MB.
+- The temporary file between the simulator and the window gives its disk space back while it is read. It took 74 GB per simulated second in the same system.
+- Analog rows need about 1 byte per value change instead of 9 and appear faster.
+
+### Fixed
+- The window ended without a message when the memory was full. The recording now stops with a warning and the simulation goes on.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

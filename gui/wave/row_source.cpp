@@ -24,6 +24,8 @@ SignalSource::SignalSource(const Signal& signal, const NumericIndex* index, bool
 bool SignalSource::isUnknown(std::size_t change) const {
     if (s_.kind() != SignalKind::Logic)
         return false;
+    if (std::uint64_t v = 0; s_.word(change, v))
+        return false;
     for (std::uint32_t i = 0; i < s_.width(); ++i)
         if (!isKnown(s_.bit(change, i)))
             return true;

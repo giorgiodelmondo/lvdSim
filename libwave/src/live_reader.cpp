@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <lvdwave/live_reader.hpp>
 
+#include "platform_file.hpp"
+
+#include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <new>
 
 namespace lvd::wave {
 
 namespace {
+
+constexpr std::size_t kChunk = std::size_t{4} << 20;          // read at once
+constexpr std::uint64_t kReleaseStep = std::uint64_t{64} << 20; // given back at once
 
 // Splits off the next space separated word. Returns false if there is none.
 bool nextWord(const std::string& s, std::size_t& pos, std::string& word) {
@@ -70,77 +78,112 @@ Result<PollResult> LiveReader::poll(WaveStore& store) {
     if (size < offset_) return Result<PollResult>::failure("live waveform stream was truncated: " + path_);
     if (size == offset_) return out;
 
-    std::string chunk(static_cast<std::size_t>(size - offset_), '\0');
+    // In pieces, so that a simulator that is ahead of the reader costs time and not memory
     f.seekg(static_cast<std::streamoff>(offset_));
-    f.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-    chunk.resize(static_cast<std::size_t>(f.gcount()));
-    offset_ += chunk.size();
+    while (offset_ < size) {
+        const std::size_t kept = partial_.size();
+        const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(kChunk, size - offset_));
+        partial_.resize(kept + want);
+        f.read(partial_.data() + kept, static_cast<std::streamsize>(want));
+        const auto got = static_cast<std::size_t>(f.gcount());
+        partial_.resize(kept + got);
+        offset_ += got;
+        if (got == 0) break;
 
-    partial_ += chunk;
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t nl = partial_.find('\n', start);
-        if (nl == std::string::npos) break;
-        std::string line = partial_.substr(start, nl - start);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        start = nl + 1;
+        std::size_t start = 0;
+        for (;;) {
+            const std::size_t nl = partial_.find('\n', std::max(start, kept));
+            if (nl == std::string::npos) break;
+            std::string_view text(partial_.data() + start, nl - start);
+            if (!text.empty() && text.back() == '\r') text.remove_suffix(1);
+            start = nl + 1;
 
-        if (!haveHeader_) {
-            if (line != "LVW 1") return Result<PollResult>::failure("not a live waveform stream (bad header): " + path_);
-            haveHeader_ = true;
-            continue;
+            if (!haveHeader_) {
+                if (text != "LVW 1")
+                    return Result<PollResult>::failure("not a live waveform stream (bad header): " + path_);
+                haveHeader_ = true;
+                continue;
+            }
+            if (!text.empty() && !line(text, store, out)) ++out.badLines;
         }
-        if (!line.empty() && !apply(line, store, out)) ++out.badLines;
+        partial_.erase(0, start);
+        if (releaseRead_ && offset_ - released_ >= kReleaseStep) releaseRead();
     }
-    partial_.erase(0, start);
     return out;
 }
 
-bool LiveReader::apply(const std::string& line, WaveStore& store, PollResult& out) {
-    if (line[0] == '#') {
+void LiveReader::releaseRead() {
+    const std::uint64_t to = offset_ / kReleaseStep * kReleaseStep;
+    if (platform::punchHole(path_, released_, to))
+        released_ = to;
+    else
+        releaseRead_ = false;
+}
+
+bool LiveReader::line(std::string_view text, WaveStore& store, PollResult& out) {
+    if (text[0] == '#') {
         std::uint64_t t = 0;
-        if (!parseUnsigned(line.substr(1), t)) return false;
+        const char* end = text.data() + text.size();
+        const auto r = std::from_chars(text.data() + 1, end, t);
+        if (r.ec != std::errc() || r.ptr != end) return false;
         if (t > time_) out.timeAdvanced = true;
         time_ = t;
         store.extendTimeRange(t);
         return true;
     }
+    if (std::isdigit(static_cast<unsigned char>(text[0]))) return applyValue(text, store, out);
+    return apply(std::string(text), store, out);
+}
 
-    std::size_t pos = 0;
-    std::string w;
-    if (!nextWord(line, pos, w)) return false;
+// Value record: <handle> <kind> <value>
+bool LiveReader::applyValue(std::string_view text, WaveStore& store, PollResult& out) {
+    std::uint64_t h = 0;
+    const char* end = text.data() + text.size();
+    const auto r = std::from_chars(text.data(), end, h);
+    if (r.ec != std::errc() || r.ptr == end || *r.ptr != ' ' || h <= handleBase_) return false;
+    h -= handleBase_;  // handles of a restarted run are offset by the base of the last R record
+    text.remove_prefix(static_cast<std::size_t>(r.ptr - text.data()));
+    text.remove_prefix(std::min(text.find_first_not_of(' '), text.size()));
+    if (h >= byHandle_.size() || text.empty() || (text.size() > 1 && text[1] != ' ')) return false;
+    if (byHandle_[h] == kNoSignal) return false;
+    const char kind = text[0];
+    text.remove_prefix(1);
+    text.remove_prefix(std::min(text.find_first_not_of(' '), text.size()));
 
-    // Value record: <handle> <kind> <value>
-    if (std::isdigit(static_cast<unsigned char>(w[0]))) {
-        std::uint64_t h = 0;
-        std::string kind;
-        if (!parseUnsigned(w, h) || h <= handleBase_) return false;
-        h -= handleBase_;  // handles of a restarted run are offset by the base of the last R record
-        if (h >= byHandle_.size() || !nextWord(line, pos, kind) || kind.size() != 1) return false;
-        if (byHandle_[h] == kNoSignal) return false;
-        Signal& s = store.mutableSignal(byHandle_[h]);
-        const std::string value = restOfLine(line, pos);
-        // A time that goes backwards would break the store; treat it as a bad record.
-        if (s.changeCount() > 0 && time_ < s.time(s.changeCount() - 1)) return false;
-        switch (kind[0]) {
+    Signal& s = store.mutableSignal(byHandle_[h]);
+    if (stopped_) return true;
+    // A time that goes backwards would break the store; treat it as a bad record.
+    if (s.changeCount() > 0 && time_ < s.time(s.changeCount() - 1)) return false;
+    try {
+        switch (kind) {
             case 'L':
                 if (s.kind() != SignalKind::Logic) return false;
-                s.appendLogic(time_, value);
+                s.appendLogic(time_, text);
                 break;
             case 'R':
                 if (s.kind() != SignalKind::Real) return false;
-                s.appendReal(time_, std::strtod(value.c_str(), nullptr));
+                s.appendReal(time_, std::strtod(std::string(text).c_str(), nullptr));
                 break;
             case 'S':
                 if (s.kind() != SignalKind::String) return false;
-                s.appendText(time_, unescape(value));
+                s.appendText(time_, unescape(std::string(text)));
                 break;
             default:
                 return false;
         }
-        ++out.valueChanges;
+    } catch (const std::bad_alloc&) {
+        stopped_ = true;
+        out.outOfMemory = true;
         return true;
     }
+    ++out.valueChanges;
+    return true;
+}
+
+bool LiveReader::apply(const std::string& line, WaveStore& store, PollResult& out) {
+    std::size_t pos = 0;
+    std::string w;
+    if (!nextWord(line, pos, w)) return false;
 
     if (w == "R") {
         // Restart: time goes back to zero and the values so far belong to the earlier run. The definitions stay;
@@ -153,6 +196,7 @@ bool LiveReader::apply(const std::string& line, WaveStore& store, PollResult& ou
             return false;
         handleBase_ = base;
         store.clearValues();
+        stopped_ = false;
         time_ = 0;
         out.restarted = true;
         ++restarts_;

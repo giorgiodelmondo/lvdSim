@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <lvdwave/block_arena.hpp>
 #include <lvdwave/logic.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -35,10 +37,14 @@ enum class PortDirection : std::uint8_t { Unknown, Internal, In, Out, InOut, Buf
 
 /// All value changes of one signal, in non-decreasing time order.
 /// Several changes may share a time (delta cycles); the last one at a time wins for lookups.
+///
+/// The newest changes are kept in plain arrays. Every blockSize() changes they are sealed into a compact block that
+/// needs a fraction of the space (nothing per change for a clock, one to three bytes for most other signals) and in
+/// which each change can still be read on its own. Reading is safe from several threads while nothing is appended.
 class Signal {
 public:
     Signal(std::string name, ScopeId scope, SignalKind kind, std::uint32_t width,
-           SignalId aliasOf = kNoSignal);
+           SignalId aliasOf = kNoSignal, std::shared_ptr<BlockArena> arena = nullptr);
 
     const std::string& name() const noexcept { return name_; }
     ScopeId scope() const noexcept { return scope_; }
@@ -52,8 +58,8 @@ public:
     PortDirection direction() const noexcept { return direction_; }
     void setDirection(PortDirection d) noexcept { direction_ = d; }
 
-    std::size_t changeCount() const noexcept { return times_.size(); }
-    Time time(std::size_t change) const noexcept { return times_[change]; }
+    std::size_t changeCount() const noexcept { return sealed_ + times_.size(); }
+    Time time(std::size_t change) const noexcept;
 
     /// Index of the change in effect at time t (the last change with time <= t), or kNoIndex.
     /// O(log n).
@@ -66,8 +72,10 @@ public:
     Logic bit(std::size_t change, std::uint32_t bitIndex) const noexcept;
     /// Whole Logic value, most significant bit first. O(width).
     std::string bits(std::size_t change) const;
-    double real(std::size_t change) const noexcept { return reals_[change]; }
-    std::string_view text(std::size_t change) const noexcept { return table_[textIds_[change]]; }
+    /// The number a Logic change stands for: true if the width is at most 64 and every bit is 0, 1, L or H.
+    bool word(std::size_t change, std::uint64_t& value) const noexcept;
+    double real(std::size_t change) const noexcept;
+    std::string_view text(std::size_t change) const noexcept { return table_[textId(change)]; }
     /// True if two changes hold the same value (producers may repeat an unchanged value). O(width / 2) for
     /// Logic, O(1) otherwise.
     bool sameValue(std::size_t a, std::size_t b) const noexcept;
@@ -91,10 +99,27 @@ public:
     /// (the first change is always included). O(n). Empty for non-Logic signals or bit >= width.
     std::vector<std::size_t> bitChanges(std::uint32_t bitIndex) const;
 
-    /// Approximate heap usage in bytes.
+    /// Approximate size of the changes in bytes, on the heap or in the mapped files of the arena.
     std::size_t memoryBytes() const noexcept;
+    /// Number of changes in a sealed block.
+    std::size_t blockSize() const noexcept { return std::size_t{1} << blockShift_; }
 
 private:
+    friend class WaveStore;
+    struct Block {
+        Time start; ///< time of its first change
+        const std::uint8_t* data;
+    };
+    /// Seals the plain changes if they fill a block. Called before a change is added, so that the last change is
+    /// always a plain one.
+    void sealIfFull() {
+        if (times_.size() == blockSize())
+            seal();
+    }
+    void seal();
+    /// Number of changes with time <= t.
+    std::size_t countUntil(Time t) const noexcept;
+    std::uint32_t textId(std::size_t change) const noexcept;
     std::size_t bytesPerChange() const noexcept { return (static_cast<std::size_t>(width_) + 1) / 2; }
     void setNibble(std::size_t byteBase, std::uint32_t bitIndex, Logic v) noexcept;
 
@@ -106,6 +131,13 @@ private:
     PortDirection direction_ = PortDirection::Unknown;
     std::uint32_t generation_ = 0;
 
+    std::uint8_t blockShift_ = 10;
+    std::size_t sealed_ = 0; ///< changes in blocks_
+    std::size_t sealedBytes_ = 0;
+    std::vector<Block> blocks_;
+    std::shared_ptr<BlockArena> arena_; ///< holds the blocks; made at the first block if none was given
+
+    // The changes after the sealed ones
     std::vector<Time> times_;
     std::vector<std::uint8_t> scalar_; // width == 1: one Logic code per change
     std::vector<std::uint8_t> packed_; // width > 1: two Logic nibbles per byte, fixed stride
@@ -165,8 +197,11 @@ public:
 
     std::uint64_t totalChanges() const noexcept;
     std::size_t memoryBytes() const noexcept;
+    /// Size of the temporary files that hold part of the changes (see BlockArena).
+    std::size_t mappedBytes() const noexcept { return arena_->mappedBytes(); }
 
 private:
+    std::shared_ptr<BlockArena> arena_ = std::make_shared<BlockArena>();
     std::vector<Scope> scopes_;
     std::deque<Signal> signals_; // deque: references stay valid while a live source appends signals
     Time start_ = 0;

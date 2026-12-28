@@ -29,11 +29,7 @@ double numericValue(const Signal& s, std::size_t change, bool isSigned) noexcept
     const std::uint32_t w = s.width();
     if (w > 64) return std::nan("");
     std::uint64_t v = 0;
-    for (std::uint32_t i = 0; i < w; ++i) {
-        const Logic b = s.bit(change, i);
-        if (!isKnown(b)) return std::nan("");
-        if (bitValue(b)) v |= std::uint64_t{1} << i;
-    }
+    if (!s.word(change, v)) return std::nan("");
     if (isSigned && w < 64 && (v >> (w - 1)) != 0) v |= ~std::uint64_t{0} << w;  // sign extend
     if (isSigned) return static_cast<double>(static_cast<std::int64_t>(v));
     return static_cast<double>(v);
@@ -59,7 +55,8 @@ NumericIndex NumericIndex::fromValues(std::vector<double> values, bool isSigned)
     idx.valid_ = true;
     idx.detached_ = true;
     idx.values_ = std::move(values);
-    if (!idx.values_.empty()) idx.rebuildFrom(0);
+    idx.count_ = idx.values_.size();
+    if (idx.count_ != 0) idx.rebuildFrom(0);
     return idx;
 }
 
@@ -72,25 +69,30 @@ NumericIndex NumericIndex::build(const Signal& signal, bool isSigned) {
     return idx;
 }
 
+double NumericIndex::value(std::size_t i) const noexcept {
+    if (detached_) return values_[i];
+    // The signal may have been cleared since the last update
+    return i < signal_->changeCount() ? numericValue(*signal_, i, signed_) : std::nan("");
+}
+
 void NumericIndex::update(const Signal& signal) {
     if (!valid_ || detached_) return;
+    signal_ = &signal;
     if (signal.generation() != generation_) {
         // The signal was cleared (a restarted live run): its changes are all new
-        values_.clear();
+        count_ = 0;
         levels_.clear();
         generation_ = signal.generation();
     }
-    const std::size_t from = values_.size();
-    const std::size_t n = signal.changeCount();
-    values_.reserve(n);
-    for (std::size_t i = from; i < n; ++i) values_.push_back(numericValue(signal, i, signed_));
-    if (n > from) rebuildFrom(from);
+    const std::size_t from = count_;
+    count_ = signal.changeCount();
+    if (count_ > from) rebuildFrom(from);
 }
 
 void NumericIndex::rebuildFrom(std::size_t firstChanged) {
     // Level 0 is built from raw values, each higher level from the one below.
     std::size_t changed = firstChanged;
-    std::size_t srcCount = values_.size();
+    std::size_t srcCount = count_;
     for (std::size_t level = 0;; ++level) {
         const std::size_t blocks = (srcCount + kFanout - 1) / kFanout;
         if (level >= levels_.size()) levels_.emplace_back();
@@ -102,7 +104,7 @@ void NumericIndex::rebuildFrom(std::size_t firstChanged) {
             const std::size_t lo = b * kFanout;
             const std::size_t hi = std::min(lo + kFanout, srcCount);
             if (level == 0) {
-                for (std::size_t i = lo; i < hi; ++i) m.add(values_[i]);
+                for (std::size_t i = lo; i < hi; ++i) m.add(value(i));
             } else {
                 const std::vector<MinMax>& src = levels_[level - 1];
                 for (std::size_t i = lo; i < hi; ++i) m.merge(src[i]);
@@ -121,14 +123,14 @@ void NumericIndex::rebuildFrom(std::size_t firstChanged) {
 
 MinMax NumericIndex::range(std::size_t first, std::size_t last) const noexcept {
     MinMax out;
-    last = std::min(last, values_.size());
+    last = std::min(last, count_);
     if (first >= last) return out;
 
     std::size_t l = first, h = last;
 
     // Ragged edges at the raw level.
-    while (l < h && l % kFanout != 0) out.add(values_[l++]);
-    while (l < h && h % kFanout != 0) out.add(values_[--h]);
+    while (l < h && l % kFanout != 0) out.add(value(l++));
+    while (l < h && h % kFanout != 0) out.add(value(--h));
     if (l >= h) return out;
     l /= kFanout;
     h /= kFanout;
