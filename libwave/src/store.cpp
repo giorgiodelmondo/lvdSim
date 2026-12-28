@@ -10,6 +10,44 @@
 
 namespace lvd::wave {
 
+std::size_t Gaps::find(Time t) const noexcept {
+    const auto it =
+        std::upper_bound(closed_.begin(), closed_.end(), t, [](Time v, const Gap& g) { return v < g.to; });
+    return static_cast<std::size_t>(it - closed_.begin()); // the open gap comes after all others
+}
+
+std::optional<Gap> Gaps::at(Time t) const noexcept {
+    if (const std::size_t i = find(t); i < size())
+        if (const Gap g = (*this)[i]; g.from <= t)
+            return g;
+    return std::nullopt;
+}
+
+std::optional<Gap> Gaps::before(std::size_t index) const noexcept {
+    if (isOpen() && next_ == index)
+        return (*this)[closed_.size()];
+    const auto it = std::lower_bound(closed_.begin(), closed_.end(), index,
+                                     [](const Gap& g, std::size_t v) { return g.next < v; });
+    if (it == closed_.end() || it->next != index)
+        return std::nullopt;
+    return *it;
+}
+
+std::optional<Gaps::Part> Gaps::partAt(Time t) const noexcept {
+    Part p;
+    const std::size_t i = find(t);
+    if (i < size()) {
+        p.to = (*this)[i].from;
+        if (p.to <= t)
+            return std::nullopt;
+    }
+    if (i > 0) {
+        p.from = closed_[i - 1].to;
+        p.first = closed_[i - 1].next;
+    }
+    return p;
+}
+
 Signal::Signal(std::string name, ScopeId scope, SignalKind kind, std::uint32_t width, SignalId aliasOf,
                std::shared_ptr<BlockArena> arena)
     : name_(std::move(name))
@@ -84,7 +122,32 @@ std::size_t Signal::countUntil(Time t) const noexcept {
 }
 
 std::size_t Signal::holdIndex(Time t) const noexcept {
-    return countUntil(t) - 1; // kNoIndex if there is none
+    const std::size_t i = countUntil(t) - 1; // kNoIndex if there is none
+    if (gaps_.empty() || i == kNoIndex)
+        return i;
+    const auto part = gaps_.partAt(t);
+    return part && i >= part->first ? i : kNoIndex;
+}
+
+void Signal::stopRecording(Time from) {
+    if (gaps_.isOpen())
+        return;
+    const std::size_t n = changeCount();
+    if (!gaps_.closed_.empty() && gaps_.closed_.back().next == n) { // nothing came since: one gap
+        gaps_.since_ = gaps_.closed_.back().from;
+        gaps_.closed_.pop_back();
+    } else {
+        gaps_.since_ = from;
+    }
+    gaps_.next_ = n;
+}
+
+void Signal::startRecording(Time to) {
+    if (!gaps_.isOpen())
+        return;
+    if (to > gaps_.since_)
+        gaps_.closed_.push_back({gaps_.since_, to, gaps_.next_});
+    gaps_.since_ = Gap::kOpen;
 }
 
 std::pair<std::size_t, std::size_t> Signal::changesIn(Time t0, Time t1) const noexcept {
@@ -253,7 +316,8 @@ std::vector<std::size_t> Signal::bitChanges(std::uint32_t bitIndex) const {
 }
 
 std::size_t Signal::memoryBytes() const noexcept {
-    return sealedBytes_ + blocks_.capacity() * sizeof(Block) + times_.capacity() * sizeof(Time) + scalar_.capacity() + packed_.capacity() +
+    return sealedBytes_ + gaps_.closed_.capacity() * sizeof(Gap) + blocks_.capacity() * sizeof(Block) +
+           times_.capacity() * sizeof(Time) + scalar_.capacity() + packed_.capacity() +
            reals_.capacity() * sizeof(double) + textIds_.capacity() * sizeof(std::uint32_t);
 }
 
@@ -390,6 +454,10 @@ void Signal::clearChanges() {
     textIds_.clear();
     table_.clear();
     tableIndex_.clear();
+    gaps_.closed_ = {};
+    gaps_.next_ = 0;
+    if (gaps_.isOpen())
+        gaps_.since_ = 0;
     ++generation_;
 }
 

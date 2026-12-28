@@ -128,6 +128,7 @@ bool LiveReader::line(std::string_view text, WaveStore& store, PollResult& out) 
         if (r.ec != std::errc() || r.ptr != end) return false;
         if (t > time_) out.timeAdvanced = true;
         time_ = t;
+        haveTime_ = true;
         store.extendTimeRange(t);
         return true;
     }
@@ -154,29 +155,68 @@ bool LiveReader::applyValue(std::string_view text, WaveStore& store, PollResult&
     if (stopped_) return true;
     // A time that goes backwards would break the store; treat it as a bad record.
     if (s.changeCount() > 0 && time_ < s.time(s.changeCount() - 1)) return false;
+    // Not recorded: only a late value of the last recorded time is taken, anything else is a bad record.
+    const bool late = !s.recording();
+    if (late) {
+        if (time_ >= s.gaps()[s.gaps().size() - 1].from) return false;
+        s.startRecording(time_);
+    }
+    const auto stopAgain = [&] {
+        if (late) s.stopRecording(time_ + 1);
+        return false;
+    };
     try {
         switch (kind) {
             case 'L':
-                if (s.kind() != SignalKind::Logic) return false;
+                if (s.kind() != SignalKind::Logic) return stopAgain();
                 s.appendLogic(time_, text);
                 break;
             case 'R':
-                if (s.kind() != SignalKind::Real) return false;
+                if (s.kind() != SignalKind::Real) return stopAgain();
                 s.appendReal(time_, std::strtod(std::string(text).c_str(), nullptr));
                 break;
             case 'S':
-                if (s.kind() != SignalKind::String) return false;
+                if (s.kind() != SignalKind::String) return stopAgain();
                 s.appendText(time_, unescape(std::string(text)));
                 break;
             default:
-                return false;
+                return stopAgain();
         }
+        stopAgain();
     } catch (const std::bad_alloc&) {
         stopped_ = true;
         out.outOfMemory = true;
         return true;
     }
     ++out.valueChanges;
+    return true;
+}
+
+// Recording record: W <first handle> <number of handles> <0|1>
+bool LiveReader::applyRecording(const std::string& line, std::size_t pos, WaveStore& store, PollResult& out) {
+    std::string hs, cs, on;
+    std::uint64_t h = 0, count = 0;
+    if (!defsDone_ || !nextWord(line, pos, hs) || !nextWord(line, pos, cs) || !nextWord(line, pos, on) ||
+        !parseUnsigned(hs, h) || !parseUnsigned(cs, count) || (on != "0" && on != "1") || h <= handleBase_)
+        return false;
+    h -= handleBase_;
+    if (count == 0 || h >= byHandle_.size() || count > byHandle_.size() - h) return false;
+    try {
+        for (std::uint64_t i = h; i < h + count; ++i) {
+            if (byHandle_[i] == kNoSignal) continue;
+            Signal& s = store.mutableSignal(byHandle_[i]);
+            if (s.recording() == (on == "1")) continue;
+            // The values of the last time that was written count still. Before the first time it is from the start.
+            if (on == "1")
+                s.startRecording(time_);
+            else
+                s.stopRecording(haveTime_ ? time_ + 1 : 0);
+            out.recordingChanged = true;
+        }
+    } catch (const std::bad_alloc&) {
+        stopped_ = true;
+        out.outOfMemory = true;
+    }
     return true;
 }
 
@@ -198,10 +238,13 @@ bool LiveReader::apply(const std::string& line, WaveStore& store, PollResult& ou
         store.clearValues();
         stopped_ = false;
         time_ = 0;
+        haveTime_ = false;
         out.restarted = true;
         ++restarts_;
         return true;
     }
+    if (w == "W")
+        return applyRecording(line, pos, store, out);
     if (w == "E") {
         if (!defsDone_) out.definitionsCompleted = true;
         defsDone_ = true;

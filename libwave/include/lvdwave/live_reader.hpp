@@ -17,6 +17,8 @@ struct PollResult {
     std::size_t newSignals = 0;          ///< signals (and aliases) defined by this poll
     bool definitionsCompleted = false;   ///< the end-of-definitions marker was read by this poll
     bool timeAdvanced = false;           ///< simulation time moved forward
+    bool recordingChanged =
+        false; ///< a signal is recorded from now on, or not any more (Signal::recording())
     /// The simulator restarted at time zero (an R record): every value change of the store was removed before the
     /// values of the new run were added. Signals and scopes stay. Views must drop what they derived from the old
     /// values; incremental indexes notice it through Signal::generation().
@@ -24,7 +26,9 @@ struct PollResult {
     bool outOfMemory = false; ///< no room for more values: recording stopped in this poll (see recordingStopped())
     std::size_t badLines = 0;            ///< records that could not be understood and were skipped
 
-    bool changed() const noexcept { return valueChanges != 0 || newSignals != 0 || timeAdvanced || restarted; }
+    bool changed() const noexcept {
+        return valueChanges != 0 || newSignals != 0 || timeAdvanced || restarted || recordingChanged;
+    }
 };
 
 /// Reads the append-only waveform stream that the NVC fork writes with `--format=live` while the
@@ -35,7 +39,9 @@ struct PollResult {
 /// Signals are never added after definitionsComplete(), so references into the store stay valid.
 /// A restart of the simulation (`restart` in the shell) clears the values and keeps the signals: see
 /// PollResult::restarted.
-/// The reader is not thread safe: poll() and any use of the store must be on the same thread.
+/// A stream may say that some signals are not recorded for a time (W records): see Signal::gaps(). A restart
+/// keeps what is recorded and what is not. The reader is not thread safe: poll() and any use of the store
+/// must be on the same thread.
 class LiveReader {
 public:
     explicit LiveReader(std::string path);
@@ -63,6 +69,7 @@ private:
     bool line(std::string_view line, WaveStore& store, PollResult& out);
     bool applyValue(std::string_view line, WaveStore& store, PollResult& out);
     bool apply(const std::string& line, WaveStore& store, PollResult& out);
+    bool applyRecording(const std::string& line, std::size_t pos, WaveStore& store, PollResult& out);
     void releaseRead();
 
     std::string path_;
@@ -71,6 +78,7 @@ private:
     bool haveHeader_ = false;
     bool defsDone_ = false;
     Time time_ = 0;
+    bool haveTime_ = false; ///< a time record was read since the definitions or the last restart
     ScopeId scope_ = kRootScope;
     SignalId lastEntry_ = kNoSignal;  ///< entry of the last V record, which a following D record describes
     std::vector<SignalId> byHandle_;  ///< stream handle (1-based) to signal; index 0 unused

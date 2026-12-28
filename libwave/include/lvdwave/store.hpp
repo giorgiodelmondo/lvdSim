@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -35,12 +36,68 @@ enum class SignalKind : std::uint8_t {
 /// declared in the scope. Unknown when the source does not say (older streams, FST "implicit").
 enum class PortDirection : std::uint8_t { Unknown, Internal, In, Out, InOut, Buffer, Linkage };
 
+/// A time in which a signal was not recorded: the times from <= t < to. That is neither X nor U nor "no value
+/// yet": nothing is known about the signal there.
+struct Gap {
+    static constexpr Time kOpen = static_cast<Time>(-1);
+
+    Time from = 0;   ///< the first time without a record: one unit after the last recorded time, or 0
+    Time to = kOpen; ///< the time recording started again, kOpen if it did not
+    std::size_t next =
+        0; ///< index of the first change after the gap (the number of changes if there is none)
+
+    bool open() const noexcept { return to == kOpen; }
+    bool contains(Time t) const noexcept { return from <= t && (t < to || open()); }
+    bool operator==(const Gap&) const = default;
+};
+
+/// The gaps of a signal in time order. Two of them always have a change in between, so `next` tells them
+/// apart. Each search is O(log n). Costs no heap memory for a signal that was always or never recorded.
+class Gaps {
+public:
+    bool empty() const noexcept { return since_ == Gap::kOpen && closed_.empty(); }
+    std::size_t size() const noexcept { return closed_.size() + (isOpen() ? 1 : 0); }
+    Gap operator[](std::size_t i) const noexcept {
+        return i < closed_.size() ? closed_[i] : Gap{since_, Gap::kOpen, next_};
+    }
+    /// True if the last gap goes on: the signal is not recorded now.
+    bool isOpen() const noexcept { return since_ != Gap::kOpen; }
+
+    /// Index of the first gap that ends after t (it may start later); size() if there is none.
+    std::size_t find(Time t) const noexcept;
+    /// The gap that contains t.
+    std::optional<Gap> at(Time t) const noexcept;
+    /// The gap between change `index` and the one before it. For index 0 a gap from the start, for the number
+    /// of changes the one after the last change.
+    std::optional<Gap> before(std::size_t index) const noexcept;
+
+    /// The recorded times around one time, between two gaps.
+    struct Part {
+        Time from = 0;         ///< the first recorded time
+        Time to = Gap::kOpen;  ///< the first time that is not recorded any more; kOpen if there is none
+        std::size_t first = 0; ///< index of the first change in it
+    };
+    /// Nothing if t is in a gap.
+    std::optional<Part> partAt(Time t) const noexcept;
+
+private:
+    friend class Signal;
+    std::vector<Gap> closed_;
+    Time since_ = Gap::kOpen; ///< start of the open gap
+    std::size_t next_ = 0;
+};
+
 /// All value changes of one signal, in non-decreasing time order.
 /// Several changes may share a time (delta cycles); the last one at a time wins for lookups.
 ///
-/// The newest changes are kept in plain arrays. Every blockSize() changes they are sealed into a compact block that
-/// needs a fraction of the space (nothing per change for a clock, one to three bytes for most other signals) and in
-/// which each change can still be read on its own. Reading is safe from several threads while nothing is appended.
+/// The newest changes are kept in plain arrays. Every blockSize() changes they are sealed into a compact
+/// block that needs a fraction of the space (nothing per change for a clock, one to three bytes for most
+/// other signals) and in which each change can still be read on its own. Reading is safe from several threads
+/// while nothing is appended.
+///
+/// A signal may have been recorded for a part of the time only: see gaps(). A change is held up to the next
+/// change or up to the next gap. The first change after a gap is the value at that time and not a change of
+/// value.
 class Signal {
 public:
     Signal(std::string name, ScopeId scope, SignalKind kind, std::uint32_t width,
@@ -61,8 +118,22 @@ public:
     std::size_t changeCount() const noexcept { return sealed_ + times_.size(); }
     Time time(std::size_t change) const noexcept;
 
-    /// Index of the change in effect at time t (the last change with time <= t), or kNoIndex.
-    /// O(log n).
+    /// The times in which the signal was not recorded.
+    const Gaps& gaps() const noexcept { return gaps_; }
+    /// Is the signal recorded now, that is, will its further changes come?
+    bool recording() const noexcept { return !gaps_.isOpen(); }
+    bool recordedAt(Time t) const noexcept { return gaps_.empty() || !gaps_.at(t); }
+    /// No change was recorded and none will come.
+    bool neverRecorded() const noexcept { return gaps_.isOpen() && changeCount() == 0; }
+    /// The signal is not recorded from the time `from` on; no change at or after it may follow until
+    /// startRecording(). Does nothing if it is not recorded already.
+    void stopRecording(Time from);
+    /// The signal is recorded again from the time `to` on; its value at that time should follow. Does nothing
+    /// if it is recorded. A gap that would be empty (to <= its start) vanishes.
+    void startRecording(Time to);
+
+    /// Index of the change in effect at time t (the last change with time <= t), or kNoIndex. Also kNoIndex
+    /// in a gap. O(log n).
     std::size_t holdIndex(Time t) const noexcept;
 
     /// Half-open index range [first, last) of changes with t0 <= time < t1. O(log n).
@@ -95,9 +166,10 @@ public:
     /// be the last ones of their time step.
     void dropLast();
 
-    /// Removes every change; name, kind, width and direction stay. generation() goes up, which tells incremental
-    /// readers of the changes (indexes, expressions, comparisons) to start again. An arena that nobody else uses
-    /// is released; the blocks in a shared one stay until all its users have let go of it.
+    /// Removes every change; name, kind, width and direction stay. generation() goes up, which tells
+    /// incremental readers of the changes (indexes, expressions, comparisons) to start again. An arena that
+    /// nobody else uses is released; the blocks in a shared one stay until all its users have let go of it. A
+    /// signal that is not recorded now stays so, from time 0 on; the other gaps go.
     void clearChanges();
     /// The same; the blocks of new changes go to another arena.
     void clearChanges(std::shared_ptr<BlockArena> arena);
@@ -138,6 +210,7 @@ private:
     SignalId aliasOf_;
     PortDirection direction_ = PortDirection::Unknown;
     std::uint32_t generation_ = 0;
+    Gaps gaps_;
 
     std::uint8_t blockShift_ = 10;
     std::size_t sealed_ = 0; ///< changes in blocks_
@@ -184,6 +257,8 @@ public:
     const Signal& signal(SignalId id) const;
     Signal& mutableSignal(SignalId id);
     SignalId resolve(SignalId id) const noexcept;
+    /// Is this signal (for an alias, its target) recorded now? See Signal::recording().
+    bool recording(SignalId id) const { return signal(id).recording(); }
 
     /// Dotted hierarchical path without the unnamed root, e.g. "top.dut.clk".
     std::string pathOf(SignalId id) const;
