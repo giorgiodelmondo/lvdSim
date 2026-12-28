@@ -250,7 +250,7 @@ must agree; when a size depends on a parameter this is checked when the design i
 replication (`'{4{v}}`), and need a type: that of the target or of the argument, or a type name in front. With an unknown condition `?:` merges the arrays bit
 by bit.
 
-**Unpacked structures.** Members may be vectors, enumerations, two-state types, structures and arrays of these; members of type `real`, `event` or class
+**Unpacked structures.** Members may be vectors, enumerations, two-state types, `real`, structures and arrays of these; members of type `event` or class
 are refused when the design is loaded. Two variables are compatible only when they have the same type. A structure is one object of the design, with
 the first member at the left. The initial value of a member (`int a = 5;`) is used for variables of the type; it cannot be used in a packed structure, as in the standard.
 
@@ -352,7 +352,7 @@ member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailb
 
 **`edge`.** `@(edge clk)` waits for either edge of the lowest bit; a change between x and z is not an edge.
 
-**Not supported yet** (reported by an error, not always a clear one): type parameters of a nested module, and the index of elements of arrays of reals.
+**Not supported yet** (reported by an error, not always a clear one): type parameters of a nested module.
 
 **`bind`.** `bind target checker #(...) name (...);` works outside of modules and inside them, before or after the target and in another file. The target is a module or
 interface (all its instances), a list (`bind dut : top.u1, top.u2 ...`), or the path of one instance (`bind top.g[1].u ...`); a path starts at the top module, or
@@ -416,8 +416,9 @@ evaluated when the design is loaded, only in the branches that are chosen, and p
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- Arrays of `real`, streaming with `with`, `foreach` over the characters of an element of an array of strings.
-- Variables in packages and at the level of the compilation unit, `$unit::x`, `static` variables in subroutines of packages.
+- An element of an array of `real` as a `ref` argument of a task, `inside` with reals, streaming with `with`, `foreach` over the characters of an element of an array of strings.
+- Handles of classes and nets in packages; an initial value in a package that depends on itself.
+- `let` with typed arguments, or used from a package; `randomize` with constraints, of arrays or of elements.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `%p`, `$dumpports`, `$system`.
 - Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers, DPI.
@@ -437,7 +438,16 @@ of the two. An output variable is read without the delay inside its module and w
 **Bidirectional switches.** Nets connected by closed switches are resolved together from their drivers, so a value does not hold itself in a loop of switches. A switch with an `x` or `z` control
 gives `x` where the open and the closed switch give different values. A terminal must be a net or a part of one with a constant index, not a concatenation. Arrays of switches cannot have a delay.
 
-**Static variables.** Variables of static tasks and functions in modules keep their value between calls. Limits: not in packages; variables and ports of a task cannot be reached from other modules;
+**Variables in packages and outside of modules.** There is one copy for the whole design, set to the initial value before any module. A name outside of modules can be written `$unit::x`.
+In the simulator a variable `cnt` of the package `p` is `/p/cnt`, one outside of modules `/<file>_unit/x`; the other modules at the top of the design are `/top2/...`. They can be examined, forced,
+logged and shown in the Wave window.
+
+**Real numbers in arrays and structures** are written, compared, passed to subroutines and shown like other elements. Limits: `examine` of a whole structure shows the bits of the number;
+the comparison of whole arrays compares the bits, so `-0.0` and `0.0` differ there.
+
+**`let`, `randcase`, `std::randomize`.** `let` with untyped arguments works in expressions. `randcase` chooses by the weights. `std::randomize(a, b)` sets variables of integral and enumeration types.
+
+**Static variables.** Variables of static tasks and functions in modules keep their value between calls, also in packages. Limits: variables and ports of a task cannot be reached from other modules;
 a local variable with an initial value and without `static` is initialised at each call (there is a warning).
 
 **Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an

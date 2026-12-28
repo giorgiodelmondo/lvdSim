@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
   and at the start of a simulation. `vlog -nosva` leaves them out, `vsim -nosva` drops the warning.
 - Violations of `unique`, `unique0` and `priority` give a warning with the instance. `vsim -lvdnounique` switches it off.
 - Classes: static members, members that are arrays, handles as local variables, members and results of functions.
+- Variables in packages and outside of modules, with paths such as `/p/cnt` in all commands and in the Wave window. Other modules at the top of the design have a path too (`/top2/...`).
+- Real numbers in arrays and structures; `let`, `randcase` and `std::randomize` without constraints; `%v` of a single bit, `%u` and `%z`.
+- Breakpoints in functions and tasks of Verilog designs.
 - Dynamic arrays: assignment, `new[n](other)`, comparison and the conditional operator.
 - Signals that are not recorded, or only for part of the time, show a grey band with a dashed line there instead of a value. Edge search, comparisons, expressions,
   buses and the List and Memory windows take these times into account.
@@ -28,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Initial values of the members of a structure were ignored.
 - A dynamic array was empty after an assignment, and arrays of different sizes were equal.
+- Functions called from the initial value of a variable that change or read other variables did not work.
+- A module defined twice in one `vlog` command could leave a library that cannot be loaded.
 - Using a null handle or `int d[][]` ended the simulator; several uses of classes gave an internal error.
 - `wait` on the size of a dynamic array or on a member of a class never went on, without a message. It is an error now.
 - Expressions and List rows that mix a running simulation with a longer dataset showed wrong values or rows out of order.
