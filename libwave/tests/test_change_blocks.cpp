@@ -210,6 +210,22 @@ TEST_CASE("changes beyond the memory limit are kept in temporary files") {
     CHECK(s.bits(0) == v[0]);
 }
 
+TEST_CASE("the files of an arena grow with its data") {
+    const Limit limit(0);
+    BlockArena a;
+    const std::vector<std::uint8_t> block(1000, 7);
+    a.store(block);
+    CHECK(a.mappedBytes() == std::size_t{1} << 20);
+    std::size_t last = 0, files = 0;
+    for (int i = 0; i < 100000; ++i) {
+        a.store(block);
+        files += a.mappedBytes() != last;
+        last = a.mappedBytes();
+    }
+    CHECK(files < 10);
+    CHECK(last == std::size_t{128} << 20);
+}
+
 TEST_CASE("clearing a signal releases an arena of its own, not a shared one") {
     const auto fill = [](Signal& s) {
         Rng r(11);

@@ -13,8 +13,9 @@ namespace lvd::wave {
 /// with the arena. The first blocks live on the heap; when all arenas of the process together hold
 /// heapLimit() bytes there, new segments are temporary files mapped into memory: the system writes them to
 /// disk and drops them from RAM when it needs to, so a long recording is limited by the disk and not by the
-/// RAM. The files disappear with the arena, also when the program is killed. If no file can be made (disk
-/// full), the heap is used again. Not thread safe; the returned memory may be read from any thread.
+/// RAM. The files grow with the arena, from 1 MB to 64 MB each. They disappear with it, also when the program
+/// is killed. If no file can be made (disk full), the heap is used again. Not thread safe; the returned
+/// memory may be read from any thread.
 class BlockArena {
 public:
     BlockArena() = default;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -15,7 +16,8 @@ namespace {
 
 constexpr std::size_t kFirstSegment = std::size_t{4} << 10;
 constexpr std::size_t kLargestHeapSegment = std::size_t{4} << 20;
-constexpr std::size_t kMappedSegment = std::size_t{64} << 20;
+constexpr std::size_t kSmallestMappedSegment = std::size_t{1} << 20;
+constexpr std::size_t kLargestMappedSegment = std::size_t{64} << 20;
 
 std::atomic<std::size_t> heapInUse{0}; // all arenas
 
@@ -66,7 +68,10 @@ void BlockArena::addSegment(std::size_t atLeast) {
     const std::size_t next = std::clamp(heapBytes_, kFirstSegment, kLargestHeapSegment);
     const std::size_t heapSize = std::max(atLeast, next);
     if (heapInUse + heapSize > heapLimit()) {
-        const std::size_t size = std::max(atLeast, kMappedSegment);
+        // As large as what the arena holds already: one with little data does not take a large file
+        const std::size_t size =
+            std::max(atLeast, std::bit_ceil(std::clamp(heapBytes_ + mappedBytes_, kSmallestMappedSegment,
+                                                       kLargestMappedSegment)));
         const platform::Mapping m = platform::mapTemporaryFile(folder(), size);
         if (m.data != nullptr) {
             if (!segments_.empty() && segments_.back().file != nullptr)
