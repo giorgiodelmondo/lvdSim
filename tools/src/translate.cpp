@@ -338,7 +338,7 @@ const std::vector<OptSpec>& vlogOptions() {
         {"-mfcu", 0, Use::Handled, "--single-unit", "all files are one compilation unit (macros carry over)"},
         {"-permissive", 0, Use::Handled, "--relaxed", "warnings for some violations of the standard"},
         {"-nosva", 0, Use::Handled, "--no-assertions",
-         "leave the concurrent assertions out (they are not checked), without a warning"},
+         "leave the concurrent assertions out"},
         {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
         {"+cover=*", kJoined, Use::Handled},
         {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
@@ -431,9 +431,15 @@ const std::vector<OptSpec>& vsimOptions() {
         {"+nospecify", 0, Use::Handled, "--no-specify",
          "ignore the delays and timing checks of specify blocks"},
         {"-nosva", 0, Use::Handled, "--no-assertions",
-         "no warning about concurrent assertions, which are not checked"},
+         "do not check the concurrent assertions"},
         {"-lvdnounique", 0, Use::Handled, "--no-unique-checks",
          "no reports about violations of unique, unique0 and priority"},
+        {"-sv_lib", 1, Use::Handled, nullptr,
+         "<file>  load a library of C functions that the design imports with DPI-C (the extension .dll or "
+         ".so "
+         "can be left out); repeatable"},
+        {"-sv_root", 1, Use::Handled, nullptr,
+         "<dir>  directory of the -sv_lib files given without a full path"},
         {"-pli", 1, Use::Handled},
         {"-foreign", 1, Use::Handled},
         {"-quiet", 0, Use::AlreadySo},
@@ -451,7 +457,6 @@ const std::vector<OptSpec>& vsimOptions() {
         {"+access+*", 0, Use::AlreadySo},
         {"-t", 1, Use::NoEffect},
         {"-sv_seed", 1, Use::NoEffect},
-        {"-sv_lib", 1, Use::NoEffect},
         {"-msgmode", 1, Use::NoEffect},
         {"-title", 1, Use::NoEffect},
         {"-onfinish", 1, Use::NoEffect},
@@ -1202,6 +1207,14 @@ Plan planVopt(std::vector<std::string> args, const Context& ctx) {
     return plan;
 }
 
+// A file of -sv_lib in the directory of -sv_root, unless it has a full path already.
+std::string underRoot(const std::string& root, const std::string& file) {
+    const bool drive = file.size() > 1 && file[1] == ':';
+    if (root.empty() || file.empty() || drive || file[0] == '/' || file[0] == '\\')
+        return file;
+    return root.back() == '/' || root.back() == '\\' ? root + file : root + "/" + file;
+}
+
 Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     Plan plan;
     const bool strict = takeStrict(args);
@@ -1320,6 +1333,12 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
             *same = std::move(*g);
         }
     }
+
+    // C functions imported with DPI-C: a global option of nvc, which adds the extension itself.
+    for (const std::string& f : p.allValues("-sv_lib"))
+        call.args.push_back("--dpi-lib=" + underRoot(p.value("-sv_root"), f));
+    if (p.has("-sv_root") && !p.has("-sv_lib"))
+        plan.warnings.push_back("(lvdsim) -sv_root has no effect without -sv_lib");
 
     call.args.push_back("-e");
     std::vector<std::string> switches =

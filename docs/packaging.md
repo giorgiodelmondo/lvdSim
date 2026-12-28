@@ -13,6 +13,7 @@ lvdsim-<ver>-win64/                 (Linux: lvdsim-<ver>-linux-x86_64/, programs
   Qt6*.dll platforms/ styles/ imageformats/ ...   windeployqt output (+ platforms/qoffscreen.dll for headless runs)
   libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll   MinGW 13.1 runtime of our programs
   nvc/bin/nvc.exe + MSYS2 DLLs                    kept apart from the Qt MinGW runtime, the two do not mix
+  nvc/include/                       svdpi.h and vpi_user.h for C functions; nvc/lib/libnvcimp.a is the import library (Windows)
   nvc/lib/{std,ieee,nvc}[.08|.19] siginit.dll tcl8.6 tcl8   VHDL libraries and the Tcl script library nvc needs
   tcl/compat/lvdcompat.tcl
   scripts/libs/compile_libs.bat + compile_libs.sh   Tools > Compile libraries runs these (Linux: next to bin/, found one level up)

@@ -514,6 +514,24 @@ TEST_CASE("vsim switches timing checks off and writes a log") {
     REQUIRE(gui.warnings.size() == 1);
 }
 
+TEST_CASE("vsim loads libraries of C functions") {
+    auto p = planVsim({"-c", "-sv_lib", "a", "-sv_lib", "sub/b.dll", "top"}, makeCtx());
+    REQUIRE(p.ok());
+    REQUIRE(p.warnings.empty());
+    REQUIRE(p.calls[0].args ==
+            Args{"--std=08", "--work=work:work", "--dpi-lib=a", "--dpi-lib=sub/b.dll", "-e", "top", "-i"});
+
+    p = planVsim({"-c", "-sv_root", "libs", "-sv_lib", "a", "-sv_lib", "/x/b", "-sv_lib", "C:/y/c", "top"},
+                 makeCtx());
+    REQUIRE(p.ok());
+    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "--dpi-lib=libs/a", "--dpi-lib=/x/b",
+                                    "--dpi-lib=C:/y/c", "-e", "top", "-i"});
+    CHECK(planVsim({"-c", "-sv_root", "libs/", "-sv_lib", "a", "top"}, makeCtx()).calls[0].args[2] ==
+          "--dpi-lib=libs/a");
+
+    REQUIRE(planVsim({"-c", "-sv_root", "libs", "top"}, makeCtx()).warnings.size() == 1);
+}
+
 TEST_CASE("vsim reports what it cannot do") {
     REQUIRE_FALSE(planVsim({"-c"}, makeCtx()).ok());          // no design
     REQUIRE_FALSE(planVsim({"-c", "-do"}, makeCtx()).ok());   // missing argument

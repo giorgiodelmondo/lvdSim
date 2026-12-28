@@ -104,6 +104,11 @@ foreach ($l in 'std','std.08','std.19','ieee','ieee.08','ieee.19','nvc','nvc.08'
 }
 if (Test-Path (Join-Path $nvcBuild 'lib/siginit.dll')) { Copy-Item (Join-Path $nvcBuild 'lib/siginit.dll') (Join-Path $nvcDir 'lib') }
 
+# Headers and import library for C functions called from SystemVerilog (vsim -sv_lib).
+New-Item -ItemType Directory -Force -Path (Join-Path $nvcDir 'include') | Out-Null
+foreach ($h in 'svdpi.h','vpi_user.h') { Copy-Item (Join-Path $root "kernel/nvc/src/vpi/$h") (Join-Path $nvcDir 'include') }
+Copy-Item (Join-Path $nvcBuild 'lib/libnvcimp.a') (Join-Path $nvcDir 'lib')
+
 # 4. Command compatibility package.
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'tcl/compat') | Out-Null
 Copy-Item (Join-Path $root 'tcl/compat/lvdcompat.tcl') (Join-Path $stage 'tcl/compat')

@@ -9,8 +9,10 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - **Choose which signals are recorded.** `log`, `nolog` and `add log` take the usual options (`log -r /*`), also in the middle of a run; `vsim -lvdlog all|none` sets what is recorded
   from the start. **Log** and **Stop logging** are in the context menus of Wave and Objects, where a red dot marks the recorded signals.
-- **Designs with SystemVerilog concurrent assertions run.** The assertions (`assert property`, `sequence`, `property`...) are not checked: a warning gives their number, for each file
-  and at the start of a simulation. `vlog -nosva` leaves them out, `vsim -nosva` drops the warning.
+- **SystemVerilog concurrent assertions are checked** (`assert`, `assume` and `cover property`), for the common operators: delays, repetitions, `|->`, `|=>`, `and`, `or`, `not`,
+  `disable iff`, named properties and sequences. A failure is an error with the time, the instance and the source line, and the number of matches of `cover property` is printed at the
+  end. Assertions with other operators are skipped, and a warning gives their number and the reason. `vlog -nosva` and `vsim -nosva` switch the checks off.
+- `$past`, `$rose`, `$fell`, `$stable`, `$changed` and `$sampled` in clocked `always` procedures; `$assertoff`, `$asserton` and `$assertkill` for concurrent assertions.
 - Violations of `unique`, `unique0` and `priority` give a warning with the instance. `vsim -lvdnounique` switches it off.
 - Classes: static members, members that are arrays, handles as local variables, members and results of functions.
 - Variables in packages and outside of modules, with paths such as `/p/cnt` in all commands and in the Wave window. Other modules at the top of the design have a path too (`/top2/...`).
@@ -20,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   variables of packages. All queue methods, `$` as an index, slices, patterns, `{q, x}` and `foreach`.
 - Array methods (`sum`, `min`, `max`, `find`, `sort`, `unique`...) with `with`, also for arrays of fixed size; arrays and real numbers in `inside`; the `%p` format.
 - `wait`, `@` and `always_comb` react to a change of a queue or a dynamic array of the module; the Objects window and `examine` show them.
+- **Associative arrays** with integer, enumeration, string and `[*]` indexes, all their methods and `foreach`; the Objects window and `examine` show them.
+- Methods and indexes after a call (`f(4).size()`, `q.max()[0]`), and arrays of other instances (`u1.q.size()`).
+- **SystemVerilog can call C functions** (`import "DPI-C"`), with `svdpi.h` and the type `chandle`. `vsim -sv_lib` loads the library, `-sv_root` names its directory.
 - Signals that are not recorded, or only for part of the time, show a grey band with a dashed line there instead of a value. Edge search, comparisons, expressions,
   buses and the List and Memory windows take these times into account.
 
@@ -31,16 +36,21 @@ All notable changes to this project are documented here. The format follows
 - **A simulation with waveforms takes about 40 % less time** (a RISC-V system: 8.3 s instead of 14.6 s for 10 ms). Without waveforms it is about 8 % faster.
 - **Clocked processes whose inputs did not change are skipped**, with the same results. A design with many registers that keep their value gains most: a RISC-V system with caches runs
   about 1.3 times faster, others up to 1.1 times or the same. `nvc -r --no-idle-skip` switches it off.
+- Verilog designs with vectors of more than 64 bits run up to 8 % faster.
 - **Rows of single bits and virtual buses follow a long run without blocking the window** and take a fraction of the memory. A row added late in a run fills up while you work.
 - A virtual bus has no change where its value stays the same, and a bus of signals from several waveforms ends with the shortest.
 
 ### Fixed
+- **A constant function that calls another one could give a wrong value without a message** when the other one uses a parameter of the module (`localparam Z = h(0)`, widths of vectors).
+- Constant functions with the same name in several generate blocks, or in instances with different type parameters, gave the value of the first or ended the simulator.
 - Initial values of the members of a structure were ignored.
 - A dynamic array was empty after an assignment, and arrays of different sizes were equal.
 - Functions called from the initial value of a variable that change or read other variables did not work.
 - A module defined twice in one `vlog` command could leave a library that cannot be loaded.
 - Using a null handle or `int d[][]` ended the simulator; several uses of classes gave an internal error.
 - `wait` on a member of a class never went on, without a message. It is an error now; so is `wait` on an array inside a class, a package or a procedure.
+- `examine` and the Objects window showed structures in queues and dynamic arrays as one number. They show the members now.
+- An assignment to a concatenation of local variables and signals ended the simulator.
 - Expressions and List rows that mix a running simulation with a longer dataset showed wrong values or rows out of order.
 - Expression and compare rows kept the memory of the old run at a restart.
 - A full disk during the recording of waveforms is reported.

@@ -314,11 +314,28 @@ ignored with a warning. A copy costs nothing until one of the two is changed. `w
 Limits, each with a message:
 - Non-blocking assignment to an array or an element; streaming and casts between an array and its bits; comparison of structures that contain arrays; arrays in mailboxes.
 - Waiting for a change of an array in a procedure, a package, a class or a structure, or of an array of queues of fixed size (`always_comb` and `@*` only warn).
-- An array of another instance by its hierarchical name (`u1.q.size()`); parameters that are queues or dynamic arrays; `$bits` of these.
-- A method or an index straight after a call (`f(4).size()`, `q.max()[0]`): use a variable.
+- Of an array in another instance (`u1.q`) only elements, the whole array, `size` and `foreach` can be used, and nothing can wait for its changes.
+- Ports, parameters and nets that are queues, dynamic or associative arrays; `$bits` of these.
 - `insert` and `delete` while an element of the same array is passed by `ref` stop the simulation.
 - Not with a message: a change through a `ref` argument of a task that waits is only seen by waiting processes when the task ends.
-- `examine` shows a whole array, not one element, and no structures with arrays. `%p` does not format class objects, and in a format that is not a literal only single values.
+- `examine` shows a whole array, not one element, and no structures with arrays; members of other structures have their names. `%p` does not format class objects, and in a format that is not a literal only single values.
+
+**Associative arrays.** `T a[int]`, `T a[string]`, enumerations, packed structures and vectors of any width as the index, and `T a[*]`; elements as for queues, also nested. `exists`,
+`delete`, `first`, `last`, `next`, `prev`, `num` and `size`, `foreach` in the order of the indexes, patterns with `default`, `==`, the methods of section 7.12 and `%p`. A read of a missing
+element gives the default value with a warning. A million entries need a larger heap (`LVDSIM_NVC_OPTS="-H 64m"`).
+
+Limits, each with a message: `real`, class and unpacked structure indexes; `$left`, `$high` and similar; `first` and the like for an array of another instance; as the standard says, no
+non-blocking assignment to an element.
+
+**C functions (DPI-C).** `import "DPI-C"` of functions and tasks, also with `context`, `pure` and another name in C, in modules, packages and outside of them. Arguments: integer types,
+`real`, `shortreal`, `string`, `chandle`, `bit` and `logic`, packed vectors, structures and enumerations of any width, unpacked arrays of one dimension and open arrays (`int a[]`) that
+take arrays of fixed size, dynamic arrays and queues. `svdpi.h` has the functions for vectors, open arrays, scopes and user data; `vpi_printf` writes to the transcript. The libraries are
+loaded with `vsim -sv_lib` (`nvc --dpi-lib`), see [command-compat.md](command-compat.md). A function that no library has is an error before the simulation starts.
+
+Limits, each with a message unless noted:
+- `export "DPI-C"`, unpacked structures, arrays with several unpacked dimensions, `a[i+:n]` as an open array, arrays of fixed size with elements of 8 or 16 bits, strings or `chandle`.
+- `case` and `wait` with a `chandle` and `null`; `vpi_handle_by_name` returns an error.
+- Not with a message: `pure` with output arguments is accepted; static data of the C code keeps its values at a restart; a library made with another C runtime must flush its own output.
 
 **`unique`, `unique0` and `priority`.** A `case` or `if` without a branch that matches (`unique`, `priority`) or with several (`unique`, `unique0`) gives a warning with the time, the
 place and the instance. The report waits until the time step has settled and is dropped when the procedure runs again before that, so changes in several delta cycles give no false
@@ -355,7 +372,7 @@ procedural `assign`, the assigned value does not come back until its expression 
 
 **Waveforms.** Vectors and integer types (`int`, `byte`, `time`...) are recorded as bits, `real` as a number, enumerations as the name of the value (or the bits when no
 name has it). Packed arrays, structures and unions are one vector; their members are not separate signals. An unpacked structure is a group with one signal for each
-member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailboxes, dynamic arrays, queues and class objects are not recorded.
+member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailboxes, `chandle`, dynamic arrays, queues and class objects are not recorded.
 
 **Preprocessor.** Macros in the arguments of other macros are expanded. `` `line `` changes `` `__LINE__ `` and `` `__FILE__ `` but not the place given in messages.
 `` `pragma `` is ignored. `` `include `` also searches the folder of the file that contains it.
@@ -415,11 +432,18 @@ takes the type of the port. Limit: this does not happen when the port is connect
 the left of a wider target; a narrower target is an error when the simulation starts. As a target, `<<` is the exact inverse of `<<` as a source, also when the width is not a
 multiple of the slice, as in the standard; other simulators may differ there. `with [...]` is refused.
 
-**Concurrent assertions are not checked.** The whole syntax is accepted: `assert`, `assume`, `cover` and `restrict property`, `cover sequence`, declarations of properties, sequences,
-`let` and clocking blocks, in modules, interfaces, programs, packages and procedures, also in modules added with `bind`. The assertions and their action blocks are skipped: `vlog` gives
-one warning per file and the start of a simulation one with the number of assertions in the design and the place of the first. `vlog -nosva` leaves them out without a warning, `vsim -nosva`
-only drops the warning at the start. Names in a skipped assertion are not looked up. `expect` does not wait and gives a warning. `$assertoff`, `$assertkill` and similar have no effect on
-immediate assertions and say so.
+**Concurrent assertions.** `assert`, `assume` and `cover property` in modules, interfaces and modules added with `bind` are checked during the simulation. They can have one clock, also from
+`default clocking`, and use `##n`, `##[m:n]`, `[*n]`, `[*m:n]` (also with `$`), `and`, `or`, `not`, `|->`, `|=>`, `disable iff`, `default disable iff`, named properties and sequences with
+arguments, the sampled value functions and action blocks. A failure without an action block is an error with the time, the instance, the source line and the time when the attempt started;
+the simulation goes on and the exit code is 1. The number of matches of each `cover property` is printed at the end.
+
+Every other concurrent assertion is accepted and skipped: one warning per file and one at the start of the simulation give the number, and the reason for the first. These are assertions in
+procedures, `cover sequence`, `expect`, local variables, `throughout`, `within`, `intersect`, `first_match`, `until`, `always`, `eventually`, `strong`, `weak`, `if`, `case`, `[=`, `[->`,
+several clocks, signals of clocking blocks, expressions with strings, real numbers or class objects, functions that use more than their arguments, and action blocks that wait.
+`restrict property` is never checked. Properties of a package are found only if the package is in the same `vlog` command. `vlog -nosva` and `vsim -nosva` switch all assertions off.
+
+`$past`, `$rose`, `$fell`, `$stable`, `$changed` and `$sampled` also work in clocked `always` procedures. `$assertoff`, `$asserton`, `$assertkill` and similar act on concurrent assertions; they have
+no effect on immediate ones and say so.
 
 **Checks of parameters.** `$fatal`, `$error`, `$warning` and `$info` may stand in a module or in a generate block, outside of a procedure. They are
 evaluated when the design is loaded, only in the branches that are chosen, and print the message with the instance; after `$error` or `$fatal` the
@@ -431,8 +455,9 @@ What does not work:
 - `let` with typed arguments, or used from a package; `randomize` with constraints, of arrays or of elements.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `$dumpports`, `$system`.
-- Unpacked unions, associative arrays, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers, DPI.
-- `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions: a message says so.
+- Unpacked unions, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers.
+- `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions and clocked `always` procedures: a message says so.
+- A constant function of a module that calls a function declared later in the module: a message says so.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories.
 - `extern`, `config` and the delay `1step`: a message says so.

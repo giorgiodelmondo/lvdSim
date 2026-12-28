@@ -381,8 +381,26 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 320 | `9381db3dd` (2026-12-28) | Shell: `examine` shows dynamic arrays and queues | src/tcl/tcl-shell.c | `dynarr7` | local |
 | 321 | `7d2d005da` (2026-12-28) | Error for dynamic arrays and queues in streaming concatenations | src/vlog/vlog-sem.c | unit `dynarr4` | local |
 | 322 | `7e2eceb5c` (2026-12-28) | Shell: crash of `find objects -json` with dynamic arrays and queues, and no address as a value in the condition of `when` | src/tcl/tcl-shell.c | `dynarr7` | local |
+| 323 | `7fded71a8` (2026-12-28) | Value numbering of variables written by system tasks: a load after the call could give the value from before it | src/mir/mir-optim.c | unit `test_mir` | local |
+| 324 | `0b9bbe4e7` (2026-12-28) | `vpi_printf`, `vpi_vprintf` and `vpi_flush`; the VPI functions are exported on Linux and `vpi_user.h` is installed; `vpi_handle_by_name` returns an error instead of stopping the simulator | src/vpi/vpi-model.c, src/vpi/vpi-util.c, src/symbols.txt | `dpi4` | local |
+| 325 | `def66a5d2`, `743e8130c` (2026-12-28) | C functions imported with `import "DPI-C"`, `--dpi-lib`, `svdpi.h` and the type `chandle`. The format of the library changes: analyse Verilog units again | src/vpi/dpi-model.[ch], src/vpi/svdpi.h, src/vlog/, src/jit/jit-ffi.c, src/rt/varray.[ch], src/nvc.c | `dpi1` to `dpi7`, `chandle1`, unit `dpi1`, `dpi2` | local |
+| 326 | `587defdb2` (2026-12-28) | Crash of a blocking assignment to a concatenation of local variables and signals | src/vlog/vlog-lower.c | `concat10` | local |
+| 327 | `50311a3de` (2026-12-28) | False report of AddressSanitizer for the padding of an allocation | src/rt/mspace.c | builds with ASan | local |
+| 328 | `bbd46e359` (2026-12-28) | Intermediate vectors with more than 64 bits are on the stack and not in the garbage collected heap (`NVC_STACK_VECTORS=0` switches it off) | src/jit/jit-irgen.c, src/jit/jit-exits.c, src/jit/jit-llvm.c | `wide8` to `wide10` | local |
+| 329 | `e319ff85f` (2026-12-28) | Crash for a queue in an array of fixed size passed by reference | src/vlog/vlog-lower.c | `queue10` | local |
+| 330 | `22eb17477` (2026-12-28) | Methods and indexes of the result of a function or an array method (`f(4).size()`, `q.max()[0]`) | src/vlog/ | `queue8` | local |
+| 331 | `7e50c66bd`, `b97f0c0a9` (2026-12-28) | SystemVerilog associative arrays. The format of the library changes: analyse Verilog units again | src/rt/vassoc.[ch], src/rt/varray.[ch], src/rt/defs.h, src/vlog/ | `assoc1` to `assoc8`, unit `assoc1`, `assoc2` | local |
+| 332 | `13c3b84bc` (2026-12-28) | Shell: associative arrays in `examine`, `describe` and `find objects` | src/tcl/tcl-shell.c | `assoc9` | local |
+| 333 | `a9e33836b` (2026-12-28) | Dynamic arrays, queues and associative arrays of other instances by their hierarchical name | src/elab.c, src/vlog/ | `queue9` | local |
+| 334 | `165460bfa` (2026-12-28) | Shell: names and values of the members for structures in dynamic arrays | src/tcl/tcl-shell.c | `dynarr7` | local |
+| 335 | `72d7f1ea3` (2026-12-28) | Wrong assertions for the name of an enum value and for blocks reached from two entries (builds with assertions enabled) | src/mir/mir-optim.c, src/vlog/vlog-lower.c | existing tests | local |
+| 336 | `7172e4649` (2026-12-28) | Constant functions: one that calls others waits for the parameters which these use; each function has its own code (same name in several instances or generate blocks) | src/vlog/vlog-fold.c, src/vlog/vlog-lower.c, src/mir/mir-unit.[ch] | `constfn1` | local |
+| 337 | `f50df9afa` (2026-12-28) | Diagnostics suppressed by a consumer are not counted as errors | src/diag.[ch] | unit `prop4` | local |
+| 338 | `af7388406` (2026-12-28) | Runtime for concurrent assertions: sampled values, evaluation of properties, control tasks, cover report | src/rt/sva.[ch], src/rt/model.c, src/rt/defs.h, src/jit/jit-exits.[ch] | with 339 | local |
+| 339 | `fd0e4e4ce` (2026-12-28) | Concurrent assertions are checked; sampled value functions in clocked procedures. The format of the library changes: analyse Verilog units again | src/vlog/, src/elab.c, src/nvc.c, nvc.1 | `sva1`, `sva3` to `sva8`, unit `prop3`, `prop4` | local |
+| 340 | `1acf9e70a` (2026-12-28) | Shell: the variables for sampled values are not listed | src/tcl/tcl-shell.c | `sva9` | local |
 
-Rows 286 to 322 are for version 0.5; the library format changed with row 319. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 286 to 340 are for version 0.5; the library format changed with rows 319, 325, 331 and 339. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

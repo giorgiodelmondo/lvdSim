@@ -1094,6 +1094,31 @@ TEST_CASE("compile and elaboration options reach nvc") {
         CHECK(r.exitCode == 0);
         CHECK(r.output.find("undefined") == std::string::npos);
     }
+    SECTION("vsim -sv_lib") {
+        // abs is a function of the C library, which is searched after the libraries given
+        sb.write("dpi.sv", "module dpi;\n  import \"DPI-C\" function int abs(input int x);\n"
+                           "  import \"DPI-C\" function int lvd_nowhere(input int x);\n"
+                           "  initial if ($test$plusargs(\"BAD\")) $display(lvd_nowhere(1));\n"
+                           "    else $display(\"abs %0d\", abs(-5));\nendmodule\n");
+        const auto com = sb.run("vlog", {"dpi.sv"});
+        INFO(com.output);
+        REQUIRE(com.exitCode == 0);
+        const auto none = sb.run("vsim", {"-c", "-do", "run -all; quit -f", "dpi"});
+        INFO(none.output);
+        CHECK(none.exitCode != 0);
+        CHECK(none.output.find("lvd_nowhere was not found") != std::string::npos);
+        const auto lib = sb.run("vsim", {"-c", "-sv_lib", "missing_lib", "-do", "run -all; quit -f", "dpi"});
+        INFO(lib.output);
+        CHECK(lib.exitCode != 0);
+        CHECK(lib.output.find("cannot find library missing_lib") != std::string::npos);
+        sb.write("ok.sv", "module ok;\n  import \"DPI-C\" function int abs(input int x);\n"
+                          "  initial $display(\"abs %0d\", abs(-5));\nendmodule\n");
+        REQUIRE(sb.run("vlog", {"ok.sv"}).exitCode == 0);
+        const auto ok = sb.run("vsim", {"-c", "-do", "run -all; quit -f", "ok"});
+        INFO(ok.output);
+        CHECK(ok.exitCode == 0);
+        CHECK(ok.output.find("abs 5") != std::string::npos);
+    }
     SECTION("vsim +notimingchecks") {
         sb.write(
             "tc.v",

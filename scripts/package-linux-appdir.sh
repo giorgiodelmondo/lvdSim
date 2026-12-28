@@ -62,6 +62,9 @@ cp "$nvcBuild/bin/nvc" "$stage/nvc/bin/"
 for l in std std.08 std.19 ieee ieee.08 ieee.19 nvc nvc.08 nvc.19 vital vital.08 vital.19 synopsys synopsys.08 synopsys.19 siginit.so; do
     [ -e "$nvcBuild/lib/$l" ] && cp -r "$nvcBuild/lib/$l" "$stage/nvc/lib/"
 done
+# Headers for C functions called from SystemVerilog (vsim -sv_lib)
+mkdir -p "$stage/nvc/include"
+cp "$root/kernel/nvc/src/vpi/svdpi.h" "$root/kernel/nvc/src/vpi/vpi_user.h" "$stage/nvc/include/"
 # Tcl_Init finds <exe dir>/../lib/tcl8.6 (the same layout as the Windows package)
 tclLib=$(ls -d /usr/share/tcltk/tcl8.6 /usr/share/tcl8.6 2>/dev/null | head -1 || true)
 [ -n "$tclLib" ] || { echo "Tcl script library (tcl8.6) not found"; exit 1; }

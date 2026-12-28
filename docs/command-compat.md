@@ -85,13 +85,13 @@ The default standard is VHDL-2008 (other simulators default to 2002; use `-2002`
 | `+define+A=1+B` | wrapped (`-D A=1 -D B`) |
 | `+incdir+d1+d2` | wrapped (`-I d1 -I d2`) |
 | `-permissive` | wrapped (`--relaxed`): a port without a net type under `` `default_nettype none `` gives a warning and not an error |
-| `-nosva` | wrapped (`nvc -a --no-assertions`): the concurrent assertions of the files are left out without a warning; needs the fork. Without it one warning per file gives their number |
+| `-nosva` | wrapped (`nvc -a --no-assertions`): the concurrent assertions of the files are left out; needs the fork. Without it they are checked, and one warning per file gives the number of those that are not supported |
 | `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros and declarations outside modules of one file are known in the next |
 | `-l file`, `+notimingchecks` | as vcom |
 | `-quiet -novopt -nologo -sfcu`, `+acc*` | already so |
 | `-incr -lint -pedanticerrors -timescale x -suppress n -nowarn n -vopt -v2k5 -O0..-O5`, `+nowarn*`, `+nospecify` | no effect |
 | `+cover`, `+cover=<letters>` | as vcom |
-| `-y dir`, `-v file`, `-sv_lib` | unsupported |
+| `-y dir`, `-v file` | unsupported |
 
 How much Verilog and SystemVerilog is accepted is up to the NVC build (experimental upstream).
 
@@ -133,16 +133,30 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-lvdcover kinds` | extension: with `-coverage`, the kinds to collect: words `statement branch expression toggle fsm-state functional` (also `fsm`, `all`), comma separated, or letters `s b c`/`e f t` as in `sbt`. Unknown words are ignored; nothing known left gives a warning and every kind. Warning without `-coverage` |
 | `-lvdcoverfile file` | extension: with `-coverage`, the database file instead of `<top>.ncdb` (`--cover-file`). Warning without `-coverage` |
 | `-sdfmin [<instance>=]<file>`, `-sdftyp ...`, `-sdfmax ...` | wrapped: `nvc -e --sdf=min=[<instance>=]<file>` (`typ=`, `max=`), in the order given, several allowed; needs the fork (change set 38, `kernel/upstream/38-sdf-annotation`). The instance is a path such as `/tb/dut` or `dut` (the top-level name may be included); the cell instances of the file are relative to it. `.sdf` and `.sdo` files. VHDL: VITAL timing generics (`IOPATH`, `PORT`, `INTERCONNECT` and the timing checks); Verilog: timing check limits only, module path delays are not annotated yet (warning). See [sdf.md](sdf.md) |
+| `-sv_lib file` | wrapped (`nvc --dpi-lib=file`): loads a shared library with the C functions that the design imports with `import "DPI-C"`; `.dll` or `.so` can be left out, several allowed. A file that is not found, or an imported function that no library has, ends the simulation before it starts; needs the fork (change set 325). See "C functions" below |
+| `-sv_root dir` | wrapped: directory of the `-sv_lib` files that are given without a full path |
 | `-pli -foreign` (and their argument) | unsupported, warning |
 | `+notimingchecks` | wrapped (`nvc -e --no-timing-checks`): Verilog `specify` timing checks are off and the VITAL generic `TimingChecksOn` is false |
 | `+nospecify` | wrapped (`nvc -e --no-specify`): the delays and the timing checks of Verilog `specify` blocks are off; includes `+notimingchecks` |
 | `-lvdnounique` | extension (`nvc -e --no-unique-checks`): no reports about violations of `unique`, `unique0` and `priority`; needs the fork |
-| `-nosva` | wrapped (`nvc -e --no-assertions`): no warning at the start about concurrent assertions, which are parsed but not checked |
+| `-nosva` | wrapped (`nvc -e --no-assertions`): the concurrent assertions of the design are not checked, and there is no warning about those that are not supported |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
 | `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |
-| `-t x -sv_seed n -sv_lib x -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |
+| `-t x -sv_seed n -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |
 | `+cover`, `+cover=*`, `+delay_mode_path`, `+delay_mode_distributed`, `+delay_mode_unit`, `+delay_mode_zero`, `+mindelays`, `+typdelays`, `+maxdelays`, `+transport_int_delays`, `+transport_path_delays`, `+pulse_e/*`, `+pulse_r/*`, `+pulse_int_e/*`, `+pulse_int_r/*`, `+sdf_verbose`, `+sdf_nocheck_celltype`, `+nosdferror`, `+nosdfwarn`, `+no_notifier`, `+no_neg_tchk`, `+no_tchk_msg`, `+define+*`, `+incdir+*`, `+libext+*` | no effect; they are taken out and do not reach the design |
 | every other `+NAME`, `+NAME=value` | wrapped (kernel fork): plus arguments for the design, read there with `$test$plusargs` and `$value$plusargs`; see "Plus arguments" below |
+
+#### C functions
+
+`import "DPI-C" function int f(input int a);` makes a C function callable from SystemVerilog. The header `svdpi.h` is in `nvc/include` of the
+packages. Build the library for the platform of the simulator (64-bit) and load it with `-sv_lib`:
+
+    gcc -shared -fPIC -I <lvdsim>/nvc/include -o my.so my.c                                  # Linux
+    gcc -shared -I <lvdsim>/nvc/include -o my.dll my.c -L <lvdsim>/nvc/lib -lnvcimp          # Windows, MinGW-w64
+    vsim -c -sv_lib my -do "run -all; quit -f" work.tb
+
+`-lnvcimp` is only necessary when the code calls functions of the simulator (`sv...` or `vpi_...`). What is supported is in
+[verilog-coverage.md](verilog-coverage.md).
 
 #### Plus arguments
 
