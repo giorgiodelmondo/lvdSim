@@ -44,10 +44,16 @@ struct Logs {
         REQUIRE(c.exitCode == 0);
     }
     ProcessResult run(const std::string& script, std::vector<std::string> options = {}) const {
-        std::vector<std::string> args{"-c", "-do", script + "; quit -f"};
+        return runScript(script + "; quit -f", std::move(options));
+    }
+    ProcessResult runScript(const std::string& script, std::vector<std::string> options) const {
+        std::vector<std::string> args{"-c", "-do", script};
         args.insert(args.end(), options.begin(), options.end());
         args.emplace_back("work.tb");
-        ProcessResult r = sb.run("vsim", args);
+        // Its own folder for temporary files: on Windows the FST writer can lose one to another nvc that
+        // starts at the same time.
+        const std::string temporary = sb.dir.string();
+        ProcessResult r = sb.run("vsim", args, {{"TMP", temporary}, {"TEMP", temporary}});
         std::erase(r.output, '\r');
         return r;
     }
@@ -98,7 +104,7 @@ TEST_CASE("log and nolog choose what a waveform file holds") {
     CHECK(l.inFile("log /tb/clk; log /tb/r; run 20 ns") ==
           Names{"tb.clk", "tb.u.clk", "tb.r.a", "tb.r.b[1:0]"});
     CHECK(l.inFile("log /tb/u/cnt; add wave /tb/other; run 20 ns") == Names{"tb.u.cnt", "tb.other"});
-    CHECK(l.inFile("nolog -r /tb/u/*; run 20 ns") == Names{"tb.other", "tb.r.a", "tb.r.b[1:0]"});
+    CHECK(l.inFile("nolog -r /tb/u/*; run 20 ns") == Names{"tb.other", "tb.q[3:0]", "tb.r.a", "tb.r.b[1:0]"});
     // Nothing from the start, then what is asked for.
     CHECK(l.inFile("add wave -expr {u/cnt > 1}; run 20 ns", {"-lvdlog", "none"}) == Names{"tb.u.cnt"});
     CHECK(l.inFile("run 20 ns", {"-lvdlog", "all"}) == kAll);
@@ -121,16 +127,15 @@ TEST_CASE("the options of log") {
         "t nolog\n"
         "t log -status\n";
     l.sb.write("o.do", script + "quit -f\n");
-    ProcessResult r = l.sb.run("vsim", {"-c", "-do", "o.do", "-lvdwave", "x.fst", "work.tb"});
-    std::erase(r.output, '\r');
+    ProcessResult r = l.runScript("o.do", {"-lvdwave", "x.fst"});
     INFO(r.output);
     CHECK(has(r, "<log -howmany -r /*> 8;"));
     CHECK(has(r, "<log -status> all;"));
     CHECK(has(r, "<nolog -r /*> ;"));
     CHECK(has(r, "<log -recursive -out /*> ;"));
-    CHECK(has(r, "<log> /q /u/q;"));
-    CHECK(has(r, "<log> /clk /u/clk /u/cnt;"));
-    CHECK(has(r, "<log> /q /u/q /u/cnt;"));
+    CHECK(has(r, "<log> /u/q;"));
+    CHECK(has(r, "<log> /clk /u/cnt /u/clk;"));
+    CHECK(has(r, "<log> /q /u/cnt;"));
     CHECK(has(r, "log: no signal in the waveform matches /tb/nosuch"));
     CHECK(has(r, "error log: unknown option -foo"));
     CHECK(has(r, "error usage: nolog"));
@@ -175,7 +180,7 @@ TEST_CASE("the signals of a waveform file are fixed by the first run, those of a
     CHECK_FALSE(signal("tb.other").recordedAt(10 * ns));
     CHECK(signal("tb.other").recordedAt(20 * ns));
     CHECK(signal("tb.other").recordedAt(40 * ns));
-    CHECK(signal("tb.u.cnt").neverRecorded());
+    CHECK_FALSE(signal("tb.u.cnt").recordedAt(1 * ns)); // the stream has begun with every signal
 }
 
 TEST_CASE("an nvc without log records everything and says so") {

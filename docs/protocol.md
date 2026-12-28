@@ -30,7 +30,9 @@ Change set 42 (2026-11-14, pull request 10) adds `describe -location` (source lo
   and flushes it when a `run` or `step` ends and whenever its buffer fills during a long run.
 - `SimWindow` polls the file about every 60 ms with `LiveReader` (`libwave/include/lvdwave/live_reader.hpp`) and appends the new
   records to the in-memory store the wave pane draws from. A waveform therefore grows on screen while the simulation runs; there
-  is no "simulate, write a file, load it" step. The whole design is streamed, so `add wave` only chooses rows.
+  is no "simulate, write a file, load it" step.
+- The stream has the names of all signals and the values of those that are recorded. Unless "Record all signals" is on, nvc is started with
+  `--log=none` and the GUI logs what its windows show; see "What the GUI logs" below.
 - Storage: `Signal` keeps the newest changes in plain arrays and seals every 1024 (fewer for wide signals) into a compact block that can
   be read at any position without unpacking (`libwave/src/change_block.hpp`). `BlockArena` keeps the blocks on the heap up to a limit
   (2 GB, `LVDSIM_WAVE_MEMORY` in MB) and then in mapped temporary files, which grow with the arena from 1 MB to 64 MB each.
@@ -92,6 +94,21 @@ change: nobody knows when it came. In detail:
 | Memory window | `-`, not found by a search; `last write` only if the word was recorded ever since | not a write |
 | Memory file (`$readmemh`) | `x`, and a comment with the number of words | the value |
 | Copy in another time unit | kept; one that rounding makes empty vanishes | kept |
+
+*What the GUI logs* (`gui/app/sim_window_log.cpp`):
+
+- `SimWindow` puts `-lvdlog none` or `all` in front of the `vsim` arguments, unless they have it. `none` is `--log=none`.
+- The first commands of the session are `::lvd::logNames log {...}` for the rows and columns that are there or are stored for this design,
+  then `log` and `nolog` of the user from the last session (`::lvd::repeatLog`), all quiet and before the startup script. With the same design the
+  state of every signal of the run before is asked for instead, so `nolog` and rows that were deleted stay as they were.
+- `add wave`, `add list` and `add mem` log what they show inside the simulator (`::lvd::logShown` in `lvdcompat.tcl`) before the
+  next command of the script runs. Their notice (`@@lvd add ...`) comes later.
+- When rows, columns or the memory shown change, the GUI compares the signals they need with those it knew and logs the new ones, quiet.
+  During a run the command waits in the pipe, so the status bar says "recorded from the end of this run".
+- `log` and `nolog` send a notice too (`@@lvd log ...`): typed ones are stored with the wave rows of the design (settings, `waveSetups/<key>/logged`).
+- An nvc without `--log` ends at once with `unrecognised ... option --log=none`: the GUI says so and starts it again without the option.
+- `log` flushes the stream. A `nolog` within a time step (also before the first run) is written when the time step ends, so the dot in
+  Objects changes then.
 
 *Files.* FST and VCD have no way to say "not recorded". The kernel writes only the selected signals into them and does not allow a change after
 the first `run`, so they have no gaps. The GUI does not write waveform files. A program that saves a store with gaps must write `x`
@@ -618,7 +635,6 @@ transcript, not even when they fail. They have this form (`gui/sim/shell_queries
 
 ## Open items
 - Native command list: see `docs/nvc-tcl-commands.md`.
-- Runtime dump control (add and remove signals from the live stream while running) is not implemented.
 - `restart` does not load a design recompiled after the start: the GUI starts a new process when sources changed.
 - Source debugger (06) limits: no parameters or variables of functions (and of procedures that cannot wait), stops only in
   processes and what they call (not in resolution or conversion functions run outside a process), `run <time>` is refused while

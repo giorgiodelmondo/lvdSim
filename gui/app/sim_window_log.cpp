@@ -166,7 +166,14 @@ void SimWindow::sendLogCommands(const QStringList& commands) {
     for (const QString& c : commands)
         ask(
             c, [this](const QString&) { pollNow(); },
-            [this](const QString& error) { transcript_->appendNote(tr("** Recording: %1").arg(error)); });
+            [this](const QString& error) {
+                if (error.contains(QLatin1String("no log command"))) { // started with everything recorded
+                    if (std::exchange(kernelWithoutLog_, true))
+                        return;
+                    statusBar()->clearMessage();
+                }
+                transcript_->appendNote(tr("** Recording: %1").arg(error));
+            });
 }
 
 void SimWindow::logSignals(const QStringList& storePaths, bool on) {

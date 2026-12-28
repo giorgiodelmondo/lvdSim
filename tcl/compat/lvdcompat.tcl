@@ -1579,7 +1579,7 @@ namespace eval ::lvd {
     # For the GUI: exact names, as the kernel has them.
     proc logNames {command names {recursive 0}} {
         variable hasLog
-        if {!$hasLog} { return 0 }
+        if {!$hasLog} { return -code error "this nvc has no log command and records every signal" }
         return [nativeLogging $command $recursive $names]
     }
 }

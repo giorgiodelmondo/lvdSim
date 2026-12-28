@@ -219,9 +219,14 @@ All three are the same window and the same session; nothing was reloaded in betw
 - **How it works.** The window starts `nvc` as a child process and asks it to write its waveform as a live stream (`--format=live`)
   into a temporary file. The kernel writes the design hierarchy first and then every value change, appending, and flushes it when a
   `run` ends and whenever its output buffer fills during a long run. The window reads what was appended about every 60 ms and adds it to
-  an in-memory store that the wave pane draws from. The whole design is streamed, so a row added later with `add wave` shows its full
-  history from time 0. Details: [protocol.md](protocol.md).
-- **Long runs.** Every signal of the design is recorded, so the size grows with the simulated time: about 1 to 3 bytes per value
+  an in-memory store that the wave pane draws from. Details: [protocol.md](protocol.md).
+- **What is recorded.** Only the signals you look at: the rows of Wave, the columns of List, the memory shown in Memory, and what `log` names.
+  Rows of your last session and rows a startup script adds are recorded from time 0. A signal added later has a history from that moment
+  on (from the end of the run when one is going); the time before is a grey band. `restart` records it from time 0. To keep more, type
+  `log /tb/dut/*` or `log -r /*` before `run`, use **Log** and **Stop logging** in the context menu of Objects and Wave, or turn on
+  **Simulation > Record all signals**. In Objects a red dot marks the signals that are recorded. Values in Objects, Watch and
+  Locals and `examine` do not depend on this.
+- **Long runs.** The size grows with the simulated time and the number of signals recorded: about 1 to 3 bytes per value
   change. Up to 2 GB stay in memory (`LVDSIM_WAVE_MEMORY`, in MB, sets another limit); the rest goes to temporary files, which need free
   disk space and disappear when the window closes. On Linux they are in `/var/tmp` unless `TMPDIR` is set. For very long runs that need
   no waveform use batch mode.
@@ -617,7 +622,7 @@ Start simulation dialog:
   generics appear with their types and defaults. Write a value the way you would in the source; strings need no quotes, and an empty value
   keeps the default. A value of the wrong type is explained at once. **Add by name** is for a generic of an instance (`/tb/dut/WIDTH`).
   nvc cannot change the parameters of a Verilog top module: they are shown, but not editable.
-- **Libraries and coverage**: the libraries the design uses (`-L`), code coverage, memories in the waveform.
+- **Libraries and coverage**: the libraries the design uses (`-L`), code coverage, memories in the waveform, recording all signals.
 - **Timing (SDF)**: SDF files with the instance they belong to and the delays to use; timing checks off.
 - **Script and options**: a script or commands to run when the design is loaded, and any other `vsim` option.
 

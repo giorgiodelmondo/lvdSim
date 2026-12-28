@@ -139,6 +139,25 @@ private slots:
         design_.reset();
     }
 
+    /// It refuses --log=none; the session starts again without it.
+    void anNvcWithoutLogRecordsEverything() {
+        Recording d;
+        PREPARE(d);
+        auto w = d.window();
+        QVERIFY(w->startSimulation({"-do", "add wave /t/clk; run 20 ns", "work.t"}));
+        QVERIFY(w->waitUntilIdle());
+        if (w->logBlocker().isEmpty())
+            QSKIP("this nvc has the log command");
+        QVERIFY2(w->transcript()->text().contains("started again, recording every signal"),
+                 qPrintable(w->transcript()->text()));
+        QCOMPARE(recorded(*w).size(), w->store()->signalCount());
+        QVERIFY(signalOf(*w, "t.other").changeCount() > 3);
+        QCOMPARE(w->wave()->rowCount(), 1);
+        w->restartSimulation();
+        QVERIFY(w->waitUntilIdle());
+        QCOMPARE(w->transcript()->text().count("started again, recording every signal"), 1);
+    }
+
     /// Stopped and shown again before the first run: the stream still says that it is recorded.
     void aRowAfterStopLoggingAtTimeZero() {
         Recording d;
@@ -323,6 +342,11 @@ private slots:
         // Off: what is shown stays, without a break.
         w->setRecordAll(false);
         QVERIFY(w->waitUntilIdle());
+        if (w->logBlocker().contains("every signal")) {
+            QCOMPARE(w->transcript()->text().count("this nvc has no log command"), 1);
+            QCOMPARE(recorded(*w).size(), w->store()->signalCount());
+            QSKIP("this nvc has no log command");
+        }
         QCOMPARE(recorded(*w), (std::set<std::string>{"t.clk", "t.u.clk"}));
         QVERIFY(sent(*w, "run 20 ns"));
         for (Time t = 0; t <= 40 * kNs; t += kNs)

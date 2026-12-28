@@ -63,7 +63,8 @@ Everything marked none above is added by patches 0003 to 0005 except source leve
 | describe | `describe` | native |
 | restart | `restart [-nobreakpoint] [-noforce]` | fork (12) |
 | quit | none | wrapper alias |
-| add wave / log | none | in the GUI; batch records every signal with `--wave` |
+| log, nolog | `log [-r] pattern...`, `nolog [-r] pattern...` | fork; the wrapper takes the options and names of scripts |
+| add wave | none | in the GUI; logs what it shows |
 | bp | `breakpoint add <t> <unit>`, `breakpoint add [-condition c] [-hits n] [-command s] <file>:<line>` | fork, wrapper `bp` and `bd` |
 | step | `step [-delta\|-time]`, `step [-into\|-over\|-out]` | fork (0005 cycle, 06 statement) |
 | call stack, locals | `stack`, `locals [-frame n]` | fork (06) |

@@ -301,7 +301,7 @@ QWidget* StartSimDialog::librariesPage() {
     memories_ = new QCheckBox(tr("Record &memories (arrays) in the waveform"));
     memories_->setObjectName("memories");
     col->addWidget(memories_);
-    recordAll_ = new QCheckBox(tr("Record all signals in the Record all si&gnals in the waveformwaveform"));
+    recordAll_ = new QCheckBox(tr("Record all signals in the &waveform"));
     recordAll_->setObjectName("recordAll");
     recordAll_->setToolTip(
         tr("Otherwise Simulation > Record all signals decides: when it is off, the signals of "

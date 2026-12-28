@@ -93,7 +93,8 @@ void CompareDialog::revalidate() {
     status_->setStyleSheet(valid_ ? QString() : QStringLiteral("color: #d04040;"));
     status_->setText(
         valid_ ? tr("Compares every signal of the test waveform with the signal of the same path in "
-                    "the reference.")
+                    "the reference. Signals that one of them did not record are not compared; "
+                    "the result tells how many.")
                : error);
     buttons_->button(QDialogButtonBox::Ok)->setEnabled(valid_);
 }
