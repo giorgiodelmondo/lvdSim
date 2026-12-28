@@ -69,6 +69,16 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `7e2eceb5c` (2026-12-28, change sets 171 to 322, second part of version 0.5)
+
+Choice of the recorded signals, skipping of idle clocked processes, variables in packages, queues and dynamic arrays; 1903 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1774 ok, 131 skipped (`disabled on windows`), 0 failed | 1903 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` (runs the skipped processes and compares; commit `9381db3dd`) | 1774 ok, 131 skipped, 0 failed | not run |
+| unit tests | not run (no fork support) | 1243 checks, 0 failures |
+
 ### Commit `7330346af` (2026-12-28, change sets 171 to 299, first part of version 0.5)
 
 Concurrent assertions skipped with a warning, dynamic arrays by value, reports of `unique` and `priority`, faster waveform stream; 1872 entries in `testlist.txt`.

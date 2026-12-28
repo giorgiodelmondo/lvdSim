@@ -16,15 +16,21 @@ All notable changes to this project are documented here. The format follows
 - Variables in packages and outside of modules, with paths such as `/p/cnt` in all commands and in the Wave window. Other modules at the top of the design have a path too (`/top2/...`).
 - Real numbers in arrays and structures; `let`, `randcase` and `std::randomize` without constraints; `%v` of a single bit, `%u` and `%z`.
 - Breakpoints in functions and tasks of Verilog designs.
-- Dynamic arrays: assignment, `new[n](other)`, comparison and the conditional operator.
+- **Queues, and dynamic arrays wherever a variable can be used**: elements of any type except class objects, members of structures and classes, arguments, results of functions,
+  variables of packages. All queue methods, `$` as an index, slices, patterns, `{q, x}` and `foreach`.
+- Array methods (`sum`, `min`, `max`, `find`, `sort`, `unique`...) with `with`, also for arrays of fixed size; arrays and real numbers in `inside`; the `%p` format.
+- `wait`, `@` and `always_comb` react to a change of a queue or a dynamic array of the module; the Objects window and `examine` show them.
 - Signals that are not recorded, or only for part of the time, show a grey band with a dashed line there instead of a value. Edge search, comparisons, expressions,
   buses and the List and Memory windows take these times into account.
 
 ### Changed
+- **Verilog and SystemVerilog libraries made with an earlier version must be compiled again.**
 - **The window records only the signals you look at**: the rows of Wave and List, the memory shown, and what `log` names. A RISC-V system takes about a third less time and less than half
   the memory of the window. A signal added later has a history from that moment on. Simulation > Record all signals brings the old behaviour back.
 - Batch mode: a script that uses `log` before the first `run` gets a waveform with only those signals. Until now `log` had no effect.
 - **A simulation with waveforms takes about 40 % less time** (a RISC-V system: 8.3 s instead of 14.6 s for 10 ms). Without waveforms it is about 8 % faster.
+- **Clocked processes whose inputs did not change are skipped**, with the same results. A design with many registers that keep their value gains most: a RISC-V system with caches runs
+  about 1.3 times faster, others up to 1.1 times or the same. `nvc -r --no-idle-skip` switches it off.
 - **Rows of single bits and virtual buses follow a long run without blocking the window** and take a fraction of the memory. A row added late in a run fills up while you work.
 - A virtual bus has no change where its value stays the same, and a bus of signals from several waveforms ends with the shortest.
 
@@ -34,7 +40,7 @@ All notable changes to this project are documented here. The format follows
 - Functions called from the initial value of a variable that change or read other variables did not work.
 - A module defined twice in one `vlog` command could leave a library that cannot be loaded.
 - Using a null handle or `int d[][]` ended the simulator; several uses of classes gave an internal error.
-- `wait` on the size of a dynamic array or on a member of a class never went on, without a message. It is an error now.
+- `wait` on a member of a class never went on, without a message. It is an error now; so is `wait` on an array inside a class, a package or a procedure.
 - Expressions and List rows that mix a running simulation with a longer dataset showed wrong values or rows out of order.
 - Expression and compare rows kept the memory of the old run at a restart.
 - A full disk during the recording of waveforms is reported.

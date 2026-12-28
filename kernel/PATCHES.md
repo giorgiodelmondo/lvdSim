@@ -374,8 +374,15 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 313 | `3f7d0b772` (2026-12-28) | `let` expressions outside of assertions | src/vlog/vlog-parse.c, src/parse.h | `let1`, unit `let1` | local |
 | 314 | `e22759c6f` (2026-12-28) | `randcase` and `std::randomize` without constraints | src/vlog/vlog-parse.c, src/vpi/vpi-systf.c | `randcase1`, unit `randomize1` | local |
 | 315 | `0a9a1f4d0` (2026-12-28) | Test: variables of packages can be recorded and wake clocked processes (with `f5840494a`) | test/regress/wavelog4.sh | `wavelog4` | local |
+| 316 | `297bca4de` (2026-12-28) | The numbers and arguments of `let` expressions are copied with a syntax tree (stopped a build with assertions enabled) | src/object.c, src/vlog/vlog-node.c | `let1` | local |
+| 317 | `b7715804e` (2026-12-28) | Assertion failure in the entry of processes with a non-empty frame (builds with assertions enabled) | src/jit/jit-irgen.c | existing tests | local |
+| 318 | `96f197e44` (2026-12-28) | Runtime for dynamic arrays and queues: objects in the garbage collected heap, copied when they are changed | src/rt/varray.[ch], src/rt/defs.h, src/rt/model.c, src/jit/, src/mir/ | those of 319 | local |
+| 319 | `b2a664ede` (2026-12-28) | SystemVerilog queues, dynamic arrays in every place, array methods, arrays in `inside`, `%p`. The format of the library changes: analyse Verilog units again | src/vlog/, src/elab.c, src/vpi/ | `queue1` to `queue7`, `dynarr5`, `dynarr6`, `display20`, `real19`, `idle3`, unit `dynarr4` | local |
+| 320 | `9381db3dd` (2026-12-28) | Shell: `examine` shows dynamic arrays and queues | src/tcl/tcl-shell.c | `dynarr7` | local |
+| 321 | `7d2d005da` (2026-12-28) | Error for dynamic arrays and queues in streaming concatenations | src/vlog/vlog-sem.c | unit `dynarr4` | local |
+| 322 | `7e2eceb5c` (2026-12-28) | Shell: crash of `find objects -json` with dynamic arrays and queues, and no address as a value in the condition of `when` | src/tcl/tcl-shell.c | `dynarr7` | local |
 
-Rows 286 to 315 are for version 0.5; the library format is that of 0.4 so far. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 286 to 322 are for version 0.5; the library format changed with row 319. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

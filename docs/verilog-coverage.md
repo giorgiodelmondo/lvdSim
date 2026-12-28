@@ -176,7 +176,7 @@ No case became worse. New: `--`, edges of vectors, shifts with x/z, signed funct
 members of packed structs, `.name` and `.*`, defaults of input ports, variables on output ports, `always_comb` with enum literals, members,
 loops and `return`.
 
-Still not supported, with a clear message: unpacked unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
+Still not supported, with a clear message: unpacked unions. **Not reported: two drivers of one variable.** Most of
 the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths (corrected later), `wand`/`wor` (corrected later, see "Wired nets"), forms of `$readmem` and
 notifiers of timing checks (corrected in change set 279). x and z are not converted to 0 in two-state vectors above 64 bits.
 
@@ -306,9 +306,19 @@ An expression that is not an object has the type `logic` or `bit` with its size 
 has settled and is dropped when the procedure passes an event control or `wait` before that. The action must be one call of a subroutine; its arguments are
 evaluated together with the assertion. In a function of a package the report is immediate. `disable` does not drop reports.
 
-**Dynamic arrays.** `d = new[n]`, `new[n](e)`, `d.size()`, `d.delete()`, the array query functions, `type(d)`, assignment of the whole array (the elements are copied), `s ? d : e` and
-comparisons of two arrays work. A negative size stops the simulation. Reading or writing an element, `foreach`, patterns, arrays as arguments or members, arrays with several
-dimensions, the other methods and waiting for a change (`wait (d.size() == 2)`, `@(d)`) are errors with a clear message.
+**Dynamic arrays and queues.** `T d[]`, `T q[$]` and `T q[$:N]` with elements of any type except class objects, also nested, as members of structures and classes, arguments (also
+`ref`), results of functions and variables of packages. `new`, all queue methods, `$` as an index, slices, patterns, `{q, x}`, `foreach`, `==`, `s ? d : e`, copies to and from arrays of
+fixed size, and the methods of section 7.12 of the standard with and without `with`, also for arrays of fixed size. A read outside the bounds gives the default value; such a write is
+ignored with a warning. A copy costs nothing until one of the two is changed. `wait`, `@` and `always_comb` react to arrays declared in the module.
+
+Limits, each with a message:
+- Non-blocking assignment to an array or an element; streaming and casts between an array and its bits; comparison of structures that contain arrays; arrays in mailboxes.
+- Waiting for a change of an array in a procedure, a package, a class or a structure, or of an array of queues of fixed size (`always_comb` and `@*` only warn).
+- An array of another instance by its hierarchical name (`u1.q.size()`); parameters that are queues or dynamic arrays; `$bits` of these.
+- A method or an index straight after a call (`f(4).size()`, `q.max()[0]`): use a variable.
+- `insert` and `delete` while an element of the same array is passed by `ref` stop the simulation.
+- Not with a message: a change through a `ref` argument of a task that waits is only seen by waiting processes when the task ends.
+- `examine` shows a whole array, not one element, and no structures with arrays. `%p` does not format class objects, and in a format that is not a literal only single values.
 
 **`unique`, `unique0` and `priority`.** A `case` or `if` without a branch that matches (`unique`, `priority`) or with several (`unique`, `unique0`) gives a warning with the time, the
 place and the instance. The report waits until the time step has settled and is dropped when the procedure runs again before that, so changes in several delta cycles give no false
@@ -345,7 +355,7 @@ procedural `assign`, the assigned value does not come back until its expression 
 
 **Waveforms.** Vectors and integer types (`int`, `byte`, `time`...) are recorded as bits, `real` as a number, enumerations as the name of the value (or the bits when no
 name has it). Packed arrays, structures and unions are one vector; their members are not separate signals. An unpacked structure is a group with one signal for each
-member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailboxes, dynamic arrays and class objects are not recorded.
+member. Unpacked arrays need `--dump-arrays`. Strings, events, semaphores, mailboxes, dynamic arrays, queues and class objects are not recorded.
 
 **Preprocessor.** Macros in the arguments of other macros are expanded. `` `line `` changes `` `__LINE__ `` and `` `__FILE__ `` but not the place given in messages.
 `` `pragma `` is ignored. `` `include `` also searches the folder of the file that contains it.
@@ -416,12 +426,12 @@ evaluated when the design is loaded, only in the branches that are chosen, and p
 simulation does not start. The arguments must be constant; `$sformatf` is allowed. `%v`, `%u` and `%z` are not formatted there.
 
 What does not work:
-- An element of an array of `real` as a `ref` argument of a task, `inside` with reals, streaming with `with`, `foreach` over the characters of an element of an array of strings.
+- An element of an array of `real` as a `ref` argument of a task, streaming with `with`, `foreach` over the characters of an element of an array of strings.
 - Handles of classes and nets in packages; an initial value in a package that depends on itself.
 - `let` with typed arguments, or used from a package; `randomize` with constraints, of arrays or of elements.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
-- `const'` casts, `%p`, `$dumpports`, `$system`.
-- Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers, DPI.
+- `const'` casts, `$dumpports`, `$system`.
+- Unpacked unions, associative arrays, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers, DPI.
 - `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions: a message says so.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories.
