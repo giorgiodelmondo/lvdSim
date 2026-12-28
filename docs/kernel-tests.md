@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `9722dd320` (2026-12-28, change sets 171 to 262, version 0.3.1)
+
+Events at time zero, macros, expressions in hierarchical names, `release`, three state gates; 1834 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1716 ok, 118 skipped (`disabled on windows`), 0 failed | 1834 ok, 0 failed (the last commit changes only an error message; `macro6` and `ppargs1` run again) |
+| unit tests | not run (no fork support) | 1232 checks, 0 failures |
+
 ### Commit `4b6c1daa3` (2026-12-28, change sets 171 to 255, version 0.3)
 
 Delays of gates and primitives, compilation units with several files, pulse rejection; 1828 entries in `testlist.txt`.

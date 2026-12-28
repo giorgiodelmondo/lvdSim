@@ -311,6 +311,8 @@ line. A design that ends itself (`$finish`, `std.env.stop`, a failure) is not a 
 | `onerror {commands}` without `resume` | prints the error, runs the commands and ends with the error, exit status 1, also after `abort`. `quit -code n` in them gives the exit code; `quit -f` gives 0 unless a failure ended the simulation |
 | no `onerror` | ends with the error, exit status 1 |
 
+`onerror` is for errors of commands. A failure in the design (`$fatal`, an assertion with `severity failure`) ends the run but is not an error of the command: the commands of `onerror` do not run, the script goes on with the next command and the exit status is 1.
+
 - A script started with `do` takes over the `onbreak` and `onerror` of the script that runs it and can set its own. Commands taken over run once for an error, not once in each script.
 - When a process stops at a source line inside a loop or a procedure of the script, the script goes on with the command after the whole loop
   while the process is stopped; the rest of the loop runs when the run has ended. A warning says so. Conditions (`when`) do not have this limit.

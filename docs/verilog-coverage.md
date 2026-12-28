@@ -189,8 +189,8 @@ that the corrections matter inside the models.
   set from VHDL; wrap the primitive in Verilog.
 - Hierarchical references into generate blocks (`gen_rd_b.clkb_int`), `defparam`, arrays of gate instances, `min:typ:max` in timing checks and
   `$realtobits` were missing; change sets 15 to 21 add them (2026-11-14); rise/fall delays on continuous assignments and unknown delays
-  treated as zero followed (24, 25). Still missing: delays on gate instances and net
-  declarations (parsed and ignored), module path delays of `specify` blocks (parsed and dropped, so SDF `IOPATH` has no effect on Verilog
+  treated as zero followed (24, 25). Delays on gate instances
+  followed in change set 254. Still missing: module path delays of `specify` blocks (parsed and dropped, so SDF `IOPATH` has no effect on Verilog
   cells), `$width`, `$period`, `$skew`, `$nochange`.
 - An ANSI input port without a separate net declaration (`module m(input a); assign a = ...;`) cannot be driven inside the module
   ("'a' cannot be driven by continuous assignment"); declare it as `input a; wire a;`.
@@ -295,7 +295,7 @@ error in a function, and in `always_comb` only `<= #1` is accepted. The delay of
 **Programs.** A `program` can have ports, parameters, generate blocks, tasks, `initial` and `final` procedures; `always`, gates and instances in it are errors. Its
 procedures run in the reactive region: they see the values after the non-blocking assignments of the design. The simulation ends when the `initial` procedures of all
 programs have finished, also when modules are still active, and prints a note. `$exit` ends the program that calls it and has no effect in a module; it cannot be
-called in a function. Programs declared inside a module are not supported.
+called in a function. Programs can be declared inside a module.
 
 **The `type` operator.** `type(expression)` and `type(data type)` can stand wherever a type is allowed (declarations, ports, `typedef`, parameters, casts, results of functions) and
 in comparisons with another `type(...)`, `case (type(T))` and generate constructs. The expression is not evaluated. Types match as in the standard: `int` and
@@ -326,6 +326,10 @@ Processes that wait are served in the order of arrival, but a semaphore gives ke
 keys gets them at once, so `num()` after a `get` already includes its message. In a mailbox without a type, `try_get` returns -1 and `get` stops the simulation when the message has
 a type different from that of the variable; two-state and four-state vectors of the same size and sign are the same type. Assignment patterns as argument of `put` need their
 type (`item_t'{1, 2}`). `wait (m.num() > 0)` is an error: use `get` or `peek`. A null semaphore or mailbox stops the simulation with a message.
+
+**Time zero.** The first value of a net, of a variable with a continuous assignment and of the outputs of `always_comb` is an event for the procedures that wait for it,
+so `always @(posedge clk)` runs at time zero when the net `clk` starts with 1. A net that stays `x` and a variable with a value in its declaration give no event. `always_comb`
+runs once, after the `initial` and `always` procedures have started. An edge of a computed expression (`@(posedge (a & b))`) is not seen at time zero.
 
 **`force` and procedural `assign`.** They follow their expression until `release`, `deassign` or another `force` of the same object. The value is taken only once
 when the expression contains local variables or arguments of a task, or when the target has a variable index. After `release` of a variable that also has an active
@@ -404,8 +408,8 @@ What does not work:
 - `const'` casts, `%p`, `$dumpports`, `$system`.
 - Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
-- `$dumpvars` does not write memories. Wave files contain vectors of `logic`, `reg` and `integer`; objects of structure, enumeration, `typedef`
-  and two-state types are not written.
+- `$dumpvars` does not write memories.
+- MOS switches (`nmos`, `pmos`, `cmos` and the resistive ones), `tranif0`, `tranif1`, `extern`, `config` and the delay `1step`: a message says so.
 
 **Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an
 `assign` must not be written by a procedure. A conflict that is certain is an error at elaboration. When it depends on an index (a RAM with byte

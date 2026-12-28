@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
+### Added
+- Comments and new lines in the arguments of a macro, a comment that ends with a backslash in the text of a macro, and `` `include `NAME ``.
+- Any constant expression as index in a hierarchical name: `g[i-1].x` for a generate block, `u[N-1].y` for an instance in an array.
+- `foreach (m[i, ])` and assignment patterns for packed arrays with more than one dimension (`logic [1:0][3:0][7:0]`), also for one element of them.
+
+### Changed
+- The first value of a net, of a variable with a continuous assignment and of the outputs of `always_comb` is an event at time zero: `always @(posedge clk)` runs when `clk`
+  is a net that starts with 1. Variables with a value in their declaration give no event, as before. An `always_comb` runs once at time zero, after the `initial` and `always` procedures.
+- After `release`, a variable with a continuous assignment has the value of the assignment again and does not keep the forced value until the next change.
+- `nmos`, `pmos`, `cmos`, `tranif0`, `tranif1`, `extern`, `config` and `#1step` give a clear message that they are not supported.
+
+### Fixed
+- `parameter signed P = 0` lost its sign when it was set to an unsigned value.
+- `bufif0`, `bufif1`, `notif0` and `notif1` gave `z` instead of `x` when the control is `x` or `z`, and passed on `z` from the data input.
+- `!r` with a `real` was not a one-bit value in concatenations and comparisons.
+- Names in the expression of a modport port (`input .lo(d[3:0])`) were refused as not in the modport.
+- A file where an interface is declared after a module that uses it could be compiled only once ("depends on an obsolete version"); the same for files given in that order.
+- `` `__LINE__ `` in a macro was wrong when an argument contained another macro.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
