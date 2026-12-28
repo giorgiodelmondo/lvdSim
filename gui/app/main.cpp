@@ -288,6 +288,7 @@ int main(int argc, char** argv) {
             while (wait.elapsed() < 800)
                 QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         }
+        wv->finishDerivedRows();
         QImage img = w.grab().toImage();
         if (wv->renderBackend() == gui::WaveWidget::Backend::Gpu) {
             QPainter p(&img);

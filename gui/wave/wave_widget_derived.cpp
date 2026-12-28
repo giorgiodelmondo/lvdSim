@@ -9,6 +9,7 @@
 #include "wave/wave_widget.hpp"
 
 #include <QMenu>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,11 @@ std::string compareKey(const DisplayItem& item) {
     const std::string ref = item.members.size() > 0 ? item.members[0].path : std::string();
     const std::string test = item.members.size() > 1 ? item.members[1].path : std::string();
     return ref + '\n' + test + '\n' + std::to_string(item.tolerance);
+}
+
+/// Changes of a signal with `width` bits that are read in about a millisecond.
+std::size_t pieceFor(std::uint32_t width) {
+    return std::clamp<std::size_t>(std::size_t{1 << 17} / std::max<std::uint32_t>(width, 1), 16, 4096);
 }
 
 QString waveformName(const QString& dataset) {
@@ -88,37 +94,136 @@ void WaveWidget::populateDerivedMenu(QMenu* menu, int row) {
 
 void WaveWidget::dropDerivedCaches() {
     indexes_.clear();
-    busCache_.clear();
-    bitCache_.clear();
+    derived_.clear();
     exprCache_.clear();
     compareCache_.clear();
 }
 
 void WaveWidget::pruneDerivedCaches() {
-    auto forget = [&](const Signal* s) {
-        for (auto it = indexes_.begin(); it != indexes_.end();)
-            it = it->first.first == s ? indexes_.erase(it) : std::next(it);
-        for (auto it = bitCache_.begin(); it != bitCache_.end();)
-            it = it->first.first == s ? bitCache_.erase(it) : std::next(it);
-    };
-    for (auto it = exprCache_.begin(); it != exprCache_.end();) {
-        if (it->second.used) {
-            ++it;
-            continue;
-        }
-        if (it->second.signal)
-            forget(&it->second.signal->signal());
-        it = exprCache_.erase(it);
+    std::erase_if(derived_, [](const auto& entry) { return !entry.second.used; });
+    std::erase_if(indexes_, [this](const auto& entry) {
+        const Signal* signal = entry.first.first;
+        const auto shows = [signal](const Row& r) { return r.signal == signal || r.shown == signal; };
+        return !entry.second.used && !(entry.second.search && std::any_of(rows_.begin(), rows_.end(), shows));
+    });
+    std::erase_if(exprCache_, [](const auto& entry) { return !entry.second.used; });
+    std::erase_if(compareCache_, [](const auto& entry) { return !entry.second.used; });
+}
+
+const NumericIndex* WaveWidget::numericIndexFor(const Signal& signal, bool isSigned, bool forSearch) {
+    IndexEntry& e = indexes_[{&signal, isSigned}];
+    if (!e.index)
+        e.index = std::make_unique<NumericIndex>(NumericIndex::build(signal, isSigned));
+    (forSearch ? e.search : e.used) = true;
+    return e.index.get();
+}
+
+// ---- Bit rows and virtual buses ---------------------------------------------------------------------------
+
+WaveWidget::DerivedEntry& WaveWidget::bitsOf(const Signal& signal) {
+    DerivedEntry& e = derived_[{&signal, std::string()}];
+    if (!e.data) {
+        e.data = std::make_unique<SignalBits>(signal);
+        e.piece = pieceFor(signal.width());
     }
-    for (auto it = compareCache_.begin(); it != compareCache_.end();) {
-        if (it->second.used) {
-            ++it;
-            continue;
-        }
-        if (it->second.compare)
-            forget(&it->second.compare->differences());
-        it = compareCache_.erase(it);
+    e.used = true;
+    return e;
+}
+
+WaveWidget::DerivedEntry& WaveWidget::busOf(const std::vector<BusMember>& members) {
+    std::string key;
+    for (const BusMember& m : members)
+        key += m.path + '#' + std::to_string(m.bit) + '|';
+    DerivedEntry& e = derived_[{nullptr, key}];
+    if (!e.data) {
+        auto bus = std::make_unique<BusSignal>(space_, members);
+        e.piece = pieceFor(bus->width());
+        e.data = std::move(bus);
     }
+    e.used = true;
+    return e;
+}
+
+bool WaveWidget::buildDerived(int ms) {
+    std::vector<DerivedEntry*> open;
+    for (auto& [key, e] : derived_)
+        if (!e.data->complete())
+            open.push_back(&e);
+    if (open.empty())
+        return true;
+    std::rotate(open.begin(), open.begin() + static_cast<std::ptrdiff_t>(derivedTurn_++ % open.size()),
+                open.end());
+    QElapsedTimer clock;
+    clock.start();
+    for (std::size_t i = 0; !open.empty() && (ms < 0 || clock.elapsed() < ms);) {
+        open[i]->revision = ++derivedRevision_;
+        if (open[i]->data->update(open[i]->piece))
+            open.erase(open.begin() + static_cast<std::ptrdiff_t>(i));
+        else
+            ++i;
+        if (i >= open.size())
+            i = 0;
+    }
+    return open.empty();
+}
+
+void WaveWidget::showDerived() {
+    derivedShown_.start();
+    if (derived_.empty())
+        return;
+    for (Row& r : rows_) {
+        if (r.derived == nullptr)
+            continue;
+        r.dataEnd = std::min(r.waveEnd, r.derived->data->knownUntil());
+        r.revision = r.ownRevision * 31 + r.derived->revision;
+    }
+    for (auto& [key, e] : indexes_) // those of buses; the others have nothing new and cost nothing
+        e.index->update(*key.first);
+}
+
+void WaveWidget::continueDerived() {
+    const bool done = buildDerived(kDerivedBudgetMs);
+    if (!done)
+        derivedTimer_->start();
+    if (done || derivedShown_.elapsed() >= kDerivedShowMs) {
+        showDerived();
+        update();
+    }
+}
+
+bool WaveWidget::derivedRowsComplete() const {
+    return std::all_of(derived_.begin(), derived_.end(),
+                       [](const auto& entry) { return entry.second.data->complete(); });
+}
+
+std::size_t WaveWidget::derivedRowsBytes() const {
+    std::size_t n = 0;
+    for (const auto& [key, e] : derived_)
+        n += e.data->memoryBytes();
+    return n;
+}
+
+void WaveWidget::finishDerivedRows() {
+    if (derivedRowsComplete())
+        return;
+    buildDerived(-1);
+    derivedTimer_->stop();
+    showDerived();
+    update();
+}
+
+void WaveWidget::finishBusRows(const std::vector<int>& rows) {
+    bool changed = false;
+    for (const int i : rows) {
+        const Row& r = rows_[static_cast<std::size_t>(i)];
+        if (r.derived == nullptr || r.bit >= 0 || r.derived->data->complete())
+            continue;
+        r.derived->data->update();
+        r.derived->revision = ++derivedRevision_;
+        changed = true;
+    }
+    if (changed)
+        showDerived();
 }
 
 void WaveWidget::derivedRowsChanged() {

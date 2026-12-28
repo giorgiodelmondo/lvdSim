@@ -9,6 +9,7 @@
 #include "wave/wave_export.hpp"
 
 #include <lvdwave/compare.hpp>
+#include <lvdwave/derived_signals.hpp>
 #include <lvdwave/display_edit.hpp>
 #include <lvdwave/display_model.hpp>
 #include <lvdwave/expression.hpp>
@@ -205,6 +206,14 @@ public:
     /// zooms or pans, the view keeps fitting the whole run; afterwards it only follows the end if it was
     /// showing the end.
     void dataChanged();
+    /// Bit rows and virtual buses are built from the changes of their signals, a piece at a time: a new row
+    /// of a long run fills up from the left while the window stays usable. This builds them to the end at
+    /// once. Pictures and searches do it by themselves.
+    void finishDerivedRows();
+    /// False while a bit row or a virtual bus is being built.
+    bool derivedRowsComplete() const;
+    /// Memory of the bit rows and virtual buses.
+    std::size_t derivedRowsBytes() const;
     bool autoFit() const noexcept { return autoFit_; }
     /// What `add wave` does: adds the matching signals (patterns may name a dataset: `ref:/tb/*`), an
     /// expression row (-expr) or compare rows (-compare). Returns how many rows were added; when none,
@@ -661,6 +670,19 @@ private:
     static constexpr int kBandHeight = 18;
     static constexpr int kRowsTop = kRulerHeight + kBandHeight;
     static constexpr int kRowHeight = 22;
+    // Building derived rows: the time for one piece, the pause for the events of the window after it, and how
+    // often the rows are drawn meanwhile (that costs time too)
+    static constexpr int kDerivedBudgetMs = 20;
+    static constexpr int kDerivedPauseMs = 5;
+    static constexpr int kDerivedShowMs = 100;
+
+    /// The bits of a signal or a virtual bus, kept while a row shows them.
+    struct DerivedEntry {
+        std::unique_ptr<lvd::wave::DerivedSignals> data;
+        std::size_t piece = 0;      ///< source changes to read before another entry has its turn
+        std::uint64_t revision = 0; ///< another one, never used before, when the signals change
+        bool used = false;
+    };
 
     struct Row {
         lvd::wave::DisplayItem* item = nullptr;
@@ -674,9 +696,14 @@ private:
         std::uint64_t revision = 0;
         const void* cacheKey = nullptr;
         const lvd::wave::Signal* signal = nullptr; ///< the data of signal, expression and compare rows
+        const lvd::wave::Signal* shown = nullptr;  ///< what the source reads: `signal`, a bit of it or a bus
+        DerivedEntry* derived = nullptr;           ///< owns `shown` in bit and bus rows
         QString error;                             ///< why there is no data
         /// End of the waveform(s) the row's data comes from: the last value is held up to here only.
+        /// Earlier while a derived row is being built.
         Time dataEnd = std::numeric_limits<Time>::max();
+        Time waveEnd = 0;              ///< dataEnd of the complete row
+        std::uint64_t ownRevision = 0; ///< revision without the progress of a derived row
     };
 
     /// A selected row: an item by id (survives every edit) and the bit of a per-bit row, -1 for the item
@@ -708,7 +735,19 @@ private:
     void addGroupTargets(QMenu* menu, const std::vector<ItemId>& ids);
 
     void rebuildRows();
-    const lvd::wave::NumericIndex* numericIndexFor(const lvd::wave::Signal& signal, bool isSigned);
+    /// The index of a signal, kept while an analog row uses it or, for a search, while a row shows the
+    /// signal.
+    const lvd::wave::NumericIndex* numericIndexFor(const lvd::wave::Signal& signal, bool isSigned,
+                                                   bool forSearch = false);
+    DerivedEntry& bitsOf(const lvd::wave::Signal& signal);
+    DerivedEntry& busOf(const std::vector<lvd::wave::BusMember>& members);
+    /// Goes on with the incomplete derived rows, all of them in turn, for about `ms` milliseconds (negative:
+    /// to the end). True if none is left.
+    bool buildDerived(int ms);
+    void continueDerived(); ///< the next piece, from the timer
+    void showDerived();     ///< brings indexes, ends and tile keys of the rows up to date
+    void finishBusRows(const std::vector<int>& rows);
+    lvd::wave::SearchTarget searchTarget(const Row& row) const;
     /// The expression and compare results of an item, built on first use and kept while a row shows them.
     const lvd::wave::Signal* expressionSignal(const lvd::wave::DisplayItem& item, QString* error,
                                               Time* dataEnd = nullptr);
@@ -820,9 +859,18 @@ private:
     std::vector<ItemId> dragIds_;
     RowDropTarget dropTarget_;
     lvd::wave::WaveSpace space_; ///< store_ plus the datasets: resolves every path of the rows
-    std::map<std::pair<const lvd::wave::Signal*, bool>, std::unique_ptr<lvd::wave::NumericIndex>> indexes_;
-    std::map<std::string, std::shared_ptr<RowSource>> busCache_;
-    std::map<std::pair<const lvd::wave::Signal*, int>, std::shared_ptr<RowSource>> bitCache_;
+    struct IndexEntry {
+        std::unique_ptr<lvd::wave::NumericIndex> index;
+        bool used = false;   ///< by an analog row
+        bool search = false; ///< made for a search
+    };
+    std::map<std::pair<const lvd::wave::Signal*, bool>, IndexEntry> indexes_; ///< by signal and signedness
+    /// By signal (its bits) or by members (a bus, without a signal).
+    std::map<std::pair<const lvd::wave::Signal*, std::string>, DerivedEntry> derived_;
+    std::uint64_t derivedRevision_ = 0; ///< the last DerivedEntry::revision given
+    std::size_t derivedTurn_ = 0;       ///< the entry that goes first changes, so that none waits for another
+    QTimer* derivedTimer_ = nullptr;    ///< runs while derived rows are incomplete
+    QElapsedTimer derivedShown_;        ///< since the last showDerived()
     struct ExprEntry {
         std::unique_ptr<lvd::wave::ExpressionSignal> signal;
         QString error;

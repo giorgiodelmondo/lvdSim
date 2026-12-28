@@ -16,19 +16,6 @@ using namespace lvd::wave;
 
 namespace {
 
-/// A virtual bus row as a libwave bits sequence.
-class BusBits final : public BitsSequence {
-public:
-    explicit BusBits(const BusSource& bus)
-        : bus_(bus) {}
-    std::size_t count() const override { return bus_.count(); }
-    Time time(std::size_t change) const override { return bus_.time(change); }
-    std::string bits(std::size_t change) const override { return bus_.bits(change); }
-
-private:
-    const BusSource& bus_;
-};
-
 /// Start of a search from a cursor at time t (a cursor may sit between two integer times): forward searches
 /// look strictly after floor(t), backward ones strictly before ceil(t), so an edge exactly under the cursor
 /// is skipped either way.
@@ -67,6 +54,13 @@ std::vector<int> WaveWidget::searchRows() const {
     return out;
 }
 
+SearchTarget WaveWidget::searchTarget(const Row& r) const {
+    // A bit row has fewer changes than its vector, once it is built
+    if (r.shown != nullptr && (r.bit < 0 || r.derived->data->complete()))
+        return {r.shown, -1};
+    return {r.signal, r.bit};
+}
+
 double WaveWidget::snapToEdge(double t) const {
     if (!store_)
         return t;
@@ -92,15 +86,9 @@ double WaveWidget::snapToEdge(double t) const {
     };
     for (int i : searchRows()) {
         const Row& r = rows_[static_cast<std::size_t>(i)];
-        if (r.signal != nullptr) {
-            const SearchTarget target{r.signal, r.bit};
-            consider(findEdge(target, fwdFrom, SearchDirection::Forward));
-            consider(findEdge(target, bwdFrom, SearchDirection::Backward));
-        } else if (const auto* bus = dynamic_cast<const BusSource*>(r.source.get())) {
-            const BusBits bits(*bus);
-            consider(findEdge(bits, fwdFrom, SearchDirection::Forward));
-            consider(findEdge(bits, bwdFrom, SearchDirection::Backward));
-        }
+        const SearchTarget target = searchTarget(r); // a bus that is being built: as far as it is drawn
+        consider(findEdge(target, fwdFrom, SearchDirection::Forward));
+        consider(findEdge(target, bwdFrom, SearchDirection::Backward));
     }
     return found ? best : t;
 }
@@ -155,6 +143,8 @@ bool WaveWidget::jumpToEdge(int dir, EdgeKind kind) {
         for (int i = 0; i < rowCount(); ++i)
             if (rows_[static_cast<std::size_t>(i)].source && rows_[static_cast<std::size_t>(i)].bit < 0)
                 rows.push_back(i);
+    if (kind == EdgeKind::Any)
+        finishBusRows(rows);
 
     const auto cursor = activeCursorTime();
     const std::optional<double> ref = cursor ? cursor : std::optional<double>(view_.startTime);
@@ -166,18 +156,12 @@ bool WaveWidget::jumpToEdge(int dir, EdgeKind kind) {
     for (int i : rows) {
         const Row& r = rows_[static_cast<std::size_t>(i)];
         std::optional<Time> hit;
-        const Signal* data = r.signal; // per-bit rows carry the data of their vector
-        if (data != nullptr) {
-            const Signal& s = *data;
-            const bool singleBit = s.kind() == SignalKind::Logic && (r.bit >= 0 || s.width() == 1);
-            if (kind != EdgeKind::Any && !singleBit)
-                continue;
+        const SearchTarget target = searchTarget(r);
+        const bool singleBit = r.signal != nullptr && r.signal->kind() == SignalKind::Logic &&
+                               (r.bit >= 0 || r.signal->width() == 1);
+        if (target.signal != nullptr && (kind == EdgeKind::Any || singleBit)) {
             anyUsable = true;
-            hit = findEdge(SearchTarget{&s, r.bit}, from, sd, kind);
-        } else if (const auto* bus = dynamic_cast<const BusSource*>(r.source.get());
-                   bus && kind == EdgeKind::Any) {
-            anyUsable = true;
-            hit = findEdge(BusBits(*bus), from, sd);
+            hit = findEdge(target, from, sd, kind);
         }
         if (better(hit, best, dir))
             best = hit;
@@ -216,6 +200,7 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
         emit navigationMessage(res.message);
         return res;
     }
+    finishBusRows(rows);
     const bool crossing = spec.condition == SearchCondition::CrossRising ||
                           spec.condition == SearchCondition::CrossFalling ||
                           spec.condition == SearchCondition::CrossEither;
@@ -234,25 +219,21 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
     struct Prepared {
         int row;
         ValueQuery query;
-        const Signal* signal = nullptr;
-        int bit = -1;
-        const BusSource* bus = nullptr;
+        SearchTarget target;
         const NumericIndex* index = nullptr;
     };
     std::vector<Prepared> prepared;
     QStringList skipped;
     for (int i : rows) {
         const Row& r = rows_[static_cast<std::size_t>(i)];
-        Prepared p{i, {}, nullptr, -1, nullptr, nullptr};
+        Prepared p{i, {}, searchTarget(r), nullptr};
         p.query.condition = spec.condition;
         SignalKind kind = SignalKind::Logic;
         std::uint32_t width = 1;
         const Signal* data = r.signal;
         if (data != nullptr) {
-            p.signal = data;
-            p.bit = r.bit;
-            kind = p.signal->kind();
-            width = r.bit >= 0 ? 1u : p.signal->width();
+            kind = data->kind();
+            width = r.bit >= 0 ? 1u : data->width();
             if (crossing) {
                 if (!rowIsNumeric(i)) {
                     skipped << QString::fromStdString(nameOf(r)) + tr(" (not numeric)");
@@ -261,16 +242,15 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
                 p.query.threshold = std::ldexp(threshold, fractionBits(r.item->radix));
                 p.query.isSigned = baseRadix(r.item->radix) == Radix::Signed ||
                                    (r.item->analog.enabled && r.item->analog.isSigned);
-                p.index = numericIndexFor(*data, p.query.isSigned);
+                p.index = numericIndexFor(*data, p.query.isSigned, true);
             }
-        } else if (const auto* bus = dynamic_cast<const BusSource*>(r.source.get())) {
-            if (crossing || bus->count() == 0) {
+        } else if (r.shown != nullptr) { // a virtual bus
+            if (crossing || r.shown->changeCount() == 0) {
                 skipped << QString::fromStdString(nameOf(r)) +
                                (crossing ? tr(" (not numeric)") : tr(" (no data)"));
                 continue;
             }
-            p.bus = bus;
-            width = static_cast<std::uint32_t>(bus->bits(0).size());
+            width = r.shown->width();
         } else {
             continue;
         }
@@ -295,10 +275,7 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
         std::optional<Time> best;
         int bestRow = -1;
         for (const Prepared& p : prepared) {
-            const std::optional<Time> hit =
-                p.bus != nullptr
-                    ? lvd::wave::findValue(BusBits(*p.bus), p.query, from, sd)
-                    : lvd::wave::findValue(SearchTarget{p.signal, p.bit}, p.query, from, sd, p.index);
+            const std::optional<Time> hit = lvd::wave::findValue(p.target, p.query, from, sd, p.index);
             if (better(hit, best, dir)) {
                 best = hit;
                 bestRow = p.row;

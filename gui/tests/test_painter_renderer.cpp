@@ -2,6 +2,8 @@
 #include "wave/painter_renderer.hpp"
 #include "wave/tile_cache.hpp"
 
+#include <lvdwave/derived_signals.hpp>
+
 #include <QtTest>
 
 using namespace lvd::gui;
@@ -251,7 +253,9 @@ private slots:
         WaveSpace space;
         space.setCurrent(
             std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), &st)); // not owned
-        BusSource bus(space, {"top.a", "top.b"});
+        BusSignal signal(space, {"top.a", "top.b"});
+        signal.update();
+        SignalSource bus(signal.signal(), nullptr, false, true);
         QCOMPARE(bus.count(), std::size_t{3}); // union of times 0, 50, 100
         QCOMPARE(bus.time(1), Time{50});
         QCOMPARE(QString::fromStdString(bus.text(1, Radix::Hex)), QString("0A"));

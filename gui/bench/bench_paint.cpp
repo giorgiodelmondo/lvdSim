@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Paint benchmark for the wave widget on a large synthetic in-memory trace.
 // Usage: bench_paint [signals] [changes_total] [width] [height] [varied]
-// "varied" gives the rows many different heights (14 .. 103 px, analog rows too) to compare with the uniform default.
+//        bench_paint live [changes]
+// "varied" gives the rows many different heights (14 .. 103 px, analog rows too) to compare with the uniform
+// default.
 #include "rhi/gpu_wave_renderer.hpp"
 #include "wave/painter_renderer.hpp"
 #include "wave/wave_widget.hpp"
 
+#include <lvdwave/derived_signals.hpp>
+
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 
 #include <cstdio>
 #include <cstdlib>
@@ -23,10 +29,92 @@ double msSince(const QElapsedTimer& t) { return static_cast<double>(t.nsecsElaps
 
 }  // namespace
 
+// A run that goes on with bit rows and virtual buses in the window: what one poll costs after `n` changes of
+// a clock and a 32 bit vector, and how long the window is blocked when the rows are added late.
+static int benchLive(std::size_t n) {
+    auto store = std::make_shared<WaveStore>();
+    const ScopeId top = store->addScope(kRootScope, "top");
+    Signal& clk = store->mutableSignal(store->addSignal(top, "clk", SignalKind::Logic, 1));
+    Signal& v = store->mutableSignal(store->addSignal(top, "v", SignalKind::Logic, 32));
+    std::mt19937_64 rng(1);
+    std::uint64_t at = 0;
+    const auto grow = [&](std::size_t changes) {
+        char bits[33] = {};
+        for (std::size_t k = 0; k < changes; ++k, ++at) {
+            const std::uint64_t x = rng();
+            for (int b = 0; b < 32; ++b)
+                bits[31 - b] = ((x >> b) & 1) ? '1' : '0';
+            v.appendLogic(at * 10000, bits);
+            clk.appendLogic(at * 10000, at & 1 ? "1" : "0");
+        }
+        store->extendTimeRange(0);
+        store->extendTimeRange(at * 10000);
+    };
+    grow(n);
+    std::printf("live run, %zu changes per signal, 1920 x 1080\n", n);
+    std::printf("%-26s %12s %12s %14s %12s %10s\n", "row", "add: block", "complete", "poll +20000",
+                "its paint", "memory");
+    std::vector<BusMember> bits;
+    for (int b = 31; b >= 0; --b)
+        bits.emplace_back("top.v", b);
+    for (int what = 0; what < 4; ++what) {
+        DisplayModel m;
+        const char* name = "";
+        if (what == 0) {
+            name = "vector (for comparison)";
+            m.root().children.push_back(DisplayModel::makeSignal("top.v", Radix::Hex));
+        } else if (what == 1) {
+            name = "vector with 32 bit rows";
+            m.root().children.push_back(DisplayModel::makeSignal("top.v", Radix::Hex));
+            m.root().children.back().showBits = true;
+        } else {
+            name = what == 2 ? "bus of the 32 bits" : "analog bus, clock + vector";
+            m.root().children.push_back(DisplayModel::makeBus(
+                "bus", what == 2 ? bits : std::vector<BusMember>{"top.clk", "top.v"}, Radix::Hex));
+            m.root().children.back().analog.enabled = what == 3;
+        }
+        WaveWidget w;
+        w.resize(1920, 1080);
+        w.setStore(store);
+        QElapsedTimer t;
+        t.start();
+        w.setDisplayModel(std::move(m));
+        const double block = msSince(t);
+        if (!w.derivedRowsComplete()) {
+            QEventLoop loop;
+            QTimer check;
+            QObject::connect(&check, &QTimer::timeout, &loop, [&] {
+                if (w.derivedRowsComplete())
+                    loop.quit();
+            });
+            check.start(5);
+            loop.exec();
+        }
+        const double complete = msSince(t);
+        w.grab();
+        double poll = 0, paint = 0;
+        constexpr int kPolls = 5;
+        for (int i = 0; i < kPolls; ++i) {
+            grow(20000);
+            t.restart();
+            w.dataChanged();
+            poll += msSince(t) / kPolls;
+            t.restart();
+            w.grab();
+            paint += msSince(t) / kPolls;
+        }
+        std::printf("%-26s %9.1f ms %9.1f ms %11.1f ms %9.1f ms %7.1f MB\n", name, block, complete, poll,
+                    paint, static_cast<double>(w.derivedRowsBytes()) / 1e6);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
 
+    if (argc > 1 && std::string(argv[1]) == "live")
+        return benchLive(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 10000000ull);
     const int nsig = argc > 1 ? std::atoi(argv[1]) : 300;
     const std::uint64_t total = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 10000000ull;
     const int width = argc > 3 ? std::atoi(argv[3]) : 1920;
@@ -137,11 +225,12 @@ int main(int argc, char** argv) {
         members.emplace_back("top.s1");
         QElapsedTimer bt;
         bt.start();
-        const BusSource plain(space, members);
+        BusSignal bus(space, members);
+        bus.update();
         const double plainMs = msSince(bt);
-        bt.restart();
-        const BusSource analog(space, members, true);
+        const NumericIndex index = NumericIndex::build(bus.signal());
         const double analogMs = msSince(bt);
+        const SignalSource analog(bus.signal(), &index, true, true);
         PainterRenderer pr;
         TileRequest q;
         q.source = &analog;

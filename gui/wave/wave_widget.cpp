@@ -185,6 +185,10 @@ WaveWidget::WaveWidget(QWidget* parent)
         if (autoScrollStep() != 0)
             updateRowDrag(lastMouse_);
     });
+    derivedTimer_ = new QTimer(this);
+    derivedTimer_->setSingleShot(true);
+    derivedTimer_->setInterval(kDerivedPauseMs);
+    connect(derivedTimer_, &QTimer::timeout, this, [this] { continueDerived(); });
 }
 
 WaveWidget::~WaveWidget() = default;
@@ -506,16 +510,6 @@ bool hasAnalogView(const DisplayItem& it) {
 }
 } // namespace
 
-const NumericIndex* WaveWidget::numericIndexFor(const Signal& signal, bool isSigned) {
-    auto key = std::make_pair(&signal, isSigned);
-    auto it = indexes_.find(key);
-    if (it == indexes_.end()) {
-        auto idx = std::make_unique<NumericIndex>(NumericIndex::build(signal, isSigned));
-        it = indexes_.emplace(key, std::move(idx)).first;
-    }
-    return it->second.get();
-}
-
 Time WaveWidget::spanEnd() const {
     return space_.endTime();
 }
@@ -525,6 +519,10 @@ void WaveWidget::rebuildRows() {
     for (auto& [key, e] : exprCache_)
         e.used = false;
     for (auto& [key, e] : compareCache_)
+        e.used = false;
+    for (auto& [key, e] : derived_)
+        e.used = false;
+    for (auto& [key, e] : indexes_)
         e.used = false;
     int y = 0;
     auto push = [&](Row r) {
@@ -556,7 +554,7 @@ void WaveWidget::rebuildRows() {
         rev = fnv(rev, static_cast<std::uint64_t>(it.analog.interpolation));
         rev = fnv(rev, analogSigned(it));
         rev = fnv(rev, it.color ? (*it.color | 0x1000000u) : 0u);
-        r.revision = rev;
+        r.revision = r.ownRevision = rev;
         r.cacheKey = identityKey(it.id, -1);
 
         const Signal* data = nullptr;
@@ -583,27 +581,24 @@ void WaveWidget::rebuildRows() {
         }
         if (r.dataEnd == std::numeric_limits<Time>::max() && store_)
             r.dataEnd = store_->endTime();
+        r.waveEnd = r.dataEnd;
         if (data != nullptr) {
             const bool analog = it.analog.enabled && it.kind != ItemKind::Compare;
             const NumericIndex* idx = analog ? numericIndexFor(*data, analogSigned(it)) : nullptr;
             r.source = std::make_shared<SignalSource>(*data, idx, analog);
-            r.signal = data;
+            r.signal = r.shown = data;
             r.expandable =
                 it.kind != ItemKind::Compare && data->kind() == SignalKind::Logic && data->width() > 1;
         }
         if (it.kind == ItemKind::VirtualBus) {
-            const bool analog = it.analog.enabled;
-            const bool isSigned = analogSigned(it);
-            std::string key = std::to_string(storeRevision_);
-            key += analog ? (isSigned ? "|as" : "|au") : "|b";
-            for (const BusMember& m : it.members)
-                key += '|' + m.path + '#' + std::to_string(m.bit);
-            auto found = busCache_.find(key);
-            if (found == busCache_.end())
-                found =
-                    busCache_.emplace(key, std::make_shared<BusSource>(space_, it.members, analog, isSigned))
-                        .first;
-            r.source = found->second;
+            DerivedEntry& e = busOf(it.members);
+            const auto& bus = static_cast<const BusSignal&>(*e.data);
+            // More than 64 bits have no number, as for a vector
+            const bool analog = it.analog.enabled && bus.width() >= 1 && bus.width() <= 64;
+            const NumericIndex* idx = analog ? numericIndexFor(bus.signal(), analogSigned(it)) : nullptr;
+            r.source = std::make_shared<SignalSource>(bus.signal(), idx, analog, true);
+            r.shown = &bus.signal();
+            r.derived = &e;
         }
 
         r.style.autoRange = it.analog.autoRange;
@@ -619,25 +614,26 @@ void WaveWidget::rebuildRows() {
         push(std::move(r));
 
         if (it.showBits && data != nullptr && parent.expandable) {
-            const std::uint32_t width = data->width();
-            for (std::uint32_t b = width; b-- > 0;) {
+            DerivedEntry& e = bitsOf(*data);
+            for (std::uint32_t b = data->width(); b-- > 0;) {
+                const Signal& bit = static_cast<const SignalBits&>(*e.data).bit(b);
                 Row br = parent;
                 br.bit = static_cast<int>(b);
                 br.depth = parent.depth + 1;
                 br.expandable = false;
-                br.revision = fnv(parent.revision, b + 1);
-
-                auto key = std::make_pair(data, static_cast<int>(b));
-                auto found = bitCache_.find(key);
-                if (found == bitCache_.end())
-                    found = bitCache_.emplace(key, std::make_shared<BitSource>(*data, b)).first;
-                br.source = found->second;
+                br.revision = br.ownRevision = fnv(parent.revision, b + 1);
+                br.source = std::make_shared<SignalSource>(bit, nullptr, false);
+                br.shown = &bit;
+                br.derived = &e;
                 br.cacheKey = identityKey(it.id, br.bit);
                 push(std::move(br));
             }
         }
     }
     pruneDerivedCaches();
+    if (!buildDerived(kDerivedBudgetMs))
+        derivedTimer_->start();
+    showDerived();
     updateScrollBar();
     if (editor_ != nullptr)
         positionEditor();
@@ -941,6 +937,7 @@ bool WaveWidget::showAnalogSettings(int row) {
             primary = i;
     if (primary < 0)
         return false;
+    finishDerivedRows(); // the dialog starts with the range of the data
 
     const AnalogSettings& a = rows_[static_cast<std::size_t>(primary)].item->analog;
     AnalogSettingsInput in;
@@ -2128,8 +2125,6 @@ void WaveWidget::dataChanged() {
         canvas_->requestCacheClear();
     ++storeRevision_; // makes every cached tile unreachable
     cache_.clear();
-    busCache_.clear();
-    bitCache_.clear();
     // Expression and compare rows follow the run incrementally: only the new changes are read.
     for (auto& [key, e] : exprCache_)
         if (e.signal)
@@ -2141,8 +2136,8 @@ void WaveWidget::dataChanged() {
             e.compare->update(std::min(space_.endTimeOf(std::string_view(key).substr(0, nl)),
                                        space_.endTimeOf(std::string_view(key).substr(nl + 1, nl2 - nl - 1))));
         }
-    for (auto& [key, idx] : indexes_)
-        idx->update(*key.first);
+    for (auto& [key, e] : indexes_)
+        e.index->update(*key.first);
 
     view_.widthPx = waveWidth();
     const double end = static_cast<double>(store_->endTime());
@@ -2345,6 +2340,7 @@ GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
 }
 
 QImage WaveWidget::snapshot() {
+    finishDerivedRows();
     // The overlay is painted separately below, above the GPU image, so keep it out of the plain grab.
     const bool overlayShown = overlay_ != nullptr && overlay_->isVisible();
     if (overlayShown)

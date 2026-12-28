@@ -7,6 +7,7 @@
 #include "wave/tile_geometry.hpp"
 #include "wave/wave_widget.hpp"
 
+#include <lvdwave/derived_signals.hpp>
 #include <lvdwave/wave_commands.hpp>
 
 #include <QPainter>
@@ -51,6 +52,20 @@ std::shared_ptr<WaveStore> makeStore(Time until) {
     }
     return st;
 }
+
+/// A virtual bus as its row draws it.
+struct Bus {
+    BusSignal bus;
+    NumericIndex index;
+    std::unique_ptr<SignalSource> source;
+
+    Bus(const WaveSpace& space, const std::vector<BusMember>& members, bool isSigned = false)
+        : bus(space, members) {
+        bus.update();
+        index = NumericIndex::build(bus.signal(), isSigned);
+        source = std::make_unique<SignalSource>(bus.signal(), &index, true, true);
+    }
+};
 
 TileRequest request(const RowSource& src, double tpp, long long tile, bool linear) {
     TileRequest r;
@@ -151,9 +166,10 @@ private slots:
         for (bool isSigned : {false, true}) {
             const NumericIndex vec = NumericIndex::build(cnt, isSigned);
             for (const auto& members : memberSets()) {
-                BusSource bus(space, members, true, isSigned);
+                const Bus b4(space, members, isSigned);
+                const RowSource& bus = *b4.source;
                 QCOMPARE(bus.waveClass(), WaveClass::Analog);
-                QCOMPARE(bus.width(), 4u);
+                QCOMPARE(b4.bus.width(), 4u);
                 QVERIFY(bus.numeric() != nullptr && bus.numeric()->valid());
                 QCOMPARE(bus.count(), cnt.changeCount());
                 for (std::size_t i = 0; i < bus.count(); ++i) {
@@ -162,7 +178,7 @@ private slots:
                     QVERIFY2((std::isnan(a) && std::isnan(b)) || a == b,
                              qPrintable(QString("change %1: bus %2, vector %3").arg(i).arg(a).arg(b)));
                     // the same number as the bus's own text
-                    const double fromBits = numericValueOfBits(bus.bits(i), isSigned);
+                    const double fromBits = numericValueOfBits(b4.bus.signal().bits(i), isSigned);
                     QVERIFY((std::isnan(a) && std::isnan(fromBits)) || a == fromBits);
                 }
                 const MinMax r = bus.numeric()->range(0, bus.count());
@@ -176,20 +192,30 @@ private slots:
         auto st = makeStore(100);
         WaveSpace space;
         space.setCurrent(st);
-        BusSource bus(space, memberSets()[0]);
-        QCOMPARE(bus.waveClass(), WaveClass::Bus);
-        QVERIFY(bus.numeric() == nullptr);
-        // more than 64 bits: no numeric view, as for a vector
-        std::vector<BusMember> wide;
-        for (int i = 0; i < 17; ++i)
-            wide.emplace_back("top.cnt");
-        BusSource w(space, wide, true);
-        QCOMPARE(w.width(), 68u);
-        QCOMPARE(w.waveClass(), WaveClass::Bus);
+        BusSignal bus(space, memberSets()[0]);
+        bus.update();
+        SignalSource plain(bus.signal(), nullptr, false, true);
+        QCOMPARE(plain.waveClass(), WaveClass::Bus);
+        QVERIFY(plain.numeric() == nullptr);
+        // one bit too
+        BusSignal one(space, {"top.b0"});
+        QCOMPARE(SignalSource(one.signal(), nullptr, false, true).waveClass(), WaveClass::Bus);
         // a missing member reads as U: no value anywhere, but still analog
-        BusSource missing(space, {"top.nope", "top.b0"}, true);
-        QCOMPARE(missing.waveClass(), WaveClass::Analog);
-        QVERIFY(missing.numeric()->range(0, missing.count()).empty());
+        const Bus missing(space, {"top.nope", "top.b0"});
+        QCOMPARE(missing.source->waveClass(), WaveClass::Analog);
+        QVERIFY(missing.index.range(0, missing.index.size()).empty());
+        // more than 64 bits: no numeric view, as for a vector
+        WaveWidget w;
+        w.setStore(st);
+        DisplayModel m;
+        for (const std::size_t n : {16u, 17u}) {
+            m.root().children.push_back(
+                DisplayModel::makeBus("wide", std::vector<BusMember>(n, "top.cnt"), Radix::Hex));
+            m.root().children.back().analog.enabled = true;
+        }
+        w.setDisplayModel(m);
+        QCOMPARE(w.rowClass(0), WaveClass::Analog);
+        QCOMPARE(w.rowClass(1), WaveClass::Bus);
     }
 
     void tilesMatchTheVectorAtEveryZoom() {
@@ -206,7 +232,8 @@ private slots:
             const NumericIndex idx = NumericIndex::build(*space.findPath("top.cnt"), isSigned);
             SignalSource vec(*space.findPath("top.cnt"), &idx, true);
             for (const auto& members : memberSets()) {
-                BusSource bus(space, members, true, isSigned);
+                const Bus made(space, members, isSigned);
+                const RowSource& bus = *made.source;
                 for (bool linear : {false, true}) {
                     for (double tpp : {0.25, 1.0, 3.0, 16.0, 64.0}) {
                         for (long long tile : {0LL, 1LL, 3LL}) {

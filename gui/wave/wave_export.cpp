@@ -191,6 +191,7 @@ std::unique_ptr<WaveWidget> WaveWidget::exportCopy(const WaveExportOptions& o, Q
     };
     recolour(m.root());
     w.setDisplayModel(std::move(m));
+    w.finishDerivedRows();
     w.events_ = events_;
     w.cursors_ = cursors_;
     w.cursorInfo_ = cursorInfo_;

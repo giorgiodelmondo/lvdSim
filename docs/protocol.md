@@ -33,7 +33,13 @@ Change set 42 (2026-11-14, pull request 10) adds `describe -location` (source lo
   is no "simulate, write a file, load it" step. The whole design is streamed, so `add wave` only chooses rows.
 - Storage: `Signal` keeps the newest changes in plain arrays and seals every 1024 (fewer for wide signals) into a compact block that can
   be read at any position without unpacking (`libwave/src/change_block.hpp`). `BlockArena` keeps the blocks on the heap up to a limit
-  (2 GB, `LVDSIM_WAVE_MEMORY` in MB) and then in mapped temporary files.
+  (2 GB, `LVDSIM_WAVE_MEMORY` in MB) and then in mapped temporary files, which grow with the arena from 1 MB to 64 MB each.
+- Rows made from other signals (expressions, compare rows, the bits of a vector, virtual buses) are signals in the same compact
+  form, with only the changes of their own value. They remember how far they have read, so a poll costs its new changes. Bits and
+  buses are in `libwave/include/lvdwave/derived_signals.hpp`: all bits of a vector come from one pass and share an arena; a bus has one
+  change per time step in which its value differs, and when a poll ended inside a time step the next one replaces that change.
+  `WaveWidget` builds them in pieces of 20 ms, so a row added late in a long run fills up from the left; nothing is drawn after the part
+  that is known. Pictures and searches wait for the end. A row that goes away gives its memory back.
 - The GUI is the only reader of the stream: `LiveReader::setReleaseRead` turns the parts already read into holes of the file (NTFS sparse
   file, `fallocate` on Linux), in steps of 64 MB. The size of the file does not change.
 - FST is not read while it is being written (the file is complete only when it is closed). FST is used for saving a trace in
@@ -80,7 +86,7 @@ and the new run. The handles are shifted so that a reader that does not know `R`
 `LiveReader` (lvdsim) checks that `base` is the previous base plus the number of handles (else the record is a bad line and nothing
 changes), clears every value of the store with `WaveStore::clearValues()` (scopes, signals, aliases and their ids stay, so rows of the wave
 window and references stay valid) and sets `PollResult::restarted`. Every `Signal` has a `generation()` that `clearChanges()` increments;
-`NumericIndex`, `ExpressionSignal`, `SignalCompare`, `ListIndex` and `MemoryImage` start again from the first change when it changed (also
+`NumericIndex`, `ExpressionSignal`, `SignalCompare`, `SignalBits`, `BusSignal`, `ListIndex` and `MemoryImage` start again from the first change when it changed (also
 when the new run is already longer than the old one when they next update). Decision: one store, values cleared, rather than a new
 segment per run: the GUI keeps its rows, cursors and expressions, and nothing in libwave needs to know about runs. A waveform written as
 FST or VCD (`--wave` without `--format=live`) is closed and written again from time zero at a restart.
