@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - Violations of `unique`, `unique0` and `priority` give a warning with the instance. `vsim -lvdnounique` switches it off.
 - Classes: static members, members that are arrays, handles as local variables, members and results of functions.
 - Dynamic arrays: assignment, `new[n](other)`, comparison and the conditional operator.
+- Signals that are not recorded, or only for part of the time, show a grey band with a dashed line there instead of a value. Edge search, comparisons, expressions,
+  buses and the List and Memory windows take these times into account.
 
 ### Changed
 - **A simulation with waveforms takes about 40 % less time** (a RISC-V system: 8.3 s instead of 14.6 s for 10 ms). Without waveforms it is about 8 % faster.
