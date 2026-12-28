@@ -629,6 +629,31 @@ TEST_CASE("the lvdarrays option puts memories into the waveform") {
     }
 }
 
+TEST_CASE("the lvdlog option chooses what is recorded from the start") {
+    auto p = planVsim({"-c", "-lvdwave", "run.fst", "-lvdlog", "none", "-do", "run 1 ns", "top"}, makeCtx());
+    REQUIRE(p.ok());
+    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "--do", "--log=none",
+                                    "--wave=run.fst", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
+    REQUIRE(p.warnings.empty());
+
+    const auto hasLog = [](const Plan& plan) {
+        const Args& a = plan.calls.at(0).args;
+        return std::any_of(a.begin(), a.end(), [](const std::string& w) { return w.rfind("--log", 0) == 0; });
+    };
+    // Recording everything is what nvc does without the option, also one that does not have it.
+    CHECK_FALSE(hasLog(planVsim({"-c", "-lvdwave", "run.fst", "-lvdlog", "ALL", "top"}, makeCtx())));
+    CHECK_FALSE(hasLog(planVsim({"-c", "-lvdwave", "run.fst", "top"}, makeCtx())));
+    Context c = makeCtx();
+    c.guiWaveFile = "live.lvw";
+    CHECK_FALSE(hasLog(planVsim({"top"}, c)));
+    CHECK(hasLog(planVsim({"-lvdlog", "none", "top"}, c)));
+
+    const Plan without = planVsim({"-c", "-lvdlog", "none", "top"}, makeCtx());
+    CHECK_FALSE(hasLog(without));
+    CHECK(without.warnings.size() == 1);
+    CHECK_FALSE(planVsim({"-c", "-lvdlog", "some", "top"}, makeCtx()).ok());
+}
+
 // ---------------------------------------------------------------------------------------------
 TEST_CASE("vsim coverage options enable collection at the elaboration") {
     const std::string all = "--cover=statement,branch,expression,toggle,fsm-state,functional";

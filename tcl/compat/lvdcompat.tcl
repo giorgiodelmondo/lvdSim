@@ -834,7 +834,7 @@ namespace eval ::lvd {
     variable refused {}      ;# error of a command given while the run that quit -sim ended was still stopped
     variable designCommands {
         run step restart examine exa force noforce deposit describe find breakpoint bp bd when nowhen stop stack
-        locals processes readmem coverage add delete log vcd
+        locals processes readmem coverage add delete log nolog vcd
     }
     variable ownBodies {}    ;# command -> body, set at the end of this file
 
@@ -1344,12 +1344,247 @@ proc vsim {args} {
 # --- commands that need a GUI or are accepted without effect ----------------------------------
 proc add {what args} {
     # In the GUI "add wave" fills the wave window, "add list" the List dock and "add mem" shows a memory in the
-    # Memory dock; in batch mode waveforms come from -wlf or -lvdwave.
+    # Memory dock; in batch mode waveforms come from -wlf or -lvdwave. What is shown has to be recorded, also when
+    # the same script goes on with run: the simulator is told here, not when the GUI has read the command.
+    if {$what eq "log"} { return [::lvd::logCommand log $args] }
+    ::lvd::logShown $what $args
     ::lvd::notify add $what {*}$args
 }
 proc delete {what args} { ::lvd::notify delete $what {*}$args }
 proc view {args} { ::lvd::notify view {*}$args }   ;# GUI: shows the named windows (view memory, view list)
-proc log {args} { ::lvd::note log "vsim -wlf or -lvdwave records every signal, and so does the GUI" }
+
+# --- which signals are recorded ----------------------------------------------------------------
+# The kernel has log and nolog; one without them records every signal. Its patterns begin below the top level and
+# may leave out nothing else, so the name of the top level that scripts put in front is taken off here, as for the
+# rows of the wave window (libwave, expandWavePattern: the same names have to be found).
+#
+# A waveform file or stream that starts with every signal (batch mode) holds the logged ones only as soon as a
+# script uses log before the first run. add wave and the others do not make that choice: they only add to it.
+namespace eval ::lvd {
+    variable hasLog [expr {[llength [info commands ::log]] > 0}]
+    namespace eval native {}   ;# they keep their names there: the kernel tells log and nolog apart by the name
+    if {$hasLog} {
+        rename ::log ::lvd::native::log
+        rename ::nolog ::lvd::native::nolog
+    }
+    variable topName {}
+    variable logChosen 0   ;# a script has used log or nolog
+
+    proc topLevel {} {
+        variable topName
+        if {$topName eq {}} { catch {set topName [dict get [::describe -location /] name]} }
+        return $topName
+    }
+
+    proc nativeLogging {command recursive patterns} {
+        set opts [expr {$recursive ? {-r} : {}}]
+        return [namespace eval native [list $command {*}$opts -- {*}$patterns]]
+    }
+
+    # The forms of a pattern that the kernel may know, as a list of alternatives. A pattern that starts with the
+    # name of the top level can still mean an instance of that name: both count, as in the wave window.
+    proc kernelPatterns {pattern} {
+        # Without the range that the names of vectors have in waveforms (count[7:0])
+        regsub {(?:\[[^\]:]*:[^\]:]*\]|\([^():]*:[^():]*\))$} $pattern {} pattern
+        if {[string first "\\" $pattern] >= 0} {
+            set rest [string trimleft $pattern /]
+            set top "[topLevel]/"
+            if {[string equal -nocase -length [string length $top] $top $rest]} {
+                return [list $pattern /[string range $rest [string length $top] end]]
+            }
+            return [list $pattern]
+        }
+        set names [lsearch -all -inline -not -exact [split $pattern /] {}]
+        if {[llength $names] == 0} { return [list $pattern] }
+        set out [list /[join $names /]]
+        set first [string map {\[ \\\[ \] \\\]} [lindex $names 0]]
+        if {[string match -nocase $first [topLevel]]} {
+            # /top alone is the instance: everything in it
+            if {[llength $names] > 1} {
+                lappend out /[join [lrange $names 1 end] /]
+            } elseif {![regexp {[*?]} $first]} {
+                lappend out /*
+            }
+        }
+        return $out
+    }
+
+    # Starts (log) or stops (nolog) recording what the patterns name, and returns how many signals that are.
+    proc logPatterns {command recursive patterns} {
+        set count 0
+        foreach pattern $patterns {
+            if {[regexp {^[A-Za-z]\w*:} $pattern]} { continue }   ;# of a dataset, not of the simulation
+            foreach form [kernelPatterns $pattern] { incr count [nativeLogging $command $recursive [list $form]] }
+        }
+        return $count
+    }
+
+    # The names of the signals with one of these modes, for the port filters.
+    proc namesWithModes {filters recursive patterns} {
+        set names {}
+        set opts [expr {$recursive ? {-r} : {}}]
+        foreach pattern $patterns {
+            if {[regexp {^[A-Za-z]\w*:} $pattern]} { continue }
+            foreach form [kernelPatterns $pattern] {
+                foreach name [::find signals {*}$opts {*}$filters $form] { dict set names $name {} }
+            }
+        }
+        return [dict keys $names]
+    }
+
+    # For the GUI: a log or nolog of the last session of the design, without a word about names that are gone.
+    proc repeatLog {command args} {
+        variable repeating 1
+        try { logCommand $command $args } finally { set repeating 0 }
+        return
+    }
+    variable repeating 0
+
+    # log and nolog as scripts write them.
+    proc logCommand {command words} {
+        variable hasLog
+        variable gui
+        variable reached
+        variable logChosen
+        variable repeating
+        set recursive 0
+        set count 0
+        set filters {}
+        set patterns {}
+        for {set i 0} {$i < [llength $words]} {incr i} {
+            set a [lindex $words $i]
+            switch -glob -- $a {
+                -r - -rec - -recursive { set recursive 1 }
+                -in - -out - -inout - -internal - -ports { lappend filters $a }
+                -howmany { set count 1 }
+                -optcells - -quiet - -nofilter {}
+                -all { set recursive 1; lappend patterns /* }
+                -status {
+                    if {$command ne "log" || [llength $words] > 1} { return -code error "usage: log -status" }
+                    return [expr {$hasLog ? [native::log -status] : "all"}]
+                }
+                -- {
+                    lappend patterns {*}[lrange $words $i+1 end]
+                    break
+                }
+                -* {
+                    return -code error "$command: unknown option $a; usage: $command \[-r\] \[-in\] \[-out\] \[-inout\]\
+                        \[-internal\] \[-ports\] \[-howmany\] <pattern>..."
+                }
+                default { lappend patterns $a }
+            }
+        }
+        if {[llength $patterns] == 0} {
+            if {$command eq "nolog" || [llength $words] > 0} {
+                return -code error "usage: $command \[options\] <pattern>..."
+            }
+            return [expr {$hasLog ? [native::log] : [::find signals -r /*]}]
+        }
+        if {!$hasLog} {
+            note $command "this nvc has no log command and records every signal"
+            return
+        }
+        if {!$logChosen} {
+            set logChosen 1
+            if {$command eq "log" && !$gui && $reached == 0 && $::now == 0 && $::deltas == 0 && [native::log -status] eq "all"} {
+                nativeLogging nolog 1 /*
+            }
+        }
+        if {$filters ne {}} {
+            set names [namesWithModes $filters $recursive $patterns]
+            set found [expr {[llength $names] == 0 ? 0 : [nativeLogging $command 0 $names]}]
+        } else {
+            set found [logPatterns $command $recursive $patterns]
+        }
+        if {$repeating} { return }
+        if {$found == 0 && !$count} {
+            if {!$gui && [native::log -status] eq "none" && [nativeLogging nolog 1 /*] == 0} {
+                note $command "no waveform is written; vsim -wlf or -lvdwave records one"
+            } else {
+                warn "$command: no signal in the waveform matches [join $patterns {, }]"
+            }
+        }
+        notify $command {*}$words
+        if {$count} { return $found }
+        return
+    }
+
+    # The names in an expression (add wave -expr), as libwave reads them; a word too many does no harm.
+    proc expressionNames {text} {
+        foreach literal {
+            {[bBoOxX]?"[^"]*"} {'[^']'} {\y[0-9]+#[0-9A-Fa-f_]+#?} {\y[0-9]*'[sS]?[bBoOdDhH][0-9A-Fa-f_xXzZ?]+}
+            {\y0[xXbBoO][0-9A-Fa-f_]+} {/=}
+        } {
+            regsub -all $literal $text { } text
+        }
+        set names {}
+        foreach name [regexp -all -inline {(?:[A-Za-z]\w*:)?[A-Za-z_/][\w/.]*} $text] {
+            if {[string tolower $name] in {and or xor nand nor xnor not downto to signed unsigned true false}} { continue }
+            set name [string trimright [string map {. /} $name] /]
+            if {[regexp {\w} $name]} { dict set names $name {} }
+        }
+        return [dict keys $names]
+    }
+
+    # What add wave, add list and add mem show is recorded from here on. The options are those of the windows
+    # (libwave, parseAddWave and parseAddMem). Mistakes are the business of the window that shows it.
+    proc logShown {what words} {
+        variable hasLog
+        if {!$hasLog || $what ni {wave list mem memory} || [catch {native::log -status} status] || $status eq "all"} { return }
+        set recursive 0
+        set filters {}
+        set patterns {}
+        set names {}
+        set bus 0
+        for {set i 0} {$i < [llength $words]} {incr i} {
+            set a [lindex $words $i]
+            switch -regexp -- $a {
+                {^-(r|recursive)$} { set recursive 1 }
+                {^-(in|out|inout|internal|ports)$} { lappend filters $a }
+                {^-(expr|expression)$} {
+                    set names [expressionNames [lindex $words [incr i]]]
+                    set patterns {}
+                    break
+                }
+                {^-divider$} { return }
+                {^-vbus$} { set bus 1; incr i }
+                {^-(radix|color|label|name|group|format|min|max|height|tolerance|position|offset|scale|time)$} { incr i }
+                {(?i)^-(addressradix|dataradix|wordsperline)$} { incr i }
+                {^-[^0-9]} {}
+                default { lappend patterns $a }
+            }
+        }
+        if {$bus} { set patterns [lmap p $patterns {regsub {@[0-9]+$} $p {}}] }
+        set failed [catch {
+            if {$names ne {}} {
+                logPatterns log 0 $names
+            } elseif {$filters ne {}} {
+                set signals [namesWithModes $filters $recursive $patterns]
+                if {$signals ne {}} { nativeLogging log 0 $signals }
+            } elseif {$patterns ne {}} {
+                logPatterns log $recursive $patterns
+                # A plain name is searched for below, too; the kernel does that for a pattern only. One of these
+                # takes a name too many at worst.
+                if {$recursive} {
+                    foreach p $patterns {
+                        if {![regexp {[*?\\]} $p] && [regsub {[^/]([^/]*)$} $p {?\1} p]} { logPatterns log 1 [list $p] }
+                    }
+                }
+            }
+        } message]
+        if {$failed} { warn "add $what: not recorded: $message" }
+        return
+    }
+
+    # For the GUI: exact names, as the kernel has them.
+    proc logNames {command names {recursive 0}} {
+        variable hasLog
+        if {!$hasLog} { return 0 }
+        return [nativeLogging $command $recursive $names]
+    }
+}
+proc log {args} { return [::lvd::logCommand log $args] }
+proc nolog {args} { return [::lvd::logCommand nolog $args] }
 # Zoom, cursors and columns of the wave window: the GUI reads them (libwave, view_commands.hpp). The last two are
 # in wave formats that were saved by other tools.
 foreach ::lvd::command {wave WaveRestoreZoom WaveRestoreCursors} {

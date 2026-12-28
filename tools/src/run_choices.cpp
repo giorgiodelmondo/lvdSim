@@ -59,6 +59,8 @@ std::vector<std::string> vsimWords(const SimChoices& c) {
         add(out, {"+notimingchecks"});
     if (c.recordMemories)
         add(out, {"-lvdarrays"});
+    if (c.recordAll)
+        add(out, {"-lvdlog", "all"});
     for (const auto& [name, value] : c.generics)
         add(out, {"-g" + name + "=" + value});
     if (!c.startup.empty())
@@ -127,6 +129,8 @@ SimChoices simChoices(const std::vector<std::string>& words) {
             c.noTimingChecks = true;
         } else if (name == "-lvdarrays") {
             c.recordMemories = true;
+        } else if (name == "-lvdlog" && value && seen.insert(name).second && text::lower(g[1]) == "all") {
+            c.recordAll = true;
         } else if (name.rfind("-g", 0) == 0 && name != "-gui") {
             const std::string text = value ? g[1] : name.substr(2);
             const std::size_t eq = text.find('=');

@@ -416,6 +416,10 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-lvdwave", 1, Use::Handled, nullptr, "<file>  record the waveform in exactly this FST file"},
         {"-lvdlive", 1, Use::Handled, nullptr, "<file>  record a live waveform stream"},
         {"-lvdarrays", 0, Use::Handled, nullptr, "record memories too"},
+        {"-lvdlog", 1, Use::Handled, nullptr,
+         "<all|none>  signals that are recorded from the start; none: only those of log and add wave "
+         "(default "
+         "all; in the GUI as Simulation > Record all signals says)"},
         {"-coverage", 0, Use::Handled, nullptr, "collect code coverage"},
         {"-lvdcover", 1, Use::Handled, nullptr, "<kinds>  kinds of coverage, e.g. statement,branch or sb"},
         {"-lvdcoverfile", 1, Use::Handled, nullptr, "<file>  coverage database (default <top>.ncdb)"},
@@ -1318,7 +1322,8 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     }
 
     call.args.push_back("-e");
-    std::vector<std::string> switches = p.nvcOptions; // independent of each other: one order, however they were given
+    std::vector<std::string> switches =
+        p.nvcOptions; // independent of each other: one order, however they were given
     std::sort(switches.begin(), switches.end());
     for (const std::string& o : switches) // --no-specify includes --no-timing-checks
         if (o != "--no-timing-checks" || !p.has("+nospecify"))
@@ -1373,7 +1378,16 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         wave = ctx.guiWaveFile;
         live = true;
     }
+    // Which signals are recorded from the start. Without the option nvc records all of them, and one that
+    // does not know --log is not asked to do anything else.
+    const std::string recorded = lower(p.value("-lvdlog", "all"));
+    if (recorded != "all" && recorded != "none") {
+        plan.error = "vsim: -lvdlog takes all or none, not '" + p.value("-lvdlog") + "'";
+        return plan;
+    }
     auto addWave = [&] {
+        if (recorded == "none" && !wave.empty())
+            call.args.push_back("--log=none");
         // Arrays of composite elements (memories) are only in the waveform when asked for.
         if (p.has("-lvdarrays") && !wave.empty())
             call.args.push_back("--dump-arrays");
@@ -1386,6 +1400,9 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     if (p.has("-lvdarrays") && !gui && wave.empty())
         plan.warnings.push_back(
             "(lvdsim) -lvdarrays has no effect without a waveform (-wlf, -lvdwave or -lvdlive)");
+    if (p.has("-lvdlog") && !gui && wave.empty())
+        plan.warnings.push_back(
+            "(lvdsim) -lvdlog has no effect without a waveform (-wlf, -lvdwave or -lvdlive)");
 
     std::vector<std::string> scripts;
     if (gui || p.has("-do"))

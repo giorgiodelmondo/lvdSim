@@ -27,6 +27,7 @@ SimChoices everything() {
     c.searchLibraries = {"unisim", "util"};
     c.noTimingChecks = true;
     c.recordMemories = true;
+    c.recordAll = true;
     c.startup = "add wave -r /*; run 1 us";
     c.extra = {"-GDEPTH=4", "-t", "1ps"};
     c.plusargs = {"+FAST", "+TEXT=a b"};
@@ -71,6 +72,9 @@ TEST_CASE("nothing a vsim command asks for gets lost in the choices", "[choices]
     CHECK(vsimWords(simChoices({"-lvdcoverfile", "a.ncdb", "-lvdcover", "sb", "tb"})) ==
           Args{"-lvdcover", "sb", "-lvdcoverfile", "a.ncdb", "work.tb"});
     CHECK(vsimWords(simChoices({"-gA=", "-gA=1", "tb"})) == Args{"-gA=", "-gA=1", "work.tb"});
+    // the first one counts
+    CHECK(vsimWords(simChoices({"-lvdlog", "none", "-lvdlog", "all", "tb"})) ==
+          Args{"-lvdlog", "none", "-lvdlog", "all", "work.tb"});
 }
 
 namespace {
