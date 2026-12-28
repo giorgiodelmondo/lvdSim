@@ -2,4 +2,6 @@ Vendored from https://github.com/gtkwave/libfst
 Revision: 74301348450701727776c1a0522a3f512738e9ae (the revision pinned by GTKWave)
 Licence: MIT (see LICENSE). Do not edit except for build fixes; record any change here.
 
-Local changes: none
+Local changes:
+- fstapi.c, tmpfile_open on Windows: the file made by GetTempFileName is opened and not deleted first, so that
+  another process cannot get the same name.

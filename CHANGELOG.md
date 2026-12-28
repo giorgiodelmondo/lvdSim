@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 - Expressions and List rows that mix a running simulation with a longer dataset showed wrong values or rows out of order.
 - Expression and compare rows kept the memory of the old run at a restart.
 - A full disk during the recording of waveforms is reported.
+- Windows: simulations with FST waveforms that run at the same time could damage each other's files or crash.
 
 ## [0.4.1] - 2026-12-28
 
