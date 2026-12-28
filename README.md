@@ -4,8 +4,13 @@ lvdsim is an open-source HDL simulator front end with a **live waveform**: you s
 waveform draws itself *while the simulation advances*. There is no "simulate first, dump a file, open the waveform afterwards" step; the
 window reads the kernel's output as a live stream, so rows appear and extend on screen as time moves on, and run, step and breakpoints act
 on that same running session. (Live means the viewer follows the kernel; the simulation is not paced to wall-clock time and runs as fast
-as the kernel can.) The simulation kernel is a small fork of the [NVC](https://github.com/nickg/nvc) VHDL simulator, always run as a
-**child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
+as the kernel can.)
+
+> **The simulator is our own fork of NVC.** lvdsim runs on [`giorgiodelmondo/nvc`, branch `lvdsim`](https://github.com/giorgiodelmondo/nvc/tree/lvdsim),
+> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 285 sets of changes. **An unmodified NVC does not work in its place**: the live
+> waveform, the debugger and most of the Verilog support are in the fork. The packages contain it. See [The kernel: a fork of NVC](#the-kernel-a-fork-of-nvc).
+
+The kernel always runs as a **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
 scratch (a GPU renderer by default, with a QPainter tile renderer as the always-working fallback), the classic simulator command names
 `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
 
@@ -17,6 +22,21 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
 ![Live waveform: the rows end at 200 ns](docs/images/live_stage_1.png)
 ![The same window after another run: the rows reach 600 ns](docs/images/live_stage_2.png)
 
+## The kernel: a fork of NVC
+
+NVC is a VHDL compiler and simulator that generates machine code through LLVM. lvdsim builds on it and keeps its changes on the branch `lvdsim` of a
+fork, which is merged with the NVC mainline from time to time. What the fork adds:
+
+- **Live simulation**: the waveform stream that the window reads while the simulation runs, break and restart in place, and replies in JSON for the GUI.
+- **Debugger**: breakpoints on source lines, single steps, call stack and local variables.
+- **Verilog and SystemVerilog**: much wider support for RTL code, simple testbenches and the simulation models of Xilinx and Altera, also mixed with VHDL.
+- **Timing**: SDF back-annotation, path delays of `specify` blocks, timing checks with notifiers.
+- **Speed**: Verilog simulations two to five times faster since version 0.4.0.
+
+Every change is described in [`kernel/PATCHES.md`](kernel/PATCHES.md). Fixes that are useful to every NVC user are prepared as pull requests for the mainline
+([docs/upstream-contribution.md](docs/upstream-contribution.md)). Please report problems you see in lvdsim here and not to the NVC project, unless they
+also happen with an unmodified NVC.
+
 ## Features
 
 
@@ -25,7 +45,7 @@ reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in
   add rows at any time (a new row shows its history from time 0), and run, step and time breakpoints act on the live session. FST is only
   for saving a trace. Live means the viewer follows the kernel; it does not pace the simulation to wall-clock time
   ([tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live)).
-- **Languages**: VHDL up to 2008 (what NVC supports), Verilog and SystemVerilog **as far as vendor simulation models need them**,
+- **Languages**: VHDL up to 2008 (what NVC supports), and with our fork Verilog and SystemVerilog **as far as vendor simulation models need them**,
   and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
   runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, UVM and most testbench features are not supported
   (see Status).
@@ -188,7 +208,7 @@ source (see [docs/packaging.md](docs/packaging.md)).
 
 lvdsim would not exist without **[NVC](https://github.com/nickg/nvc)**, the VHDL compiler and simulator written by **Nick Gasson**
 and contributors (GPL-3.0-or-later). All HDL compilation, elaboration and simulation is done by NVC, run as a separate program; this
-project adds a front end and a small, documented set of changes on a branch of an NVC fork ([`kernel/PATCHES.md`](kernel/PATCHES.md)) written in the upstream
+project adds a front end and [its own fork of NVC](#the-kernel-a-fork-of-nvc), with documented changes ([`kernel/PATCHES.md`](kernel/PATCHES.md)) written in the upstream
 style, with the intention of offering the generic ones back. Upstream copyright notices are kept untouched. Please report problems
 in the unmodified NVC behaviour to the NVC project, and problems in this front end or in our kernel changes here.
 
