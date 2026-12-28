@@ -118,19 +118,4 @@ struct ValueQuery {
 std::optional<Time> findValue(const SearchTarget& target, const ValueQuery& query, std::optional<Time> from,
                               SearchDirection dir, const NumericIndex* index = nullptr);
 
-/// A sequence of values that is not a stored signal (a virtual bus): times in non-decreasing order and the
-/// value at each change as bits, most significant first.
-class BitsSequence {
-public:
-    virtual ~BitsSequence() = default;
-    virtual std::size_t count() const = 0;
-    virtual Time time(std::size_t change) const = 0;
-    virtual std::string bits(std::size_t change) const = 0;
-};
-
-std::optional<Time> findEdge(const BitsSequence& seq, std::optional<Time> from, SearchDirection dir);
-/// Equals / NotEquals only.
-std::optional<Time> findValue(const BitsSequence& seq, const ValueQuery& query, std::optional<Time> from,
-                              SearchDirection dir);
-
 } // namespace lvd::wave

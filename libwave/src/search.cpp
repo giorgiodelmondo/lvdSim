@@ -20,34 +20,6 @@ struct SignalSeq {
     std::size_t lower(Time t) const noexcept { return s.changesIn(t, t).first; }
 };
 
-struct BitsSeq {
-    const BitsSequence& q;
-    std::size_t count() const { return q.count(); }
-    Time time(std::size_t i) const { return q.time(i); }
-    std::size_t upper(Time t) const { // first index with time > t
-        std::size_t lo = 0, hi = count();
-        while (lo < hi) {
-            const std::size_t mid = lo + (hi - lo) / 2;
-            if (time(mid) <= t)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        return lo;
-    }
-    std::size_t lower(Time t) const { // first index with time >= t
-        std::size_t lo = 0, hi = count();
-        while (lo < hi) {
-            const std::size_t mid = lo + (hi - lo) / 2;
-            if (time(mid) < t)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        return lo;
-    }
-};
-
 template <class Seq>
 std::size_t groupEnd(const Seq& seq, std::size_t i) {
     const std::size_t n = seq.count();
@@ -376,11 +348,6 @@ std::optional<Time> findEdge(const SearchTarget& target, std::optional<Time> fro
     });
 }
 
-std::optional<Time> findEdge(const BitsSequence& q, std::optional<Time> from, SearchDirection dir) {
-    const BitsSeq seq{q};
-    return walkEdges(seq, from, dir, [&](std::size_t a, std::size_t b) { return q.bits(a) == q.bits(b); });
-}
-
 // ---- Value patterns
 // --------------------------------------------------------------------------------------------
 
@@ -704,18 +671,6 @@ std::optional<Time> findValue(const SearchTarget& target, const ValueQuery& quer
     }
     }
     return std::nullopt;
-}
-
-std::optional<Time> findValue(const BitsSequence& q, const ValueQuery& query, std::optional<Time> from,
-                              SearchDirection dir) {
-    if (!query.pattern ||
-        (query.condition != SearchCondition::Equals && query.condition != SearchCondition::NotEquals))
-        return std::nullopt;
-    const ValuePattern& p = *query.pattern;
-    const bool want = query.condition == SearchCondition::Equals;
-    const BitsSeq seq{q};
-    return walkBecomes(seq, from, dir,
-                       [&](std::size_t i) { return p.matchesBits(q.bits(i)) == want ? 1 : 0; });
 }
 
 } // namespace lvd::wave

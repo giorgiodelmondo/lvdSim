@@ -293,24 +293,6 @@ TEST_CASE("crossings on a logic vector, signed, and a partly covering index") {
     REQUIRE(findValue({&s, 0}, q, std::nullopt, Fwd) == std::nullopt);
 }
 
-TEST_CASE("searching a bits sequence (virtual bus)") {
-    struct Seq final : BitsSequence {
-        std::vector<Time> t{0, 10, 20, 30};
-        std::vector<std::string> v{"00", "01", "01", "11"};
-        std::size_t count() const override { return t.size(); }
-        Time time(std::size_t i) const override { return t[i]; }
-        std::string bits(std::size_t i) const override { return v[i]; }
-    } seq;
-    REQUIRE(findEdge(seq, Time{10}, Fwd) == Time{30}); // 20 repeats 01
-    REQUIRE(findEdge(seq, Time{30}, Bwd) == Time{10});
-    ValueQuery q;
-    q.pattern = pat("1", Radix::Hex, 2);
-    REQUIRE(findValue(seq, q, std::nullopt, Fwd) == Time{10});
-    REQUIRE(findValue(seq, q, Time{10}, Fwd) == std::nullopt);
-    q.condition = SearchCondition::NotEquals;
-    REQUIRE(findValue(seq, q, Time{10}, Fwd) == Time{30});
-}
-
 TEST_CASE("edge search agrees with brute force on random vectors") {
     WaveStore st;
     Signal& s = st.mutableSignal(st.addSignal(kRootScope, "r", SignalKind::Logic, 3));

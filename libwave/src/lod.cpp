@@ -49,17 +49,6 @@ double numericValueOfBits(std::string_view bits, bool isSigned) noexcept {
     return static_cast<double>(v);
 }
 
-NumericIndex NumericIndex::fromValues(std::vector<double> values, bool isSigned) {
-    NumericIndex idx;
-    idx.signed_ = isSigned;
-    idx.valid_ = true;
-    idx.detached_ = true;
-    idx.values_ = std::move(values);
-    idx.count_ = idx.values_.size();
-    if (idx.count_ != 0) idx.rebuildFrom(0);
-    return idx;
-}
-
 NumericIndex NumericIndex::build(const Signal& signal, bool isSigned) {
     NumericIndex idx;
     idx.signed_ = isSigned;
@@ -70,13 +59,13 @@ NumericIndex NumericIndex::build(const Signal& signal, bool isSigned) {
 }
 
 double NumericIndex::value(std::size_t i) const noexcept {
-    if (detached_) return values_[i];
     // The signal may have been cleared since the last update
     return i < signal_->changeCount() ? numericValue(*signal_, i, signed_) : std::nan("");
 }
 
 void NumericIndex::update(const Signal& signal) {
-    if (!valid_ || detached_) return;
+    if (!valid_)
+        return;
     signal_ = &signal;
     if (signal.generation() != generation_) {
         // The signal was cleared (a restarted live run): its changes are all new

@@ -26,16 +26,12 @@ struct MinMax {
 /// value (two's complement when signed) if every bit is 0/1/L/H, otherwise the change has no value
 /// (NaN) and is ignored by queries. String signals have no numeric view.
 ///
-/// Memory is about 1 byte per change for the pyramid; the values themselves are read from the signal, which must
-/// outlive the index. An index built from values keeps them (8 bytes per change).
+/// Memory is about 1 byte per change for the pyramid; the values themselves are read from the signal, which
+/// must outlive the index.
 class NumericIndex {
 public:
     /// Build for a signal. O(n).
     static NumericIndex build(const Signal& signal, bool isSigned = false);
-
-    /// Build from numeric values computed elsewhere, one per change (NaN: no value), for rows that are not
-    /// a single signal (virtual buses). `update` does nothing on such an index; build it again instead. O(n).
-    static NumericIndex fromValues(std::vector<double> values, bool isSigned = false);
 
     /// Append the changes added to the signal since the last build or update. Amortised O(new changes).
     /// Starts again from the first change when the signal was cleared (Signal::generation()). The last change
@@ -59,11 +55,9 @@ private:
 
     bool valid_ = false;
     bool signed_ = false;
-    bool detached_ = false; ///< built from values: not tied to a signal
     std::uint32_t generation_ = 0;
     const Signal* signal_ = nullptr;
     std::size_t count_ = 0; ///< changes covered
-    std::vector<double> values_; ///< only when built from values
     std::vector<std::vector<MinMax>> levels_;  // levels_[0] summarises kFanout raw values per entry
 };
 
