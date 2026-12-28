@@ -1215,13 +1215,20 @@ bool WaveWidget::event(QEvent* e) {
     }
     if (e->type() == QEvent::ToolTip) {
         const auto* he = static_cast<QHelpEvent*>(e);
-        const int tipRow = he->pos().x() < waveLeft() ? rowAtY(he->pos().y()) : -1;
+        const int overRow = rowAtY(he->pos().y());
+        const bool overWave = he->pos().x() >= waveLeft();
+        const int tipRow = overWave ? -1 : overRow;
         if (const auto g = eventGroupAt(he->pos())) {
             const QString html = QStringLiteral("<p style=\"white-space:pre\">") +
                                  eventGroupText(*g).toHtmlEscaped() + QStringLiteral("</p>");
             QToolTip::showText(he->globalPos(), html, this);
         } else if (tipRow >= 0 && !rowToolTip(tipRow).isEmpty()) {
             QToolTip::showText(he->globalPos(), rowToolTip(tipRow), this);
+        } else if (const QString gap = overWave && he->pos().y() >= kRowsTop && he->pos().y() < rowsBottom()
+                                           ? gapText(overRow, view_.timeAt(he->pos().x() - waveLeft()))
+                                           : QString();
+                   !gap.isEmpty()) {
+            QToolTip::showText(he->globalPos(), gap, this);
         } else {
             QToolTip::hideText();
             e->ignore();
@@ -1629,12 +1636,10 @@ void WaveWidget::drawBusLabels(QPainter& p, const Row& row, int top) const {
     std::vector<Seg> segs;
     const double tail =
         static_cast<double>(row.dataEnd); // the last value is held up to the end of the data only
-    const std::size_t n = src.count();
     if (lo > 0)
-        segs.push_back({t0, lo < n ? static_cast<double>(src.time(lo)) : tail, lo - 1});
+        segs.push_back({t0, src.heldUntil(lo - 1, tail), lo - 1});
     for (std::size_t i = lo; i < hi; ++i)
-        segs.push_back(
-            {static_cast<double>(src.time(i)), i + 1 < n ? static_cast<double>(src.time(i + 1)) : tail, i});
+        segs.push_back({static_cast<double>(src.time(i)), src.heldUntil(i, tail), i});
 
     const int band = labelBand(row);
     const QFont f = rowFont(band);

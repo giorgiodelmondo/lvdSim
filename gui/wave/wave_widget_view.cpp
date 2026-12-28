@@ -497,6 +497,26 @@ QString WaveWidget::shownRowName(int rowIndex) const {
     return QString::fromStdString(WaveSpace::join(s.dataset, s.path.substr(from + 1)));
 }
 
+QString WaveWidget::gapText(int rowIndex, double t) const {
+    if (rowIndex < 0 || rowIndex >= rowCount())
+        return {};
+    const Row& row = rows_[static_cast<std::size_t>(rowIndex)];
+    if (!row.source || row.source->gaps().empty() || t < 0.0 || t > static_cast<double>(row.dataEnd))
+        return {};
+    const auto gap = row.source->gaps().at(static_cast<Time>(t));
+    if (!gap)
+        return {};
+    const bool own = row.item->kind == ItemKind::Signal;
+    if (gap->from == 0 && gap->open())
+        return own ? tr("not recorded") : tr("not recorded: a signal of this row is not");
+    const QString from = timeText(static_cast<double>(gap->from == 0 ? 0 : gap->from - 1));
+    const QString when =
+        gap->open()      ? tr("not recorded after %1").arg(from)
+        : gap->from == 0 ? tr("not recorded before %1").arg(timeText(static_cast<double>(gap->to)))
+                         : tr("not recorded from %1 to %2").arg(from, timeText(static_cast<double>(gap->to)));
+    return own ? when : when + tr(" (a signal of this row was not)");
+}
+
 QString WaveWidget::rowToolTip(int rowIndex) const {
     const Row& row = rows_.at(static_cast<std::size_t>(rowIndex));
     const DisplayItem& it = *row.item;
@@ -528,6 +548,9 @@ QString WaveWidget::rowToolTip(int rowIndex) const {
     }
     if (!row.error.isEmpty())
         lines << row.error;
+    if (const auto cursor = activeCursorTime())
+        if (const QString gap = gapText(rowIndex, *cursor); !gap.isEmpty())
+            lines << gap;
     return lines.join(QLatin1Char('\n'));
 }
 

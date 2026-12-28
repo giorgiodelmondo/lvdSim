@@ -231,6 +231,10 @@ WaveWidget::FindResult WaveWidget::findValue(const FindSpec& spec, int dir, bool
         SignalKind kind = SignalKind::Logic;
         std::uint32_t width = 1;
         const Signal* data = r.signal;
+        if (const Signal* all = data != nullptr ? data : r.shown; all != nullptr && all->neverRecorded()) {
+            skipped << QString::fromStdString(nameOf(r)) + tr(" (not recorded)");
+            continue;
+        }
         if (data != nullptr) {
             kind = data->kind();
             width = r.bit >= 0 ? 1u : data->width();

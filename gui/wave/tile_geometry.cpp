@@ -60,12 +60,58 @@ int visibleColumns(const TileRequest& r) {
 
 /// First change to draw when `lo` is the first one in a tile or column. A signal often gets several values in
 /// its very first time step (U, then the value of the first delta cycles): only the last one is ever held,
-/// and no level comes before it that an edge could start from. O(log n).
-std::size_t skipInitialDeltas(const RowSource& src, std::size_t lo) {
-    if (lo != 0 || src.count() == 0)
+/// and no level comes before it that an edge could start from. The same holds after a gap; `start` is the
+/// first change after it. O(log n).
+std::size_t skipInitialDeltas(const RowSource& src, std::size_t lo, std::size_t start = 0) {
+    if (lo != start || lo >= src.count())
         return lo;
-    const Time first = src.time(0);
+    const Time first = src.time(lo);
     return src.changesIn(first, first + 1).second - 1;
+}
+
+/// What a pixel column shows. A column belongs to the time at its centre: if that is in a gap, the whole
+/// column shows "not recorded", otherwise only the part between the gaps around it counts. So a gap as wide
+/// as a pixel is always seen, and no level or edge is drawn from one side of a gap to the other.
+struct Column {
+    bool recorded = true;
+    Time a = 0, b = 1;     ///< its times [a, b), as far as they count
+    std::size_t start = 0; ///< the first change of this recorded part
+    bool cut = false;      ///< a gap starts before the end of the column
+};
+
+Time columnCentre(const TileRequest& r, int x) {
+    const Time a = toTime(columnTime(r, x)), b = std::max<Time>(a + 1, toTime(columnTime(r, x + 1)));
+    const double centre = (static_cast<double>(r.tileIndex) * r.widthPx + x + 0.5) * r.timePerPixel;
+    return std::clamp(toTime(centre), a, b - 1);
+}
+
+Column columnAt(const TileRequest& r, const lvd::wave::Gaps& gaps, int x) {
+    Column c;
+    c.a = toTime(columnTime(r, x));
+    c.b = std::max<Time>(c.a + 1, toTime(columnTime(r, x + 1)));
+    if (gaps.empty())
+        return c;
+    if (const auto part = gaps.partAt(columnCentre(r, x))) {
+        c.a = std::max(c.a, part->from);
+        c.cut = part->to <= c.b;
+        c.b = std::min(c.b, part->to);
+        c.start = part->first;
+    } else {
+        c.recorded = false;
+    }
+    return c;
+}
+
+/// The first column from `x` on whose centre is at or after t.
+int columnFrom(const TileRequest& r, int x, Time t) {
+    const double guess =
+        static_cast<double>(t) / r.timePerPixel - static_cast<double>(r.tileIndex) * r.widthPx;
+    int c = static_cast<int>(std::clamp(guess, static_cast<double>(x), static_cast<double>(r.widthPx)));
+    while (c < r.widthPx && columnCentre(r, c) < t)
+        ++c;
+    while (c > x && columnCentre(r, c - 1) >= t)
+        --c;
+    return c;
 }
 
 Rgba withAlpha(const QColor& c, int alpha) {
@@ -76,8 +122,46 @@ Rgba withAlpha(const QColor& c, int alpha) {
 
 // ---------------------------------------------------------------------------------------------
 
+/// The times in which the row was not recorded: a faint band with a dashed line in the middle, the same for
+/// every kind of row. Costs O(log n) per gap that is seen, a tile that lies in one gap needs a handful of
+/// rectangles.
+void buildGaps(TileGeometry& g, const TileRequest& r, const Palette& pal) {
+    constexpr int kPeriod = 16, kDash = 5; // global columns, a tile has a whole number of periods
+    const lvd::wave::Gaps& gaps = r.source->gaps();
+    const int columns = visibleColumns(r);
+    const int midY = r.heightPx / 2;
+    const Rgba dash = Rgba::from(pal.notRecorded);
+    for (int x = 0; x < columns;) {
+        const Time t = columnCentre(r, x);
+        const std::size_t i = gaps.find(t);
+        if (i >= gaps.size())
+            return;
+        const lvd::wave::Gap gap = gaps[i];
+        if (gap.from > t) {
+            x = columnFrom(r, x + 1, gap.from);
+            continue;
+        }
+        const int end = gap.open() ? columns : std::min(columns, columnFrom(r, x + 1, gap.to));
+        g.rect(static_cast<float>(x), static_cast<float>(kMargin), static_cast<float>(end),
+               static_cast<float>(r.heightPx - kMargin), withAlpha(pal.notRecorded, 44));
+        if (!gap.open() && static_cast<double>(gap.to - gap.from) < 2.0 * kPeriod * r.timePerPixel) {
+            g.hspan(x, end - 1, midY, dash); // too short for the pattern: a line, whatever its position
+        } else {
+            const long long first = r.tileIndex * r.widthPx + x;
+            const int phase = static_cast<int>(((first % kPeriod) + kPeriod) % kPeriod);
+            for (int d = x - phase; d < end; d += kPeriod)
+                if (const int a = std::max(d, x), b = std::min(d + kDash, end); a < b)
+                    g.hspan(a, b - 1, midY, dash);
+        }
+        x = end;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
 void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const RowSource& src = *r.source;
+    const lvd::wave::Gaps& gaps = src.gaps();
     const int hiY = kMargin;
     const int loY = r.heightPx - kMargin - 1;
     const int midY = r.heightPx / 2;
@@ -130,12 +214,15 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     };
 
     for (int x = 0; x < r.widthPx; ++x) {
-        const Time a = toTime(columnTime(r, x));
-        const Time b = std::max<Time>(a + 1, toTime(columnTime(r, x + 1)));
-        const auto [lo, hi] = src.changesIn(a, b);
+        const Column col = columnAt(r, gaps, x);
+        if (!col.recorded) {
+            flush(x - 1);
+            continue;
+        }
+        const auto [lo, hi] = src.changesIn(col.a, col.b);
 
         if (hi == lo) {
-            if (lo == 0) { // nothing has happened yet
+            if (lo == col.start) { // nothing has happened yet
                 flush(x - 1);
                 continue;
             }
@@ -149,7 +236,7 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
 
         // At least one edge in this column.
         flush(x - 1);
-        const std::size_t from = skipInitialDeltas(src, lo);
+        const std::size_t from = skipInitialDeltas(src, lo, col.start);
         const std::size_t n = hi - from;
         if (n >= 3) { // too dense to resolve: solid block
             g.vspan(x, hiY, loY, Rgba::from(pal.dense));
@@ -163,7 +250,7 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
             yMin = std::min(yMin, y);
             yMax = std::max(yMax, y);
         };
-        if (lo > 0)
+        if (lo > col.start)
             include(levelOf(src.scalar(lo - 1)));
         for (std::size_t i = from; i < hi; ++i)
             include(levelOf(src.scalar(i)));
@@ -178,6 +265,7 @@ void buildScalar(TileGeometry& g, const TileRequest& r, const Palette& pal) {
 
 void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const RowSource& src = *r.source;
+    const lvd::wave::Gaps& gaps = src.gaps();
     const int hiY = kMargin;
     const int loY = r.heightPx - kMargin - 1;
     const double midY = (hiY + loY) / 2.0;
@@ -196,12 +284,13 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     if (hi - lo > static_cast<std::size_t>(r.widthPx) * 4) {
         // Dense: per pixel column.
         for (int x = 0; x < r.widthPx; ++x) {
-            const Time a = toTime(columnTime(r, x));
-            const Time b = std::max<Time>(a + 1, toTime(columnTime(r, x + 1)));
-            const auto [clo, chi] = src.changesIn(a, b);
+            const Column col = columnAt(r, gaps, x);
+            if (!col.recorded)
+                continue;
+            const auto [clo, chi] = src.changesIn(col.a, col.b);
             if (chi > clo) {
                 g.vspan(x, hiY, loY, Rgba::from(pal.dense));
-            } else if (clo > 0) {
+            } else if (clo > col.start) {
                 const Rgba c = colourFor(clo - 1);
                 g.vspan(x, hiY, hiY, c);
                 g.vspan(x, loY, loY, c);
@@ -219,13 +308,12 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const double inf = std::numeric_limits<double>::infinity();
     // The last value is held up to the end of the data, not beyond it.
     const double tail = r.validEnd == std::numeric_limits<Time>::max() ? inf : static_cast<double>(r.validEnd);
-    const std::size_t total = src.count();
     if (lo > 0) // from its real start: a value too short for an outline is none at the edge of a tile either
-        segs.push_back({static_cast<double>(src.time(lo - 1)),
-                        lo < total ? static_cast<double>(src.time(lo)) : tail, lo - 1});
+        segs.push_back({static_cast<double>(src.time(lo - 1)), src.heldUntil(lo - 1, tail), lo - 1});
     for (std::size_t i = hi > lo ? skipInitialDeltas(src, lo) : lo; i < hi; ++i) {
-        const double t1 = i + 1 < total ? static_cast<double>(src.time(i + 1)) : tail;
-        segs.push_back({static_cast<double>(src.time(i)), t1, i});
+        if (!gaps.empty() && gaps.before(i))
+            i = skipInitialDeltas(src, i, i);
+        segs.push_back({static_cast<double>(src.time(i)), src.heldUntil(i, tail), i});
     }
 
     // Ends far outside the tile are pulled in to just beyond its edges, so the outline of a long held value
@@ -235,6 +323,8 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     for (const Seg& s : segs) {
         const double x0 = std::isinf(s.t0) ? left : std::max(left, (s.t0 - tileStart) / r.timePerPixel);
         const double x1 = std::isinf(s.t1) ? right : std::min(right, (s.t1 - tileStart) / r.timePerPixel);
+        if (x1 < -1.0)
+            continue; // ended with a gap before the tile
         const Rgba c = colourFor(s.change);
         const double w = x1 - x0;
 
@@ -266,6 +356,7 @@ void buildBus(TileGeometry& g, const TileRequest& r, const Palette& pal) {
 
 void buildAnalog(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const RowSource& src = *r.source;
+    const lvd::wave::Gaps& gaps = src.gaps();
     const lvd::wave::NumericIndex* idx = src.numeric();
     if (idx == nullptr || !idx->valid() || idx->size() == 0)
         return buildBus(g, r, pal);
@@ -293,13 +384,14 @@ void buildAnalog(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     const int columns = visibleColumns(r);
     const double nan = std::numeric_limits<double>::quiet_NaN();
 
-    // Linear traces: the interpolated value at time t (NaN before the first change), held after the last change.
+    // Linear traces: the interpolated value at time t (NaN before the first change), held after the last
+    // change and before a gap.
     auto valueAt = [&](double t) {
         const std::size_t h = src.holdIndex(toTime(t));
         if (h == kNoIndex || h >= n)
             return nan;
         const double v = idx->value(h);
-        if (h + 1 >= n || std::isnan(v))
+        if (h + 1 >= n || std::isnan(v) || (!gaps.empty() && gaps.before(h + 1)))
             return v;
         const double v1 = idx->value(h + 1);
         if (std::isnan(v1))
@@ -315,16 +407,18 @@ void buildAnalog(TileGeometry& g, const TileRequest& r, const Palette& pal) {
     // one, and tile edges are not special.
     for (int x = 0; x < columns; ++x) {
         const double tA = columnTime(r, x), tB = columnTime(r, x + 1);
-        const Time a = toTime(tA);
-        const Time b = std::max<Time>(a + 1, toTime(tB));
-        auto [clo, chi] = src.changesIn(a, b);
+        const Column col = columnAt(r, gaps, x);
+        if (!col.recorded)
+            continue;
+        auto [clo, chi] = src.changesIn(col.a, col.b);
         clo = std::min(clo, n);
         chi = std::min(chi, n);
         lvd::wave::MinMax m = idx->range(clo, chi);
         if (r.style.linear) {
-            m.add(valueAt(tA));
-            m.add(valueAt(tB));
-        } else if (clo > 0) {
+            const double from = static_cast<double>(col.a), last = static_cast<double>(col.b - 1);
+            m.add(valueAt(gaps.empty() ? tA : std::max(tA, from)));
+            m.add(valueAt(col.cut ? last : tB));
+        } else if (clo > col.start) {
             m.add(idx->value(clo - 1));
         }
         if (m.empty())
@@ -424,7 +518,11 @@ TileGeometry buildTileGeometry(const TileRequest& r, const Palette& palette) {
     TileGeometry g;
     g.width = r.widthPx;
     g.height = r.heightPx;
-    if (r.source == nullptr || r.source->count() == 0)
+    if (r.source == nullptr)
+        return g;
+    if (!r.source->gaps().empty())
+        buildGaps(g, r, palette);
+    if (r.source->count() == 0)
         return g;
 
     switch (r.source->waveClass()) {

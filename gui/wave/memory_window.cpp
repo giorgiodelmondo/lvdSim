@@ -536,6 +536,9 @@ void MemoryWindow::updateStatus(const QString& message) {
     } else {
         s += tr("; not written yet");
     }
+    if (const std::size_t n = img->notRecordedCount(model_->time()); n != 0)
+        s += n == img->depth() ? tr("; not recorded at this time")
+                               : tr("; %1 words not recorded at this time").arg(n);
     if (!message.isEmpty())
         s += QStringLiteral("  |  ") + message;
     status_->setText(s);

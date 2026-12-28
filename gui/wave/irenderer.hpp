@@ -26,6 +26,8 @@ struct Palette {
     QColor cursor2{0xff, 0x80, 0xff};
     QColor selection{0x30, 0x50, 0x90};
     QColor divider{0x3a, 0x3a, 0x1c}; ///< band behind a divider row; its text and top line use `dense`
+    QColor notRecorded{0x84, 0x84,
+                       0x84}; ///< dashes, and more faintly the band, where a signal was not recorded
     // Around the traces: drawn by the widget, not by the renderers.
     QColor names{0x1a, 0x1a, 0x1a};      ///< behind the name and value columns
     QColor ruler{0x20, 0x20, 0x20};      ///< also behind the labels of cursors

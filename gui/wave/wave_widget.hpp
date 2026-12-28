@@ -170,6 +170,8 @@ public:
     QString shownRowName(int row) const;
     /// The tool tip of a name: the full path, and the error or the expression behind the row.
     QString rowToolTip(int row) const;
+    /// "not recorded from 10 ns to 20 ns" if time t of a row is in a gap (Signal::gaps()), else empty.
+    QString gapText(int row, double t) const;
     /// Zoom, cursors, names, copy and paste, export: the actions that are about the whole window. Object
     /// names: zoomMenu, zoomCursors, zoomPrevious, zoomNext, cursorMenu, nameCursor, lockCursor,
     /// removeCursor, rowNamesMenu, names_<levels>, selectAll, copyRows, pasteRows, findRow, exportImage.

@@ -526,6 +526,8 @@ StoreDiff WaveWidget::compareDatasets(const QString& ref, const QString& test, T
                        .arg(waveformName(ref))
                        .arg(d.onlyInTest.size())
                        .arg(waveformName(test));
+    if (!d.notRecorded.empty())
+        summary += tr("; %1 not recorded in one of them").arg(d.notRecorded.size());
     if (d.differing.empty()) {
         emit navigationMessage(summary);
         return d;

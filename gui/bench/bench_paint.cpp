@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Paint benchmark for the wave widget on a large synthetic in-memory trace.
-// Usage: bench_paint [signals] [changes_total] [width] [height] [varied]
+// Usage: bench_paint [signals] [changes_total] [width] [height] [varied | gaps | none]
 //        bench_paint live [changes]
 // "varied" gives the rows many different heights (14 .. 103 px, analog rows too) to compare with the uniform
-// default.
+// default. "gaps" records every signal with 4000 interruptions, "none" records no signal at all.
 #include "rhi/gpu_wave_renderer.hpp"
 #include "wave/painter_renderer.hpp"
 #include "wave/wave_widget.hpp"
@@ -119,7 +119,8 @@ int main(int argc, char** argv) {
     const std::uint64_t total = argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 10000000ull;
     const int width = argc > 3 ? std::atoi(argv[3]) : 1920;
     const int height = argc > 4 ? std::atoi(argv[4]) : 1080;
-    const bool varied = argc > 5 && std::string(argv[5]) == "varied";
+    const std::string mode = argc > 5 ? argv[5] : "";
+    const bool varied = mode == "varied", gaps = mode == "gaps", none = mode == "none";
 
     QElapsedTimer t;
     t.start();
@@ -139,8 +140,20 @@ int main(int argc, char** argv) {
     const std::uint64_t steps = static_cast<std::uint64_t>(static_cast<double>(total) / rate) + 1;
     std::mt19937_64 rng(5);
     char buf[33];
-    for (std::uint64_t step = 0; step < steps; ++step) {
+    if (none)
+        for (SignalId id : ids)
+            store->mutableSignal(id).stopRecording(0);
+    const std::uint64_t part = std::max<std::uint64_t>(steps / 8000, 1); // recorded and not in turn
+    for (std::uint64_t step = 0; step < steps && !none; ++step) {
         for (int i = 0; i < nsig; ++i) {
+            if (gaps) {
+                Signal& s = store->mutableSignal(ids[static_cast<std::size_t>(i)]);
+                if ((step / part + static_cast<std::uint64_t>(i)) % 2 != 0) {
+                    s.stopRecording(step * 10 - 9);
+                    continue;
+                }
+                s.startRecording(step * 10);
+            }
             if (step % static_cast<std::uint64_t>(period[static_cast<std::size_t>(i)]) != 0) continue;
             Signal& s = store->mutableSignal(ids[static_cast<std::size_t>(i)]);
             const Time time = step * 10;

@@ -81,8 +81,11 @@ void MemoryModel::updateHighlight() {
     if (!image_)
         return;
     highlightTime_ = image_->lastWriteTime(time_);
-    if (highlightTime_)
+    if (highlightTime_) {
         highlighted_ = image_->wordsWrittenAt(*highlightTime_);
+        // Not those that were not recorded for a time since then: what they hold may be of a later write
+        std::erase_if(highlighted_, [this](std::size_t w) { return !image_->lastWrite(w, time_); });
+    }
 }
 
 void MemoryModel::allChanged() {
@@ -167,12 +170,17 @@ QVariant MemoryModel::data(const QModelIndex& index, int role) const {
                           .arg(QString::fromStdString(m.path))
                           .arg(m.low + static_cast<std::int64_t>(word))
                           .arg(valueText(word));
+        if (image_->wordSignal(word) != nullptr && !image_->recordedAt(word, time_))
+            return tip + tr("\nnot recorded at %1")
+                             .arg(QString::fromStdString(formatTime(static_cast<double>(time_), exp)));
         const std::size_t n = image_->writeCount(word, time_);
         if (const auto lw = image_->lastWrite(word, time_))
             tip += tr("\nlast written at %1 (%2 write(s) up to %3)")
                        .arg(QString::fromStdString(formatTime(static_cast<double>(*lw), exp)))
                        .arg(n)
                        .arg(QString::fromStdString(formatTime(static_cast<double>(time_), exp)));
+        else if (n != 0)
+            tip += tr("\nnot recorded all the time since its last recorded write");
         else
             tip += tr("\nnot written up to %1 (initial value)")
                        .arg(QString::fromStdString(formatTime(static_cast<double>(time_), exp)));

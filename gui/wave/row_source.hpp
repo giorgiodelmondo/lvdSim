@@ -30,10 +30,15 @@ public:
     virtual WaveClass waveClass() const = 0;
     virtual std::size_t count() const = 0;
     virtual Time time(std::size_t change) const = 0;
-    /// Index of the change in effect at t, or lvd::wave::kNoIndex. O(log n).
+    /// Index of the change in effect at t, or lvd::wave::kNoIndex, also in a gap. O(log n).
     virtual std::size_t holdIndex(Time t) const = 0;
     /// Changes with t0 <= time < t1 as [first, last). O(log n).
     virtual std::pair<std::size_t, std::size_t> changesIn(Time t0, Time t1) const = 0;
+
+    /// The times in which the row was not recorded. None unless a source says otherwise.
+    virtual const lvd::wave::Gaps& gaps() const;
+    /// Up to when a change is held: the next change, a gap, or `end` (the end of the data) for the last one.
+    double heldUntil(std::size_t change, double end) const;
 
     /// Scalar rows: logic value of a change.
     virtual Logic scalar(std::size_t change) const = 0;
@@ -60,6 +65,7 @@ public:
     std::pair<std::size_t, std::size_t> changesIn(Time a, Time b) const override {
         return s_.changesIn(a, b);
     }
+    const lvd::wave::Gaps& gaps() const override { return s_.gaps(); }
     Logic scalar(std::size_t c) const override { return s_.bit(c, 0); }
     bool isUnknown(std::size_t change) const override;
     std::string text(std::size_t change, Radix radix) const override;

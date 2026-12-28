@@ -408,11 +408,18 @@ QVariant ListModel::data(const QModelIndex& idx, int role) const {
             return {};
         const Time t = rowTime(idx.row());
         const auto [lo, hi] = ids_[c]->changesIn(t, t + 1);
-        if (lo == hi)
-            return {};
+        if (lo == hi || (t > 0 && !ids_[c]->recordedAt(t - 1)))
+            return {}; // no change, or the value at the beginning of a recorded part
         QFont f;
         f.setBold(true);
         return f;
+    }
+    case Qt::ToolTipRole: {
+        const std::size_t c = static_cast<std::size_t>(idx.column() - 1);
+        if (idx.column() == 0 || c >= ids_.size() || ids_[c] == nullptr || ids_[c]->gaps().empty() ||
+            ids_[c]->recordedAt(rowTime(idx.row())))
+            return {};
+        return tr("not recorded at this time");
     }
     default:
         return {};

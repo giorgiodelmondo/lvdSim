@@ -3,9 +3,24 @@
 
 #include <lvdwave/radix.hpp>
 
+#include <algorithm>
+
 namespace lvd::gui {
 
 using namespace lvd::wave;
+
+const Gaps& RowSource::gaps() const {
+    static const Gaps kNone;
+    return kNone;
+}
+
+double RowSource::heldUntil(std::size_t change, double end) const {
+    const double t = change + 1 < count() ? static_cast<double>(time(change + 1)) : end;
+    if (const Gaps& g = gaps(); !g.empty())
+        if (const auto gap = g.before(change + 1))
+            return std::min(t, static_cast<double>(gap->from));
+    return t;
+}
 
 SignalSource::SignalSource(const Signal& signal, const NumericIndex* index, bool analog, bool bus)
     : s_(signal)
