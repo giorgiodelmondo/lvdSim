@@ -385,6 +385,33 @@ private slots:
         QCOMPARE(bar->value(), 0);
     }
 
+    void rowsOfALiveRunAndALongerDatasetStayInOrder() {
+        auto st = smallStore(); // up to 50 ns
+        auto ref = smallStore();
+        Signal& other = ref->mutableSignal(ref->findSignal("top.clk"));
+        for (Time t = 60000000; t <= 200000000; t += 10000000)
+            other.appendLogic(t, "1");
+        ref->extendTimeRange(200000000);
+        WaveSpace space;
+        space.setCurrent(st);
+        space.addDataset("ref", ref);
+        ListModel m;
+        m.setSpace(&space);
+        m.setStore(st);
+        m.addSignals({"top.clk", "ref:top.clk"});
+        QCOMPARE(m.rowCount(), 6);
+        Signal& clk = st->mutableSignal(st->findSignal("top.clk"));
+        for (Time t = 65000000; t <= 125000000; t += 20000000) {
+            clk.appendLogic(t, "0");
+            st->extendTimeRange(t);
+            m.refresh();
+        }
+        // 0..50 every 10, then 60, 65, 70, 80, 85, 90, 100, 105, 110, 120, 125
+        QCOMPARE(m.rowCount(), 17);
+        for (int r = 1; r < m.rowCount(); ++r)
+            QVERIFY(m.rowTime(r) > m.rowTime(r - 1));
+    }
+
     void addListCommandInASimulation() {
         Design d;
         if (!d.found)

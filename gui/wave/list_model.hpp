@@ -107,6 +107,8 @@ private:
     void resolveIds();
     /// The data of a column path (see Column::path), nullptr if unknown. Expressions are built on first use.
     const lvd::wave::Signal* lookup(const std::string& path);
+    /// The end of the shortest waveform of the columns: rows are made up to here.
+    lvd::wave::Time dataEnd() const;
 
     std::shared_ptr<const lvd::wave::WaveStore> store_;
     const lvd::wave::WaveSpace* space_ = nullptr;

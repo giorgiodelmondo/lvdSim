@@ -138,3 +138,28 @@ TEST_CASE("list rows: live growth, including deltas appended to the last row") {
     for (std::size_t r = 0; r < want.size(); r += 13)
         REQUIRE(li.rowTime(r) == want[r]);
 }
+
+TEST_CASE("list rows: a longer dataset does not run ahead of the live run") {
+    WaveStore live, data;
+    const SignalId a = live.addSignal(kRootScope, "a", SignalKind::Logic, 1);
+    const SignalId b = data.addSignal(kRootScope, "b", SignalKind::Logic, 1);
+    for (Time t = 0; t < 1000; t += 10)
+        data.mutableSignal(b).appendLogic(t, "1");
+    ListIndex li(live, {&live.signal(a), &data.signal(b)}, nullptr, {}, 0);
+    REQUIRE(li.rowCount() == 1);
+    Time end = 0;
+    for (Time t = 5; t < 500; t += 7) {
+        live.mutableSignal(a).appendLogic(t, "0");
+        end = t;
+        if (t % 3 == 0)
+            li.update(end);
+    }
+    li.update(end);
+    const ListIndex fresh(live, {&live.signal(a), &data.signal(b)}, nullptr, {}, end);
+    REQUIRE(li.rowCount() == fresh.rowCount());
+    for (std::size_t r = 0; r < li.rowCount(); ++r) {
+        REQUIRE(li.rowTime(r) == fresh.rowTime(r));
+        REQUIRE((r == 0 || li.rowTime(r) > li.rowTime(r - 1)));
+    }
+    REQUIRE(li.rowTime(li.rowCount() - 1) <= end);
+}

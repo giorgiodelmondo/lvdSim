@@ -26,7 +26,7 @@ ListIndex::ListIndex(const WaveStore& store, std::vector<SignalId> columns, List
 }
 
 ListIndex::ListIndex(const WaveStore& store, std::vector<const Signal*> columns, const Signal* trigger,
-                     ListOptions options)
+                     ListOptions options, Time until)
     : store_(&store)
     , options_(options) {
     if (options_.trigger == ListTrigger::Signal) {
@@ -38,7 +38,7 @@ ListIndex::ListIndex(const WaveStore& store, std::vector<const Signal*> columns,
                 sources_.push_back(s);
     }
     frontier_.assign(sources_.size(), 0);
-    update();
+    update(until);
 }
 
 bool ListIndex::nextTime(const std::vector<std::size_t>& pos, Time& t) const {
@@ -63,7 +63,7 @@ void ListIndex::consume(std::vector<std::size_t>& pos, Time t) const {
     }
 }
 
-std::size_t ListIndex::update() {
+std::size_t ListIndex::update(Time until) {
     if (store_ == nullptr)
         return 0;
     std::uint64_t generation = 0;
@@ -89,7 +89,7 @@ std::size_t ListIndex::update() {
         return rows_ > before ? rows_ - before : 0;
     }
     Time t = 0;
-    while (nextTime(frontier_, t)) {
+    while (nextTime(frontier_, t) && t <= until) {
         if (rows_ > 0 &&
             t == lastTime_) { // more delta cycles of the last row, appended since the last update
             consume(frontier_, t);

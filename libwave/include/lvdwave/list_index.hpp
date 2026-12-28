@@ -4,6 +4,7 @@
 #include <lvdwave/store.hpp>
 
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace lvd::wave {
@@ -40,14 +41,18 @@ public:
     ListIndex(const WaveStore& store, std::vector<SignalId> columns, ListOptions options = {});
     /// The same over signals that need not be entries of the store (dataset or expression signals); `trigger`
     /// replaces options.triggerSignal. The store gives the end time for strobe rows. All signals must outlive
-    /// the index.
+    /// the index. `until` as in update().
     ListIndex(const WaveStore& store, std::vector<const Signal*> columns, const Signal* trigger,
-              ListOptions options = {});
+              ListOptions options = {}, Time until = std::numeric_limits<Time>::max());
 
     /// Takes in the changes appended to the store since the last call (all of them the first time).
     /// Returns the number of rows added. After a source signal was cleared (Signal::clearChanges, a restarted
     /// live run) the rows are built again from the start.
-    std::size_t update();
+    ///
+    /// Changes after `until` are left for a later call. When the columns are of several waveforms and one of
+    /// them still grows, give the end of the shortest: otherwise the longer one runs ahead and the new changes
+    /// of the other come too late for their rows. Strobe rows do not use it.
+    std::size_t update(Time until = std::numeric_limits<Time>::max());
 
     std::size_t rowCount() const noexcept { return rows_; }
     /// Time of a row (row < rowCount()).

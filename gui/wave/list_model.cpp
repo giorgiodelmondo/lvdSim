@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <limits>
 
 namespace lvd::gui {
 
@@ -94,6 +95,30 @@ const Signal* ListModel::lookup(const std::string& path) {
     return space_ != nullptr ? space_->findPath(path) : nullptr;
 }
 
+Time ListModel::dataEnd() const {
+    // One time for all columns: a dataset is there from the start, the run still has to reach the times in it
+    constexpr Time kAll = std::numeric_limits<Time>::max();
+    if (mode_.trigger != ListTrigger::AnyChange || space_ == nullptr)
+        return kAll;
+    Time end = kAll;
+    bool onlyRun = true;
+    for (std::size_t i = 0; i < columns_.size(); ++i) {
+        if (ids_[i] == nullptr)
+            continue;
+        const auto expr = exprs_.find(columns_[i].path);
+        if (expr == exprs_.end() && store_->findSignal(columns_[i].path) != kNoSignal) {
+            end = std::min(end, store_->endTime());
+            continue;
+        }
+        onlyRun = false;
+        if (expr != exprs_.end())
+            end = std::min(end, expr->second->end());
+        else if (const WaveStore* s = space_->storeOf(columns_[i].path))
+            end = std::min(end, s->endTime());
+    }
+    return onlyRun ? kAll : end;
+}
+
 void ListModel::resolveIds() {
     ids_.clear();
     exprs_.clear(); // inputs may have gone (a new store): build again
@@ -114,7 +139,7 @@ void ListModel::rebuildIndex() {
         const Signal* trigger = mode_.trigger == ListTrigger::Signal ? lookup(mode_.triggerPath) : nullptr;
         o.strobeStart = mode_.strobeStart;
         o.strobePeriod = mode_.strobePeriod;
-        index_ = ListIndex(*store_, std::move(found), trigger, o);
+        index_ = ListIndex(*store_, std::move(found), trigger, o, dataEnd());
         rows_ = static_cast<int>(std::min<std::size_t>(index_.rowCount(), INT_MAX));
     } else {
         index_ = ListIndex();
@@ -139,7 +164,7 @@ void ListModel::refresh() {
     for (auto& [text, e] : exprs_) // expression columns follow the run incrementally
         e->update();
     const int before = rows_;
-    index_.update();
+    index_.update(dataEnd());
     const int now = static_cast<int>(std::min<std::size_t>(index_.rowCount(), INT_MAX));
     if (now > before) {
         beginInsertRows({}, before, now - 1);
