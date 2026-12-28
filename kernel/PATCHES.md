@@ -345,7 +345,7 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 284 | `ac99a7008` (2026-12-28) | `--relaxed`: ports without a net type under `` `default_nettype none `` give a warning | src/vlog/vlog-parse.c | `nettype3` | local |
 | 285 | `f8089de2a` (2026-12-28) | `wait (expr)` goes on waiting while the value is X or Z | src/vlog/vlog-simp.c | `vwait1` | local |
 
-Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

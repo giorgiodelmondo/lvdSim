@@ -69,7 +69,7 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `f8089de2a` (2026-12-28, change sets 171 to 285, work for version 0.4)
+### Commit `f8089de2a` (2026-12-28, change sets 171 to 285, version 0.4.0)
 
 Path delays, notifiers, switches, faster Verilog simulation; 1855 entries in `testlist.txt`.
 

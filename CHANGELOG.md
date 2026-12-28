@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-28
 
 ### Added
 - Delays of module paths in `specify` blocks: `=>` and `*>`, `posedge` and `negedge`, `if` and `ifnone`, one, two, three, six or twelve delays. Pulses shorter than the delay do not
