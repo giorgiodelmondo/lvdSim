@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [Unreleased]
+
+### Added
+- **Designs with SystemVerilog concurrent assertions run.** The assertions (`assert property`, `sequence`, `property`...) are not checked: a warning gives their number, for each file
+  and at the start of a simulation. `vlog -nosva` leaves them out, `vsim -nosva` drops the warning.
+- Violations of `unique`, `unique0` and `priority` give a warning with the instance. `vsim -lvdnounique` switches it off.
+- Classes: static members, members that are arrays, handles as local variables, members and results of functions.
+- Dynamic arrays: assignment, `new[n](other)`, comparison and the conditional operator.
+
+### Changed
+- **A simulation with waveforms takes about 40 % less time** (a RISC-V system: 8.3 s instead of 14.6 s for 10 ms). Without waveforms it is about 8 % faster.
+- **Rows of single bits and virtual buses follow a long run without blocking the window** and take a fraction of the memory. A row added late in a run fills up while you work.
+- A virtual bus has no change where its value stays the same, and a bus of signals from several waveforms ends with the shortest.
+
+### Fixed
+- Initial values of the members of a structure were ignored.
+- A dynamic array was empty after an assignment, and arrays of different sizes were equal.
+- Using a null handle or `int d[][]` ended the simulator; several uses of classes gave an internal error.
+- `wait` on the size of a dynamic array or on a member of a class never went on, without a message. It is an error now.
+- Expressions and List rows that mix a running simulation with a longer dataset showed wrong values or rows out of order.
+- Expression and compare rows kept the memory of the old run at a restart.
+- A full disk during the recording of waveforms is reported.
+
 ## [0.4.1] - 2026-12-28
 
 ### Changed

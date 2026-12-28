@@ -746,8 +746,9 @@ TEST_CASE("vsim: plus arguments for the design") {
     CHECK(std::find(both.begin(), both.end(), "--no-specify") != both.end());
     CHECK(std::find(both.begin(), both.end(), "--no-timing-checks") == both.end());
 
-    p = planVsim({"-c", "top", "-nosva"}, c);
+    p = planVsim({"-c", "top", "-nosva", "-lvdnounique"}, c);
     CHECK(p.warnings.empty());
+    CHECK(indexOf(p.calls.at(0).args, "--no-unique-checks") < indexOf(p.calls.at(0).args, "top"));
     CHECK(indexOf(p.calls.at(0).args, "--no-assertions") < indexOf(p.calls.at(0).args, "top"));
 
     // the value of an option is no plus argument

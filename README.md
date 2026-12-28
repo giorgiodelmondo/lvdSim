@@ -7,7 +7,7 @@ on that same running session. (Live means the viewer follows the kernel; the sim
 as the kernel can.)
 
 > **The simulator is our own fork of NVC.** lvdsim runs on [`giorgiodelmondo/nvc`, branch `lvdsim`](https://github.com/giorgiodelmondo/nvc/tree/lvdsim),
-> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 285 sets of changes. **An unmodified NVC does not work in its place**: the live
+> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 299 sets of changes. **An unmodified NVC does not work in its place**: the live
 > waveform, the debugger and most of the Verilog support are in the fork. The packages contain it. See [The kernel: a fork of NVC](#the-kernel-a-fork-of-nvc).
 
 The kernel always runs as a **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from

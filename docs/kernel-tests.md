@@ -69,6 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `7330346af` (2026-12-28, change sets 171 to 299, first part of version 0.5)
+
+Concurrent assertions skipped with a warning, dynamic arrays by value, reports of `unique` and `priority`, faster waveform stream; 1872 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1751 ok, 123 skipped (`disabled on windows`), 0 failed | 1872 ok, 0 failed |
+| unit tests | not run (no fork support) | 1239 checks, 0 failures |
+
 ### Commit `f8089de2a` (2026-12-28, change sets 171 to 285, version 0.4.0)
 
 Path delays, notifiers, switches, faster Verilog simulation; 1855 entries in `testlist.txt`.

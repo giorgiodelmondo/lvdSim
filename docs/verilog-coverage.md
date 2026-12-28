@@ -217,7 +217,7 @@ State of version 0.3 (change sets 66 to 204); the numbers were measured at chang
 Besides, expressions of random widths (1 to 200 bits), signs and unknown bits are compared with an independent model; there is no known difference.
 
 What works: `logic`, `always_ff`, `always_comb`, `always_latch`, typedefs, enums with ranges, packed structs and arrays, packages with `import`, `p::x` and
-`export`, `'0 '1 'x 'z`, casts, `inside`, `==?`, assignment patterns, `unique` and `priority` (accepted, not checked at run time), `foreach`, `break`,
+`export`, `'0 '1 'x 'z`, casts, `inside`, `==?`, assignment patterns, `unique` and `priority`, `foreach`, `break`,
 `continue`, `++`, void functions, output and named arguments, `automatic` and `static` variables, `$bits` of types,
 `$countones`, `$countbits`, `$onehot`, `$onehot0`, `$size` and the other array query functions (the dimension must be a constant).
 
@@ -252,7 +252,7 @@ by bit.
 
 **Unpacked structures.** Members may be vectors, enumerations, two-state types, structures and arrays of these; members of type `real`, `event` or class
 are refused when the design is loaded. Two variables are compatible only when they have the same type. A structure is one object of the design, with
-the first member at the left.
+the first member at the left. The initial value of a member (`int a = 5;`) is used for variables of the type; it cannot be used in a packed structure, as in the standard.
 
 **Named events.** `->` starts the waiting processes at once, `->>` in the region of the non-blocking assignments or after a delay. `e.triggered` is true until
 the end of the time step. A port of type `event` is the same event as the one it is connected to; an open port is an event of its own. For `@(e[k])` the
@@ -276,7 +276,7 @@ about 50 bytes each besides the text. Strings are not written to wave files.
 connected to an instance, an element of an array of instances, a whole array, a modport of an instance (`b.m`) or another interface port. The size of a declaration may use the
 parameters of an interface (`logic [b.W-1:0] v`), also when it is instantiated in the same module. Access is checked when the design is loaded: assigning an `input` of the modport and using a
 name that is not in it are errors; some other simulators accept the first. Compile the interface before the modules that call methods of its objects (`b.str.len()`, `b.state.name()`).
-Not supported, with a message: virtual interfaces, clocking blocks, `export` and `clocking` in modports, generic ports outside of the list of ports, a slice of an array of instances (`a[1:2]`), a top level
+Not supported, with a message: virtual interfaces, signals of clocking blocks, `export` and `clocking` in modports, generic ports outside of the list of ports, a slice of an array of instances (`a[1:2]`), a top level
 with interface ports, `logic v = b.x` as an initial value when `b` is instantiated in the same module (use an `initial`).
 
 **Casts.** The operand of `N'(...)`, `t'(...)` and `int'(...)` is evaluated as if it was assigned to a variable of that type: `9'(a + b)` has the carry of two
@@ -306,8 +306,14 @@ An expression that is not an object has the type `logic` or `bit` with its size 
 has settled and is dropped when the procedure passes an event control or `wait` before that. The action must be one call of a subroutine; its arguments are
 evaluated together with the assertion. In a function of a package the report is immediate. `disable` does not drop reports.
 
-**Dynamic arrays.** `d = new[n]`, `d.size()`, `d.delete()`, the array query functions and `type(d)` work. Reading or writing an element, copying, the other methods and
-`foreach` are errors. The size of an array with more than one dimension (`int m[][4]`) is unknown (`x`).
+**Dynamic arrays.** `d = new[n]`, `new[n](e)`, `d.size()`, `d.delete()`, the array query functions, `type(d)`, assignment of the whole array (the elements are copied), `s ? d : e` and
+comparisons of two arrays work. A negative size stops the simulation. Reading or writing an element, `foreach`, patterns, arrays as arguments or members, arrays with several
+dimensions, the other methods and waiting for a change (`wait (d.size() == 2)`, `@(d)`) are errors with a clear message.
+
+**`unique`, `unique0` and `priority`.** A `case` or `if` without a branch that matches (`unique`, `priority`) or with several (`unique`, `unique0`) gives a warning with the time, the
+place and the instance. The report waits until the time step has settled and is dropped when the procedure runs again before that, so changes in several delta cycles give no false
+report; at time zero, values that are still `x` do give one, as in the standard. `vsim -lvdnounique` switches the reports off. Not reported: several matches of a `casez` or `casex` whose
+items are different constants but whose value has `x` or `z`, and several true conditions of an `if` when one of them has side effects.
 
 **`$cast` and `$typename`.** `$cast(target, value)` checks the value only when the target is an enumeration; other targets always get the converted value, as in an
 assignment. When the value is not a member the function returns 0, and the task reports an error and the simulation goes on; the target keeps its value. Classes are
@@ -317,8 +323,10 @@ simulators, in particular for enumerations and structures. `reg` is printed as `
 **`shortreal`.** Values are rounded to single precision when they are assigned, passed or cast; expressions are evaluated in double precision, so `s == 0.1` is
 false. Some simulators keep double precision. Arrays of `shortreal` and members of unpacked structures are not supported, as for `real`.
 
-**Classes.** Only simple ones: members, `new` without arguments, handles that are copied or compared with `null`. The class must be declared in the module or program that
-uses it. Constructors, method calls and classes from a package or from outside of the module are errors with a clear message.
+**Classes.** Only simple ones: members (also arrays and handles of other classes), `static` members (one copy for all objects), `new` without arguments, handles that are copied, tested or
+compared with `null`, local variables or results of functions. The class must be declared in the module or program that uses it. Using a member of a null handle stops the simulation
+with a message. Constructors, method calls, inheritance, arrays and mailboxes of handles, waiting for a change of a member, non-blocking assignments to a member, and classes from a
+package or from outside of the module are errors with a clear message.
 
 **Semaphores and mailboxes.** `semaphore`, `mailbox` and `mailbox #(type)` (also with `std::`) have all the methods of the standard: `new`, `get`, `try_get`, `put`, and for
 mailboxes also `peek`, `try_peek`, `try_put` and `num`. Messages can be vectors, enumerations, structures, strings, reals and other semaphores or mailboxes; not arrays or classes.

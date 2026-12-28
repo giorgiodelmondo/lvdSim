@@ -135,6 +135,7 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-pli -foreign` (and their argument) | unsupported, warning |
 | `+notimingchecks` | wrapped (`nvc -e --no-timing-checks`): Verilog `specify` timing checks are off and the VITAL generic `TimingChecksOn` is false |
 | `+nospecify` | wrapped (`nvc -e --no-specify`): the delays and the timing checks of Verilog `specify` blocks are off; includes `+notimingchecks` |
+| `-lvdnounique` | extension (`nvc -e --no-unique-checks`): no reports about violations of `unique`, `unique0` and `priority`; needs the fork |
 | `-nosva` | wrapped (`nvc -e --no-assertions`): no warning at the start about concurrent assertions, which are parsed but not checked |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
 | `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |

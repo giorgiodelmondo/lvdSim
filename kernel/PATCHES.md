@@ -344,8 +344,22 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 283 | `b6afba64b` (2026-12-28) | LLVM: the arguments of an operation are kept after an inline conversion (error of change set 275) | src/jit/jit-optim.c | `pack2` | local |
 | 284 | `ac99a7008` (2026-12-28) | `--relaxed`: ports without a net type under `` `default_nettype none `` give a warning | src/vlog/vlog-parse.c | `nettype3` | local |
 | 285 | `f8089de2a` (2026-12-28) | `wait (expr)` goes on waiting while the value is X or Z | src/vlog/vlog-simp.c | `vwait1` | local |
+| 286 | `2018574a3` (2026-12-28) | Concurrent assertions: the whole syntax of properties and sequences is parsed and skipped, one warning per file and per load with their number | src/vlog/vlog-parse.c, src/vlog/vlog-symtab.[ch], src/vlog/vlog-dump.c, src/vlog/vlog-sem.c, src/elab.c, src/nvc.c, src/lexer.l, src/scan.[ch] | `sva1`, `sva2`, `sva3`, unit `prop2` | local |
+| 287 | `fb98bc72a` (2026-12-28) | Sampled value functions (`$past`, `$rose`...) outside of assertions are an error with a clear message | src/vlog/vlog-parse.c | unit `prop3` | local |
+| 288 | `860e6b28f` (2026-12-28) | Option `--no-assertions` of `-a` and `-e` | src/nvc.c, src/lib.[ch], src/option.[ch], src/vlog/vlog-parse.c, nvc.1 | `sva3` | local |
+| 289 | `3047a612f` (2026-12-28) | Live waveform stream through an own buffer (recording about 40 % faster in total); write errors are reported | src/rt/wave-live.c | `live3`, `live4` | fork only |
+| 290 | `a28203009` (2026-12-28) | Triggers which nothing waits for are not woken (long `always @*` lists) | src/rt/model.c, structs.h | `trigger1`, `trigger2` | local, PR candidate |
+| 291 | `83f24356b` (2026-12-28) | Short path for the update of a net with one driver, inline compare up to 8 bytes | src/rt/model.c, copy.h | `putdrv1`, `putdrv2` | local, PR candidate |
+| 292 | `762c51e5f` (2026-12-28) | `run_regr` compiles with a MinGW that has `strndup` | test/run_regr.c |  | local, PR candidate |
+| 293 | `f1d1629bf` (2026-12-28) | Dynamic arrays: copied and compared by value, elements on the heap, `new[-1]` is an error | src/vlog/vlog-lower.c, src/vlog/vlog-sem.c, src/vlog/vlog-parse.c, src/vlog/vlog-util.[ch], src/rt/vstring.c | `dynarr3`, `dynarr4`, unit `dynarr3` | local |
+| 294 | `4aa45f6c4` (2026-12-28) | Waiting for a change of a dynamic array or a class member is an error (it was silent) | src/vlog/vlog-sem.c | unit `heap1` | local |
+| 295 | `810ee3e15` (2026-12-28) | Initial values of the members of an unpacked structure | src/vlog/vlog-lower.c, src/vlog/vlog-sem.c | `vstruct3`, unit `struct4` | local, PR candidate |
+| 296 | `fe52fccb0` (2026-12-28) | Classes: null handles are a run-time error, static members, handles as locals, members and results, array members | src/vlog/vlog-lower.c, src/vlog/vlog-sem.c, src/vlog/vlog-parse.c, src/jit/jit-exits.[ch], src/mir/mir-node.c | `class1`, `class2`, `class3`, unit `class5` | local |
+| 297 | `a001b39f4` (2026-12-28) | Violations of `unique`, `unique0` and `priority` are reported at the end of the time step; option `--no-unique-checks` | src/vlog/vlog-parse.c, src/vlog/vlog-lower.c, src/rt/model.c, src/nvc.c, src/lib.[ch], nvc.1 | `unique2`, `unique3` | local |
+| 298 | `ce29b13fc` (2026-12-28) | Folding of a function that uses a class with methods (assertion in debug builds) | src/vlog/vlog-fold.c | `class1` | local |
+| 299 | `7330346af` (2026-12-28) | Test `intf6`: a clocking block can be declared but not used | test/regress/intf6.sh | `intf6` | local |
 
-Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
+Rows 286 to 299 are for version 0.5; the library format is that of 0.4 so far. Rows 263 to 285 are version 0.4.0 (2026-12-28); the library format changed again. Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
 compiled with an earlier version must be compiled again. Pull requests have been made only where the last column says so; commits that correct an earlier row of this list should be
 joined with it then. The division by zero of two-state values is in `f5b1a22c1`, its test in `afffd52f3`.

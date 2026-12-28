@@ -428,6 +428,8 @@ const std::vector<OptSpec>& vsimOptions() {
          "ignore the delays and timing checks of specify blocks"},
         {"-nosva", 0, Use::Handled, "--no-assertions",
          "no warning about concurrent assertions, which are not checked"},
+        {"-lvdnounique", 0, Use::Handled, "--no-unique-checks",
+         "no reports about violations of unique, unique0 and priority"},
         {"-pli", 1, Use::Handled},
         {"-foreign", 1, Use::Handled},
         {"-quiet", 0, Use::AlreadySo},
