@@ -343,6 +343,7 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 282 | `f50a11f97` (2026-12-28) | Windows: the garbage collector does not read the guard page of the stack of another thread | src/rt/mspace.c | existing tests, compiled mode | local |
 | 283 | `b6afba64b` (2026-12-28) | LLVM: the arguments of an operation are kept after an inline conversion (error of change set 275) | src/jit/jit-optim.c | `pack2` | local |
 | 284 | `ac99a7008` (2026-12-28) | `--relaxed`: ports without a net type under `` `default_nettype none `` give a warning | src/vlog/vlog-parse.c | `nettype3` | local |
+| 285 | `f8089de2a` (2026-12-28) | `wait (expr)` goes on waiting while the value is X or Z | src/vlog/vlog-simp.c | `vwait1` | local |
 
 Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries

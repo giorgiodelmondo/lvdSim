@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 - An instance with many open ports gives one warning.
 
 ### Fixed
+- `wait (x)` went on at once when `x` was unknown (X or Z); it now waits until the condition is true.
 - Variables of static tasks and functions lost their value between two calls.
 - The type of a port declared after the list of ports (`input tri1 a;`) was ignored.
 - Generate blocks without a label have the names of the standard also when they would clash with other names.

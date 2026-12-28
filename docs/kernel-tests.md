@@ -69,13 +69,13 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `ac99a7008` (2026-12-28, change sets 171 to 284, work for version 0.4)
+### Commit `f8089de2a` (2026-12-28, change sets 171 to 285, work for version 0.4)
 
-Path delays, notifiers, switches, faster Verilog simulation; 1854 entries in `testlist.txt`.
+Path delays, notifiers, switches, faster Verilog simulation; 1855 entries in `testlist.txt`.
 
 | | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
 |---|---|---|
-| regress | 1738 ok, 118 skipped (`disabled on windows`), 0 failed; the commit before also with all code compiled (`NVC_JIT_THRESHOLD=1`), 0 failed | 1854 ok, 0 failed |
+| regress | 1739 ok, 118 skipped (`disabled on windows`), 0 failed; `b6afba64b` also with all code compiled (`NVC_JIT_THRESHOLD=1`), 0 failed | 1855 ok, 0 failed |
 | unit tests | not run (no fork support) | 1233 checks, 0 failures |
 
 ### Commit `9722dd320` (2026-12-28, change sets 171 to 262, version 0.3.1)
