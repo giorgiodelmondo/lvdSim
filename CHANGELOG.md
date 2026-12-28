@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Choose which signals are recorded.** `log`, `nolog` and `add log` take the usual options (`log -r /*`), also in the middle of a run; `vsim -lvdlog all|none` sets what is recorded
+  from the start. **Log** and **Stop logging** are in the context menus of Wave and Objects, where a red dot marks the recorded signals.
 - **Designs with SystemVerilog concurrent assertions run.** The assertions (`assert property`, `sequence`, `property`...) are not checked: a warning gives their number, for each file
   and at the start of a simulation. `vlog -nosva` leaves them out, `vsim -nosva` drops the warning.
 - Violations of `unique`, `unique0` and `priority` give a warning with the instance. `vsim -lvdnounique` switches it off.
@@ -16,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   buses and the List and Memory windows take these times into account.
 
 ### Changed
+- **The window records only the signals you look at**: the rows of Wave and List, the memory shown, and what `log` names. A RISC-V system takes about a third less time and less than half
+  the memory of the window. A signal added later has a history from that moment on. Simulation > Record all signals brings the old behaviour back.
+- Batch mode: a script that uses `log` before the first `run` gets a waveform with only those signals. Until now `log` had no effect.
 - **A simulation with waveforms takes about 40 % less time** (a RISC-V system: 8.3 s instead of 14.6 s for 10 ms). Without waveforms it is about 8 % faster.
 - **Rows of single bits and virtual buses follow a long run without blocking the window** and take a fraction of the memory. A row added late in a run fills up while you work.
 - A virtual bus has no change where its value stays the same, and a bus of signals from several waveforms ends with the shortest.
