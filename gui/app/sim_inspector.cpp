@@ -590,6 +590,8 @@ void SimInspector::extendWaveMenu(QMenu* menu, const QString& storePath, int bit
             this, [this, path] { addToWatch({path}); });
     menu->addAction(runToCursor_);
     menu->addSeparator();
+    w_.extendLogMenu(menu, storePath);
+    menu->addSeparator();
 }
 
 // ---- conditions

@@ -490,6 +490,7 @@ void SimWindow::buildUi() {
     simMenu->addAction(tr("&Delete all breakpoints"), this, [this] { deleteAllBreakpoints(); });
     simMenu->addAction(tr("Refresh &processes"), this, [this] { refreshProcesses(); });
     simMenu->addSeparator();
+    setupRecording(simMenu);
     recordArraysAction_ = simMenu->addAction(tr("Record &memories (arrays)"));
     recordArraysAction_->setObjectName("recordMemories");
     recordArraysAction_->setCheckable(true);
@@ -666,6 +667,13 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     QStringList planArgs = folderArgs + vsimArgs;
     if (recordArrays_ && !vsimArgs.contains(QStringLiteral("-lvdarrays")))
         planArgs.prepend(QStringLiteral("-lvdarrays"));
+    const bool chosen = std::any_of(vsimArgs.begin(), vsimArgs.end(), [](const QString& a) {
+        return a == QLatin1String("-lvdlog") || a.startsWith(QLatin1String("-lvdlog="));
+    });
+    if (!chosen)
+        planArgs = QStringList{QStringLiteral("-lvdlog"),
+                               recordAll_ ? QStringLiteral("all") : QStringLiteral("none")} +
+                   planArgs;
     // Simulation > Collect coverage: the same -coverage as on the command line (planVsim adds nvc's options).
     planArgs = coveragePlanArgs(planArgs, ctx);
     const lvd::tools::Plan plan = lvd::tools::planVsim(toStd(planArgs), ctx);
@@ -695,6 +703,10 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         tempFiles_ << QString::fromStdString(f.path);
     }
 
+    const bool sameDesign = waveSetupKeyOf(lineBreakpointKey(vsimArgs)) == waveSetupKey_;
+    const std::shared_ptr<WaveStore> storeBefore = store_;
+    previousRecordedAll_ = sessionRecordsAll_;
+    logRefused_ = false;
     enterWaveSetup(lineBreakpointKey(vsimArgs), vsimArgs.isEmpty() ? QString() : vsimArgs.last());
     leaveWaveFile();
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
@@ -720,6 +732,9 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     cfg.nvc = QString::fromStdString(env_.nvc);
     {
         cfg.args = toQt(plan.calls.front().args);
+        if (kernelWithoutLog_)
+            cfg.args.removeAll(QStringLiteral("--log=none"));
+        sessionRecordsAll_ = !cfg.args.contains(QStringLiteral("--log=none"));
         sessionArgs_ = cfg.args;
         // The elaboration writes into the work library: the libraries are stamped at the first prompt.
         libraryStamps_.clear();
@@ -734,6 +749,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     cfg.startupDoShown = temporaryScript(plan, plan.startupDo).join(QLatin1String("\n% "));
     // The line breakpoints of this design are in force before the startup script runs (it may run).
     loadLineBreakpoints(vsimArgs);
+    relaunched_ = relaunching_;
     if (!relaunching_)
         lineBps_.removeMadeByScript(); // the script makes them again
     lineBps_.resetKernelState();
@@ -751,7 +767,14 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         b.state = LineBreakpoint::State::Pending;
     }
     inspector_->loadDesign(vsimArgs);
-    inspector_->addStartCommands(cfg.commandsBeforeDo, relaunching_);
+    // What is recorded, before anything runs. The last one tells that the simulator has them all.
+    const QStringList logs =
+        startLogCommands(storeBefore.get(), sameDesign) + QStringList{QStringLiteral("list")};
+    for (const QString& c : logs)
+        cfg.commandsBeforeDo << quietCommand(c);
+    QStringList conditions;
+    inspector_->addStartCommands(conditions, relaunching_);
+    cfg.commandsBeforeDo += conditions;
 
     transcript_->setInputEnabled(true);
     if (!session_.start(cfg)) {
@@ -774,7 +797,14 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         });
     }
     lineBreakpointsChanged();
-    inspector_->started(indices.mid(sent.size()));
+    for (qsizetype i = 0; i < logs.size(); ++i)
+        pending_.insert(indices.value(sent.size() + i), [this, last = i + 1 == logs.size()](const QString&) {
+            if (last) {
+                pollNow();
+                recordingUnderstood();
+            }
+        });
+    inspector_->started(indices.mid(sent.size() + logs.size()));
 
     setWindowTitle(tr("lvdsim - %1").arg(designOf(vsimArgs)));
     pollTimer_.start();
@@ -909,7 +939,7 @@ void SimWindow::relaunchSimulation() {
         args << lastArgs_[i];
     }
     const QStringList keep =
-        lastArgs_; // startSimulation replaces lastArgs_; a second restart must see the original
+        lastArgs_;       // startSimulation replaces lastArgs_; a second restart must see the original
     relaunching_ = true; // breakpoints and conditions the script had made are set again
     startSimulation(args);
     relaunching_ = false;
@@ -1090,6 +1120,8 @@ void SimWindow::onShellOutput(const QString& text) {
         QString l = raw.trimmed();
         while (l.startsWith(QLatin1String("% ")))
             l = l.mid(2).trimmed();
+        if (l.contains(QLatin1String("--log=none")) && l.startsWith(QLatin1String("** Fatal:")))
+            logRefused_ = true;
         if (!l.startsWith(QLatin1String("** Error:")))
             continue;
         QString msg = l.mid(9).trimmed();
@@ -1839,8 +1871,8 @@ void SimWindow::sendTypedCommand(const QString& command) {
     lastSent_ = -1;
     sendCommand(command);
     static const QRegularExpression script(QStringLiteral("^\\s*(do|source)\\b"));
-    if (session_.commandsSent() > before && lastSent_ >= 0 && command.contains(QLatin1String("wave")) &&
-        !script.match(command).hasMatch())
+    if (session_.commandsSent() > before && lastSent_ >= 0 && !script.match(command).hasMatch() &&
+        (command.contains(QLatin1String("wave")) || command.contains(QLatin1String("log"))))
         typedCommands_.insert(lastSent_);
 }
 
@@ -1924,7 +1956,13 @@ void SimWindow::onNotice(const QStringList& words, int commandIndex) {
     }
     // "add wave ..." etc. need the signal definitions, which are in the stream before the shell is ready
     pollNow();
-    windowCommand(words, !typedCommands_.contains(commandIndex));
+    inNotice_ = true;
+    const bool byScript = !typedCommands_.contains(commandIndex);
+    if (words.value(0) == QLatin1String("log") || words.value(0) == QLatin1String("nolog"))
+        logNotice(words, byScript);
+    else
+        windowCommand(words, byScript);
+    inNotice_ = false;
 }
 
 bool SimWindow::windowCommand(const QStringList& words, bool byScript) {
@@ -2033,8 +2071,9 @@ void SimWindow::pollNow() {
         return; // the simulator may not have created the file yet
     const PollResult& r = res.value();
     if (r.outOfMemory)
-        transcript_->appendNote(tr("** Warning: no memory or disk space left for the waveform: the recording stops here. The "
-                                   "simulation goes on."));
+        transcript_->appendNote(
+            tr("** Warning: no memory or disk space left for the waveform: the recording stops here. The "
+               "simulation goes on."));
 
     if (r.definitionsCompleted) {
         wave_->setStore(store_);
@@ -2046,7 +2085,10 @@ void SimWindow::pollNow() {
         structure_->setStore(store_.get());
         refreshLibraries(); // vsim has elaborated the design by now
         storeAttached_ = true;
+        recordShownSignals();
     }
+    if (storeAttached_ && r.recordingChanged)
+        objects_->recordingChanged();
     if (storeAttached_ && r.restarted) {
         // Values from time zero again: a new view of the same store (dataChanged alone would keep the old
         // range, cursors and selection).
@@ -2089,6 +2131,8 @@ bool SimWindow::waitUntilIdle(int timeoutMs) {
 }
 
 void SimWindow::onFinished(int exitCode) {
+    if (restartWithoutLog())
+        return;
     finished_ = true;
     leaveStop();
     locator_.reset();
@@ -2448,6 +2492,11 @@ void SimWindow::restoreSession() {
     if (coverageAction_ != nullptr) {
         const QSignalBlocker block(coverageAction_);
         coverageAction_->setChecked(coverageEnabled_);
+    }
+    recordAll_ = s->value(kRecordAllSettingKey, false).toBool();
+    if (recordAllAction_ != nullptr) {
+        const QSignalBlocker block(recordAllAction_);
+        recordAllAction_->setChecked(recordAll_);
     }
     if (recordArraysAction_ != nullptr) {
         const QSignalBlocker block(recordArraysAction_);

@@ -114,6 +114,7 @@ private:
     CheckList* coverageKinds_ = nullptr;
     PathEdit* coverageFile_ = nullptr;
     QCheckBox* memories_ = nullptr;
+    QCheckBox* recordAll_ = nullptr;
     PathEdit* startup_ = nullptr;
     LinesEdit* plusargs_ = nullptr;
     QLineEdit* extra_ = nullptr;

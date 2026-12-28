@@ -263,6 +263,7 @@ void MemoryWindow::selectMemoryRow(int row) {
     applyTime();
     table_->resizeColumnsToContents();
     updateStatus();
+    emit memorySelected();
 }
 
 bool MemoryWindow::showMemory(const QString& path) {

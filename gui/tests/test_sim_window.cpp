@@ -243,7 +243,7 @@ private slots:
         PREPARE(d);
         SimWindow w(d.environment());
         w.setDialogsEnabled(false);
-        QVERIFY(w.startSimulation({"-do", "run 100 ns", "work.t"}));
+        QVERIFY(w.startSimulation({"-lvdlog", "all", "-do", "run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
         QCOMPARE(w.wave()->rowCount(), 0); // nothing added yet: the stream has the whole design
         QCOMPARE(w.objects()->signalCount(), 2);
@@ -443,7 +443,7 @@ private slots:
         }
         SimWindow w(d.environment());
         w.setDialogsEnabled(false);
-        QVERIFY(w.startSimulation({"-do", "run 100 ns", "work.t"}));
+        QVERIFY(w.startSimulation({"-lvdlog", "all", "-do", "run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
 
         w.sendCommand("add wave -expr {cnt > 3} -label big");
@@ -546,7 +546,7 @@ private slots:
         PREPARE(d);
         SimWindow w(d.environment());
         w.setDialogsEnabled(false);
-        QVERIFY(w.startSimulation({"work.t"}));
+        QVERIFY(w.startSimulation({"-lvdlog", "all", "work.t"}));
         QVERIFY(w.waitUntilIdle());
 
         // Nothing in the design moves the time: the force starts where the run ended, at 12 ns.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Objects pane with a simulator behind it: objects that are not in the waveform, values, kinds, columns.
 #include "app/declaration_locator.hpp"
+#include "app/log_names.hpp"
 #include "app/objects_pane.hpp"
 #include "app/objects_rows.hpp"
 #include "app/port_icons.hpp"
@@ -677,12 +678,12 @@ QMenu* ObjectsPane::createContextMenu() {
 
     const QVariant kind = current != nullptr ? current->data(0, kObjectRole) : QVariant();
     const bool unrecorded = kind.isValid() && kind.toInt() == static_cast<int>(SimObject::Kind::Signal);
-    const QString noWave =
-        !selected.isEmpty() ? QString()
-        : unrecorded        ? tr("This signal is not recorded in the waveform (Simulation > Record "
-                                        "memories records arrays)")
-        : kind.isValid()    ? tr("Only signals are recorded in the waveform; add this to Watch")
-                            : tr("Select a signal");
+    const QString noWave = !selected.isEmpty() ? QString()
+                           : unrecorded        ? tr("This signal is not in the waveform (Simulation > Record "
+                                                           "memories records arrays)")
+                           : kind.isValid()
+                               ? tr("Only signals are recorded in the waveform; add this to Watch")
+                               : tr("Select a signal");
     connect(add(tr("Add to Wave"), "addToWave", noWave), &QAction::triggered, this,
             [this] { activate(selectedSignalPaths()); });
     connect(add(tr("Add to List"), "addToList", noWave), &QAction::triggered, this, [this] {
@@ -691,6 +692,16 @@ QMenu* ObjectsPane::createContextMenu() {
             emit addToList(paths);
     });
     const QString mem = currentMemoryPath();
+    if (logGate_) {
+        bool on = false, off = false;
+        for (const QString& p : selected) {
+            const auto id = store_ != nullptr ? store_->findSignal(p.toStdString()) : lvd::wave::kNoSignal;
+            if (id != lvd::wave::kNoSignal)
+                (store_->recording(id) ? on : off) = true;
+        }
+        addLogActions(menu, noWave.isEmpty() ? logGate_() : noWave, on, off,
+                      [this, selected](bool start) { emit logRequested(selected, start); });
+    }
     QAction* open = add(tr("Add to Memory"), "openMemory",
                         mem.isEmpty() ? tr("Only for memories (arrays of words)") : QString());
     if (!mem.isEmpty())

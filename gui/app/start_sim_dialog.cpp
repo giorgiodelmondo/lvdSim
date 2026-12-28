@@ -301,12 +301,19 @@ QWidget* StartSimDialog::librariesPage() {
     memories_ = new QCheckBox(tr("Record &memories (arrays) in the waveform"));
     memories_->setObjectName("memories");
     col->addWidget(memories_);
+    recordAll_ = new QCheckBox(tr("Record all signals in the Record all si&gnals in the waveformwaveform"));
+    recordAll_->setObjectName("recordAll");
+    recordAll_->setToolTip(
+        tr("Otherwise Simulation > Record all signals decides: when it is off, the signals of "
+           "Wave, List and Memory and those of the log command are recorded"));
+    col->addWidget(recordAll_);
 
     connect(searched_, &CheckList::changed, this, [this] { refresh(); });
     connect(coverage_, &QGroupBox::toggled, this, [this] { refresh(); });
     connect(coverageKinds_, &CheckList::changed, this, [this] { refresh(); });
     connect(coverageFile_, &PathEdit::changed, this, [this] { refresh(); });
     connect(memories_, &QCheckBox::toggled, this, [this] { refresh(); });
+    connect(recordAll_, &QCheckBox::toggled, this, [this] { refresh(); });
     return page;
 }
 
@@ -555,6 +562,7 @@ void StartSimDialog::setWords(const QStringList& vsimWords) {
     coverageKinds_->setChecked(kinds);
     coverageFile_->setText(QString::fromStdString(c.coverageFile));
     memories_->setChecked(c.recordMemories);
+    recordAll_->setChecked(c.recordAll);
     startup_->setText(QString::fromStdString(c.startup));
     plusargs_->setLines(toQtList(c.plusargs));
     extra_->setText(QString::fromStdString(lvd::tools::text::tclCommand("", c.extra)).trimmed());
@@ -628,6 +636,7 @@ SimChoices StartSimDialog::choices() const {
         c.coverageFile = coverageFile_->text().toStdString();
     }
     c.recordMemories = memories_->isChecked();
+    c.recordAll = recordAll_->isChecked();
     c.startup = startup_->text().toStdString();
     for (const QString& a : plusargs_->lines())
         c.plusargs.push_back((a.startsWith(QLatin1Char('+')) ? a : QLatin1Char('+') + a).toStdString());

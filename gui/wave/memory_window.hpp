@@ -103,6 +103,8 @@ public:
 signals:
     /// Move the wave cursor to this time (timescale units).
     void timeSelected(double time);
+    /// Another memory is shown, chosen by the user or by a new waveform.
+    void memorySelected();
     /// `add wave` paths of words to add to the wave window ("/top/mem[3]").
     void addToWave(const QStringList& paths);
 

@@ -62,6 +62,9 @@ const QHash<QString, QStringList>& optionTable() {
         h.insert("quit", words("-code -f -force -sim"));
         h.insert("exit", words("-code -force"));
         h.insert("restart", words("-f -force"));
+        h.insert("log", words("-all -howmany -in -inout -internal -out -ports -r -recursive -status"));
+        h.insert("nolog", words("-all -howmany -in -inout -internal -out -ports -r -recursive"));
+        h.insert("add log", h.value("nolog"));
         h.insert("vcom",
                  words("-2002 -2008 -2019 -87 -93 -L -O0 -O1 -O2 -O3 -check_synthesis -explicit -lint "
                        "-nocheck -nologo -nowarn -novopt -pedanticerrors -quiet -suppress -work"));
@@ -81,7 +84,7 @@ const QHash<QString, QStringList>& optionTable() {
 
 const QHash<QString, QStringList>& subcommandTable() {
     static const QHash<QString, QStringList> t = {
-        {"add", words("list mem wave")},
+        {"add", words("list log mem wave")},
         {"delete", words("list wave")},
         {"find", words("blocks instances nets objects regions signals")},
         {"radix", words("ascii binary decimal define delete hexadecimal list names octal unsigned")},
@@ -96,9 +99,9 @@ const QHash<QString, QStringList>& subcommandTable() {
 /// Commands whose plain words are design paths.
 bool takesPaths(const QString& key) {
     static const QSet<QString> s = {
-        "add wave",     "add list",  "add mem",        "examine",     "exa",
-        "force",        "noforce",   "deposit",        "describe",    "find signals",
-        "find regions", "find nets", "find instances", "find blocks", "find objects"};
+        "add wave",     "add list",     "add mem",   "add log",        "log",         "nolog",
+        "examine",      "exa",          "force",     "noforce",        "deposit",     "describe",
+        "find signals", "find regions", "find nets", "find instances", "find blocks", "find objects"};
     return s.contains(key);
 }
 

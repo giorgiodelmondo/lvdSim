@@ -67,6 +67,11 @@ void SimWindow::storeWaveSetup() {
     auto s = openGuiSettings(settingsFile_);
     s->beginGroup(kGroup);
     s->remove(waveSetupKey_);
+    if (!userLogs_.isEmpty()) { // also without rows
+        s->setValue(waveSetupKey_ + "/name", waveSetupName_);
+        s->setValue(waveSetupKey_ + "/saved", QDateTime::currentDateTimeUtc());
+        s->setValue(waveSetupKey_ + "/logged", userLogs_);
+    }
     if (const QByteArray rows = packedRows(); !rows.isEmpty()) {
         s->beginGroup(waveSetupKey_);
         s->setValue("name", waveSetupName_);
@@ -106,9 +111,23 @@ void SimWindow::enterWaveSetup(const QString& what, const QString& name) {
     waveSetupKey_ = key;
     waveSetupName_ = name;
     waveSetupPending_ = true;
+    userLogs_ = restoreWaveSetups() ? openGuiSettings(settingsFile_)
+                                          ->value(QLatin1String(kGroup) + '/' + key + "/logged")
+                                          .toStringList()
+                                    : QStringList();
     for (OpenDataset& d : datasets_)
         if (d.key.isEmpty()) // opened before any design: for this one
             d.key = key;
+}
+
+lvd::wave::DisplayModel SimWindow::storedRows() const {
+    const QByteArray packed = openGuiSettings(settingsFile_)
+                                  ->value(QLatin1String(kGroup) + '/' + waveSetupKey_ + "/rows")
+                                  .toByteArray();
+    if (packed.isEmpty())
+        return {};
+    auto rows = lvd::wave::DisplayModel::parse(qUncompress(packed).toStdString());
+    return rows.ok() ? std::move(rows).value() : lvd::wave::DisplayModel();
 }
 
 void SimWindow::clearRowsOfAnotherDesign() {
@@ -153,9 +172,9 @@ void SimWindow::restorePendingWaveSetup() {
     }
 
     if (!own) {
-        auto rows = lvd::wave::DisplayModel::parse(qUncompress(s->value("rows").toByteArray()).toStdString());
-        if (rows.ok() && !rows.value().root().children.empty()) {
-            wave_->setDisplayModel(std::move(rows).value());
+        lvd::wave::DisplayModel rows = storedRows();
+        if (!rows.root().children.empty()) {
+            wave_->setDisplayModel(std::move(rows));
             waveUserEdited_ = false;
             waveLayoutModified_ = false;
             waveRowsRestored_ = true;

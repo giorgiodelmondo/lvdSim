@@ -144,6 +144,12 @@ public:
     /// Why a signal cannot be forced now (empty: it can); used by Force, Clock and Release.
     void setForceGate(std::function<QString()> gate) { forceGate_ = std::move(gate); }
 
+    /// Why nothing can be logged now (empty: it can). Without a gate the menu has no Log entries.
+    void setLogGate(std::function<QString()> gate) { logGate_ = std::move(gate); }
+    /// Recording of some signals was switched on or off: the marks follow. A red dot at the icon tells which
+    /// signals are recorded, as long as not all of them are.
+    void recordingChanged();
+
     /// Tells whether View Declaration can be used now: the function returns why not (shown as tool tip of the
     /// disabled entry), or an empty text when it can. Without a gate the entry is enabled.
     void setDeclarationGate(std::function<QString()> gate) { declarationGate_ = std::move(gate); }
@@ -159,6 +165,8 @@ public:
 signals:
     /// Paths of signals to show in the wave window, in display order.
     void addToWave(const QStringList& paths);
+    /// Start (on) or stop recording these signals (dotted store paths).
+    void logRequested(const QStringList& paths, bool on);
     /// Show this memory (dotted store path, "top.mem") in the Memory window.
     void openMemory(const QString& path);
     /// Add these signals (dotted store paths) to the List window.
@@ -217,6 +225,7 @@ public:
 
 private:
     void applyMode(QTreeWidgetItem* item, PortMode mode) const;
+    bool someUnrecorded() const;
 
     const lvd::wave::WaveStore* store_ = nullptr;
     QTreeWidget* tree_ = nullptr;
@@ -230,6 +239,8 @@ private:
     DragRunner dragRunner_;
     std::function<QString()> declarationGate_;
     std::function<QString()> forceGate_;
+    std::function<QString()> logGate_;
+    bool markRecorded_ = false; ///< some signals are not recorded
 
     bool live_ = false;
     bool paused_ = false;
@@ -246,10 +257,10 @@ private:
     /// Remembers the first row of a path, and finds it: with this spelling, else without regard to case.
     void insertRow(const QString& shellPath, QTreeWidgetItem* item);
     QTreeWidgetItem* rowOf(const QString& shellPath) const;
-    QHash<QString, QTreeWidgetItem*> byShellPath_;         ///< the first row of each path (comparablePath)
-    QHash<QString, QTreeWidgetItem*> byFoldedPath_;        ///< the same by the path in lower case
-    QHash<QString, QTreeWidgetItem*> byObjectPath_;        ///< rows by the path the simulator gave
-    QSet<QString> ambiguous_;                              ///< paths of several objects of one region
+    QHash<QString, QTreeWidgetItem*> byShellPath_;  ///< the first row of each path (comparablePath)
+    QHash<QString, QTreeWidgetItem*> byFoldedPath_; ///< the same by the path in lower case
+    QHash<QString, QTreeWidgetItem*> byObjectPath_; ///< rows by the path the simulator gave
+    QSet<QString> ambiguous_;                       ///< paths of several objects of one region
     QToolButton* kindButton_ = nullptr;
     QToolButton* radixButton_ = nullptr;
     QTimer askTimer_;

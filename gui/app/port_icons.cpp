@@ -37,8 +37,8 @@ void head(QPainter& p, double tipX, double y, double dir) {
     p.drawPolyline(QPolygonF({{tipX - 3.2 * dir, y - 3.0}, {tipX, y}, {tipX - 3.2 * dir, y + 3.0}}));
 }
 
-// On a selected row the hues would fight the highlight (a blue inout arrow on a blue selection): draw the icon
-// in the highlighted text colour then; the shapes still tell the kinds apart.
+// On a selected row the hues would fight the highlight (a blue inout arrow on a blue selection): draw the
+// icon in the highlighted text colour then; the shapes still tell the kinds apart.
 void drawMode(QPainter& p, PortMode mode, const QColor& outline, bool enabled, bool selected = false) {
     QColor accent = selected ? outline : accentFor(mode);
     QColor line = outline;
@@ -93,21 +93,28 @@ void drawMode(QPainter& p, PortMode mode, const QColor& outline, bool enabled, b
 
 class PortIconEngine : public QIconEngine {
 public:
-    explicit PortIconEngine(PortMode mode)
-        : mode_(mode) {}
+    PortIconEngine(PortMode mode, bool recorded)
+        : mode_(mode)
+        , recorded_(recorded) {}
 
-    QIconEngine* clone() const override { return new PortIconEngine(mode_); }
+    QIconEngine* clone() const override { return new PortIconEngine(mode_, recorded_); }
 
     void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State) override {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         const double s = std::min(rect.width(), rect.height()) / 16.0;
-        painter->translate(rect.x() + (rect.width() - 16.0 * s) / 2.0, rect.y() + (rect.height() - 16.0 * s) / 2.0);
+        painter->translate(rect.x() + (rect.width() - 16.0 * s) / 2.0,
+                           rect.y() + (rect.height() - 16.0 * s) / 2.0);
         painter->scale(s, s);
         const QPalette pal = QApplication::palette();
         const bool selected = mode == QIcon::Selected;
         drawMode(*painter, mode_, pal.color(selected ? QPalette::HighlightedText : QPalette::Text),
                  mode != QIcon::Disabled, selected);
+        if (recorded_) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor(0xe0, 0x30, 0x30));
+            painter->drawEllipse(QPointF(13.0, 13.0), 2.6, 2.6);
+        }
         painter->restore();
     }
 
@@ -121,12 +128,13 @@ public:
 
 private:
     PortMode mode_;
+    bool recorded_;
 };
 
 } // namespace
 
-QIcon portModeIcon(PortMode mode) {
-    return QIcon(new PortIconEngine(mode));
+QIcon portModeIcon(PortMode mode, bool recorded) {
+    return QIcon(new PortIconEngine(mode, recorded));
 }
 
 QPixmap portModePixmap(PortMode mode, int size, qreal dpr) {

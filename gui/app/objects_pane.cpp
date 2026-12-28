@@ -114,7 +114,29 @@ void ObjectsPane::setStore(const WaveStore* store) {
     store_ = store;
     modes_.clear();
     regions_.clear();
+    markRecorded_ = someUnrecorded();
     rebuild();
+}
+
+bool ObjectsPane::someUnrecorded() const {
+    if (store_ == nullptr)
+        return false;
+    for (SignalId id = 0; id < store_->signalCount(); ++id)
+        if (!store_->recording(id))
+            return true;
+    return false;
+}
+
+void ObjectsPane::recordingChanged() {
+    markRecorded_ = someUnrecorded();
+    std::function<void(QTreeWidgetItem*)> walk = [&](QTreeWidgetItem* item) {
+        if (item->data(0, kIsSignalRole).toBool() && item->data(0, kPathRole).isValid())
+            applyMode(item, static_cast<PortMode>(item->data(0, kModeRole).toInt()));
+        for (int i = 0; i < item->childCount(); ++i)
+            walk(item->child(i));
+    };
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        walk(tree_->topLevelItem(i));
 }
 
 void ObjectsPane::setScope(const QString& dottedPath) {
@@ -247,7 +269,12 @@ QTreeWidgetItem* ObjectsPane::memoryItem(const QString& dottedPath) const {
 
 void ObjectsPane::applyMode(QTreeWidgetItem* item, PortMode mode) const {
     item->setData(0, kModeRole, static_cast<int>(mode));
-    item->setIcon(0, portModeIcon(mode));
+    // The marks tell something only while some signals are not recorded.
+    const SignalId id = markRecorded_ && store_ != nullptr
+                            ? store_->findSignal(item->data(0, kPathRole).toString().toStdString())
+                            : kNoSignal;
+    const bool recorded = id != kNoSignal && store_->recording(id);
+    item->setIcon(0, portModeIcon(mode, recorded));
     QString tip = tr("%1: %2").arg(item->text(0), portModeText(mode));
     const QString kind = item->text(1);
     if (!kind.isEmpty()) {
@@ -255,6 +282,8 @@ void ObjectsPane::applyMode(QTreeWidgetItem* item, PortMode mode) const {
         if (!item->text(2).isEmpty())
             tip += tr(" (%1 bits)").arg(item->text(2));
     }
+    if (id != kNoSignal)
+        tip += recorded ? tr(", recorded") : tr(", not recorded (context menu: Log)");
     for (int c = 0; c < item->columnCount(); ++c)
         item->setToolTip(c, tip);
 }

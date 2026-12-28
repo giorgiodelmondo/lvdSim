@@ -27,6 +27,8 @@
 #include <functional>
 #include <libraries.hpp>
 #include <memory>
+#include <set>
+#include <string>
 
 class QAction;
 class QLabel;
@@ -220,6 +222,20 @@ public:
     void setRecordMemories(bool on);
     bool recordMemories() const noexcept { return recordArrays_; }
     static constexpr const char* kRecordArraysSettingKey = "simulation/recordArrays";
+    // ---- which signals are recorded (sim_window_log.cpp) ----------------------------------------------
+    /// Simulation > Record all signals. Off (the default) a simulation records what Wave, List and Memory
+    /// show and what `log` names. Kept in the settings; the running simulation follows at once. `vsim -lvdlog
+    /// all|none` decides for one start.
+    void setRecordAll(bool on);
+    bool recordAll() const noexcept { return recordAll_; }
+    static constexpr const char* kRecordAllSettingKey = "simulation/recordAll";
+    /// Log, Stop logging in the menus: from now on, or from the end of the run in progress. Dotted store
+    /// paths.
+    void logSignals(const QStringList& storePaths, bool on);
+    /// Why nothing can be logged now; empty when it can.
+    QString logBlocker() const;
+    /// The log and nolog commands of the user, which the next session of the design repeats.
+    QStringList userLogs() const { return userLogs_; }
     TranscriptWidget* transcript() const noexcept { return transcript_; }
 
     // ---- code coverage (Coverage dock; docs/tutorial.md, "Code coverage") ----------------------------
@@ -451,6 +467,23 @@ private:
     /// add, delete, view, wave ... on this window; false for another command.
     bool windowCommand(const QStringList& words, bool byScript);
     void addWaveNotice(const QStringList& words);
+    // recording (sim_window_log.cpp)
+    void setupRecording(QMenu* sim);
+    /// Paths (dotted) of the signals in Wave, List and a visible Memory window.
+    std::set<std::string> shownPaths() const;
+    /// Logs what is shown since the last call and is not recorded.
+    void recordShownSignals();
+    void recordingUnderstood(); ///< the simulator has carried out the log commands of the start
+    /// The log commands of a start, for before the startup script. `before`: the waveform of the last
+    /// session.
+    QStringList startLogCommands(const lvd::wave::WaveStore* before, bool sameDesign);
+    void sendLogCommands(const QStringList& commands);
+    void rememberLog(const QString& command);
+    void logNotice(const QStringList& words, bool byScript);
+    void extendLogMenu(QMenu* menu, const QString& clickedPath);
+    QString recordingStart() const; ///< "from 100 ns", "from the end of this run"
+    void noteRecording(const QString& text);
+    bool restartWithoutLog(); ///< after an nvc refused --log; false: that was not it
     void deleteNotice(const QStringList& words);
     /// A command typed in the console: the rows it adds or deletes are changes of the user.
     void sendTypedCommand(const QString& command);
@@ -544,7 +577,8 @@ private:
     void makeRoomForScript(const std::function<std::size_t(lvd::wave::DisplayModel&)>& add);
     bool rowsOfAnotherDesign() const { return !waveRowsKey_.isEmpty() && waveRowsKey_ != waveSetupKey_; }
     void clearRowsOfAnotherDesign();
-    QByteArray packedRows() const; ///< for the settings; empty when there are none or too many
+    lvd::wave::DisplayModel storedRows() const; ///< of the design entered; empty when there are none
+    QByteArray packedRows() const;              ///< for the settings; empty when there are none or too many
     /// What was opened after the question about unsaved rows failed: the rows are as unsaved as before.
     void nothingOpened(bool edited);
     // wave setup (sim_window_wave_setup.cpp)
@@ -612,9 +646,9 @@ private:
     int scriptDepth_ = 0;                  ///< scripts that call scripts, see runWaveFileScript()
     QString waveSetupKey_, waveSetupName_; ///< the design or file whose wave window this is
     QString waveRowsKey_; ///< the one the present rows were made or restored for (empty: before any)
-    bool waveSetupPending_ = false;        ///< its stored setup is still to be shown
-    bool waveSetupDiscarded_ = false;      ///< the user does not want the present one stored
-    bool waveRowsRestored_ = false;        ///< the rows are the stored ones, not touched since
+    bool waveSetupPending_ = false;   ///< its stored setup is still to be shown
+    bool waveSetupDiscarded_ = false; ///< the user does not want the present one stored
+    bool waveRowsRestored_ = false;   ///< the rows are the stored ones, not touched since
     struct OpenDataset {
         QString file;                                         ///< absolute
         std::shared_ptr<const lvd::wave::WaveStore> original; ///< as read, in the time unit of its file
@@ -646,6 +680,16 @@ private:
     MemoryWindow* memory_ = nullptr;
     QAction* recordArraysAction_ = nullptr;
     bool recordArrays_ = false;
+    QAction* recordAllAction_ = nullptr;
+    bool recordAll_ = false;
+    bool sessionRecordsAll_ = true;     ///< this session was told to record everything
+    bool previousRecordedAll_ = true;   ///< the one before was
+    bool kernelWithoutLog_ = false;     ///< this nvc has no --log: everything is recorded
+    bool logRefused_ = false;           ///< nvc has just said so
+    bool recordingKnown_ = false;       ///< see recordingUnderstood()
+    bool inNotice_ = false;             ///< a command of the simulator is being shown
+    std::set<std::string> recordShown_; ///< what was shown when recordShownSignals() looked last
+    QStringList userLogs_;
     CoveragePane* coverage_ = nullptr;
     NvcTool* coverageTool_ = nullptr;
     QAction* coverageAction_ = nullptr;
@@ -684,12 +728,13 @@ private:
     CallStackPane* stack_ = nullptr;
     LocalsPane* locals_ = nullptr;
     LineBreakpointList lineBps_;
-    QString lineBpKey_;    ///< settings key the list belongs to
+    QString lineBpKey_; ///< settings key the list belongs to
     bool designKnown_ =
         false; ///< a design was started or restored: what is made before goes with the first one
+    bool relaunched_ = false;  ///< this session was started so
     bool relaunching_ = false; ///< a new process for the same session: its startup script does not run again
-    QStringList savedBps_; ///< what the settings hold for lineBpKey_
-    QSet<int> deletedIds_; ///< kernel ids the GUI deleted in this simulation
+    QStringList savedBps_;     ///< what the settings hold for lineBpKey_
+    QSet<int> deletedIds_;     ///< kernel ids the GUI deleted in this simulation
     bool stoppedAtSource_ = false;
     bool resumeInFlight_ = false; ///< a run or step was sent while stopped; its reply has not come
     StopReply lastStop_;

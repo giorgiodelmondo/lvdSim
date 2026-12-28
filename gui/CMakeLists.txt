@@ -104,6 +104,8 @@ add_library(lvdgui_app STATIC
     app/sim_window_wave_setup.cpp
     app/sim_window_wavefile.cpp
     app/sim_window_wave_restore.cpp
+    app/sim_window_log.cpp
+    app/log_names.cpp
     app/wave_file.cpp
     app/sim_window_help.cpp
     app/file_writer.cpp
