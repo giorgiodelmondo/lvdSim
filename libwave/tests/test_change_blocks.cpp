@@ -210,6 +210,49 @@ TEST_CASE("changes beyond the memory limit are kept in temporary files") {
     CHECK(s.bits(0) == v[0]);
 }
 
+TEST_CASE("clearing a signal releases an arena of its own, not a shared one") {
+    const auto fill = [](Signal& s) {
+        Rng r(11);
+        for (std::size_t i = 0; i < 5000; ++i)
+            s.appendLogic(i, bitsOf(r, 32, 1, i));
+    };
+    auto arena = std::make_shared<BlockArena>();
+    const std::weak_ptr<BlockArena> watch = arena;
+    {
+        Signal own("own", kRootScope, SignalKind::Logic, 32, kNoSignal, std::move(arena));
+        fill(own);
+        const Signal copy = own;
+        own.clearChanges();
+        CHECK_FALSE(watch.expired()); // the copy still reads the blocks
+        Rng r(11);
+        CHECK(copy.bits(0) == bitsOf(r, 32, 1, 0));
+    }
+    CHECK(watch.expired());
+
+    arena = std::make_shared<BlockArena>();
+    const std::weak_ptr<BlockArena> second = arena;
+    Signal own("own", kRootScope, SignalKind::Logic, 32, kNoSignal, std::move(arena));
+    fill(own);
+    CHECK_FALSE(second.expired());
+    own.clearChanges();
+    CHECK(second.expired());
+    fill(own); // goes on with a new one
+    Rng r(11);
+    CHECK(own.bits(0) == bitsOf(r, 32, 1, 0));
+
+    // Signals of a store share its arena: clearing one leaves the others alone
+    WaveStore st;
+    Signal& a = st.mutableSignal(st.addSignal(kRootScope, "a", SignalKind::Logic, 32));
+    Signal& b = st.mutableSignal(st.addSignal(kRootScope, "b", SignalKind::Logic, 32));
+    fill(a);
+    fill(b);
+    const std::string before = b.bits(100);
+    a.clearChanges();
+    fill(a);
+    CHECK(b.bits(100) == before);
+    CHECK(a.bits(100) == before);
+}
+
 TEST_CASE("without a place for temporary files the memory is used") {
     const Limit limit(0);
     BlockArena::setSpillFolder("/no/such/folder/anywhere");

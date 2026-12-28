@@ -90,7 +90,8 @@ public:
     bool dropRepeatedLast();
 
     /// Removes every change; name, kind, width and direction stay. generation() goes up, which tells incremental
-    /// readers of the changes (indexes, expressions, comparisons) to start again.
+    /// readers of the changes (indexes, expressions, comparisons) to start again. An arena that nobody else uses
+    /// is released; the blocks in a shared one stay until all its users have let go of it.
     void clearChanges();
     /// Number of clearChanges() calls so far.
     std::uint32_t generation() const noexcept { return generation_; }

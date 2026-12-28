@@ -352,6 +352,8 @@ bool Signal::dropRepeatedLast() {
 
 void Signal::clearChanges() {
     blocks_ = {};
+    if (arena_.use_count() == 1)
+        arena_.reset(); // seal() makes a new one
     sealed_ = sealedBytes_ = 0;
     times_.clear();
     scalar_.clear();
