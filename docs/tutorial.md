@@ -430,6 +430,8 @@ Turn on **Simulation > Record memories (arrays)** (kept in the settings; it take
   pane the words of a memory are grouped under one collapsed item of type `memory` (`256 x 16`).
 - The list at the top has every memory of the design; the grid shows the selected one, a line per *Words/line* words, the address in
   the *Address* radix on the left, the values in the *Data* radix.
+- The memory shown in the dock is recorded from the moment it is opened (all its words); `log /tb/dut/mem` or `add mem` in the script before
+  `run` gives it from time 0. Before that the words show `-` at the wave cursor.
 - **Time travel**: *latest* shows the end of the recorded data and follows the run; *at wave cursor* shows the memory at the active
   wave cursor, so moving the cursor (or clicking a row in the List window) goes back through everything recorded. The two arrow buttons
   jump the cursor to the previous or next write to the memory.
@@ -1224,7 +1226,8 @@ lvdsim-gui --settings fresh.ini -do sim.do work.tb_mixed --cursor 400000000 --cu
 ```
 
 `--dataset`, `--breakpoint`, `--send`, `--load-format` and `--cursor` also work without `--screenshot`: the window opens, they are carried out
-in this order as soon as the simulator is idle, and the window stays. `lvdsim-gui --help` lists every option, `--version` prints the version.
+in this order as soon as the simulator is idle, and the window stays. Rows that `--load-format` adds after a `run` have no history
+before it: add them in the `-do` script, or give `-lvdlog all`. `lvdsim-gui --help` lists every option, `--version` prints the version.
 
 Other options: `--send "cmd"` (repeatable, runs once the kernel is idle), `--process NAME`, `--transcript out.txt`, `--size W H`,
 `--hide-dock NAME` and `--show-dock NAME` (library, structure, objects, transcript, processes, breakpoints, source),

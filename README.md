@@ -42,7 +42,8 @@ also happen with an unmodified NVC.
 
 - **Live waveform**: the GUI starts the simulator as a child process and reads the waveform from a live stream while the simulation runs.
   Signals appear and extend as simulation time advances; there is no separate "simulate, write a file, open the waveform" step. You can
-  add rows at any time (a row is recorded from the time it is added; `log -r /*` or Simulation > Record all signals keeps everything), and run, step and time breakpoints act on the live session. FST is only
+  add rows at any time (a row is recorded from the time it is added; `log -r /*` or Simulation > Record all signals keeps
+  everything), and run, step and time breakpoints act on the live session. FST is only
   for saving a trace. Live means the viewer follows the kernel; it does not pace the simulation to wall-clock time
   ([tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live)).
 - **Languages**: VHDL up to 2008 (what NVC supports), and with our fork Verilog and SystemVerilog **as far as vendor simulation models need them**,
