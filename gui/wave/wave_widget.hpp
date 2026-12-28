@@ -778,6 +778,7 @@ private:
     void clampView();
     void drawRuler(QPainter& p) const;
     void drawRow(QPainter& p, int rowIndex, int top);
+    TileKey tileKey(const Row& row, long long tile) const; ///< of the picture of a tile in the caches
     void drawBusLabels(QPainter& p, const Row& row, int top) const;
     /// Height of the band that holds a row's name, value and bus text: the whole row, except for analog
     /// traces (their first line).

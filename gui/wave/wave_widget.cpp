@@ -1584,12 +1584,7 @@ void WaveWidget::drawRow(QPainter& p, int rowIndex, int top) {
     const long long x0 = std::llround((static_cast<double>(k0) * tileTime - view_.startTime) / tpp);
     const auto tileX = [x0, k0](long long k) { return x0 + (k - k0) * IRenderer::kTileWidth; };
     for (long long k = k0; k <= k1; ++k) {
-        TileKey key;
-        key.row = row.cacheKey;
-        key.revision = row.revision;
-        key.scaleBits = scaleBitsOf(tpp);
-        key.tile = k;
-        key.heightPx = row.h;
+        const TileKey key = tileKey(row, k);
 
         const QImage* img = exporting_ ? nullptr : cache_.find(key);
         if (img == nullptr) {
@@ -1617,6 +1612,24 @@ void WaveWidget::drawRow(QPainter& p, int rowIndex, int top) {
     drawBusLabels(p, row, top);
     p.restore();
     p.restore(); // the row font
+}
+
+TileKey WaveWidget::tileKey(const Row& row, long long tile) const {
+    TileKey key;
+    key.heightPx = row.h;
+    // Rows of signals that are never recorded share one picture, whatever the zoom: there may be thousands
+    static const char kNeverRecorded = 0;
+    const double tileTime = IRenderer::kTileWidth * view_.timePerPixel;
+    if (row.shown != nullptr && row.shown->neverRecorded() && row.shown->gaps()[0].from == 0 && tile >= 0 &&
+        static_cast<double>(tile + 1) * tileTime <= static_cast<double>(row.dataEnd)) {
+        key.row = &kNeverRecorded;
+        return key;
+    }
+    key.row = row.cacheKey;
+    key.revision = row.revision;
+    key.scaleBits = scaleBitsOf(view_.timePerPixel);
+    key.tile = tile;
+    return key;
 }
 
 void WaveWidget::drawBusLabels(QPainter& p, const Row& row, int top) const {
@@ -2308,12 +2321,7 @@ GpuFrame WaveWidget::buildGpuFrame(const QSize& size) {
             continue;
 
         for (long long k = k0; k <= k1; ++k) {
-            TileKey key;
-            key.row = row.cacheKey;
-            key.revision = row.revision;
-            key.scaleBits = scaleBitsOf(tpp);
-            key.tile = k;
-            key.heightPx = row.h;
+            const TileKey key = tileKey(row, k);
 
             GpuTileDraw d;
             d.key = key;

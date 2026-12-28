@@ -346,6 +346,41 @@ private slots:
             QVERIFY(gapColumn(pictures.front(), x, Palette{}));
     }
 
+    // Thousands of such rows share one picture on the CPU and on the GPU; only the tile with the end is
+    // another
+    void rowsThatAreNeverRecordedCostNothing() {
+        auto st = std::make_shared<WaveStore>();
+        const ScopeId top = st->addScope(kRootScope, "top");
+        DisplayModel m;
+        for (int i = 0; i < 3000; ++i) {
+            const std::string name = "s" + std::to_string(i);
+            st->mutableSignal(st->addSignal(top, name, SignalKind::Logic, 1 + i % 40)).stopRecording(0);
+            m.root().children.push_back(DisplayModel::makeSignal("top." + name, Radix::Hex));
+        }
+        st->extendTimeRange(0);
+        st->extendTimeRange(1000000);
+        const auto w = widget(st, std::move(m));
+        w->resize(1500, 900);
+        w->zoomFull();
+        const QImage picture = w->snapshot();
+        const std::size_t whole = w->tileCache().size();
+        const std::size_t rows = 900 / 22;
+        QVERIFY2(whole <= rows + 1, qPrintable(QString::number(whole)));
+        w->setView(100.0, 7.0); // another zoom, away from the end
+        w->snapshot();
+        QCOMPARE(w->tileCache().size(), whole);
+        // The rows look alike, over the edges of the tiles too
+        const int y = w->rowTop(3), left = w->waveLeft() + 1;
+        const QRect one(left, y, 800, 22), other(left, y + 22 * 5, 800, 22);
+        QCOMPARE(picture.copy(one), picture.copy(other));
+        if (!gpu_)
+            return;
+        const GpuFrame f = w->buildGpuFrame(QSize(1000, 800));
+        gpu_->renderer().clearCache();
+        gpu_->render(f);
+        QCOMPARE(gpu_->renderer().lastFrame().tilesRasterised, std::size_t{1});
+    }
+
     // Gaps outside of a tile change nothing in it
     void tilesWithoutAGapAreAsBefore() {
         for (const double tpp : {1.0, 9.0, 40.0}) {
