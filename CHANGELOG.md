@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-28
 
 ### Changed
 - **Waveforms of a running simulation need about ten times less memory** (a RISC-V system: 1.7 bytes per value change instead of 18). At most 2 GB of them stay in memory, the rest goes
