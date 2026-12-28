@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "gap_merge.hpp"
+
 #include <lvdwave/derived_signals.hpp>
 
 #include <algorithm>
@@ -29,11 +31,29 @@ SignalBits::SignalBits(const Signal& source)
 
 void SignalBits::put(Time t, std::uint32_t index, Logic v) {
     Signal& s = bits_[index];
-    if (now_[index] == v && s.changeCount() != 0)
+    if (now_[index] == v && s.changeCount() != 0 && (s.gaps().empty() || !s.gaps().before(s.changeCount())))
         return;
     now_[index] = v;
     const char c = toChar(v);
     s.appendLogic(t, {&c, 1});
+}
+
+/// Gives the bits the gap before a change of the source; `change` may be the one that is still to come.
+void SignalBits::followGap(std::size_t change) {
+    const auto gap = source_.gaps().before(change);
+    for (Signal& s : bits_) {
+        if (gap)
+            s.stopRecording(gap->from);
+        if (!gap || !gap->open())
+            s.startRecording(gap ? gap->to : 0); // 0: the gap has vanished
+    }
+    if (gap)
+        wordValid_ = false; // the first value after it counts for every bit
+}
+
+/// Do the bits know what comes after the last change that was read?
+bool SignalBits::gapsFollowed() const noexcept {
+    return bits_.empty() || source_.recording() == bits_.front().recording();
 }
 
 bool SignalBits::update(std::size_t maxChanges) {
@@ -41,6 +61,8 @@ bool SignalBits::update(std::size_t maxChanges) {
         const auto arena = std::make_shared<BlockArena>();
         for (Signal& s : bits_)
             s.clearChanges(arena);
+        for (Signal& s : bits_)
+            s.startRecording(0);
         next_ = 0;
         wordValid_ = false;
         generation_ = source_.generation();
@@ -50,7 +72,10 @@ bool SignalBits::update(std::size_t maxChanges) {
         next_ = source_.changeCount();
     const std::size_t count = source_.changeCount();
     const std::size_t stop = count - next_ > maxChanges ? next_ + maxChanges : count;
+    const bool gaps = width != 0 && (!source_.gaps().empty() || !bits_.front().gaps().empty());
     for (; next_ < stop; ++next_) {
+        if (gaps && (source_.gaps().before(next_) || !bits_.front().recording()))
+            followGap(next_);
         std::uint64_t word = 0;
         if (source_.binaryWord(next_, word)) {
             std::uint64_t differ = wordValid_ ? word ^ word_ : ~std::uint64_t{0} >> (64 - width);
@@ -70,13 +95,20 @@ bool SignalBits::update(std::size_t maxChanges) {
                 put(t, b, source_.bit(next_, b));
         }
     }
+    if (gaps && next_ == count)
+        followGap(next_);
     return next_ == count;
 }
 
 Time SignalBits::knownUntil() const noexcept {
     if (source_.generation() != generation_)
         return 0;
-    return next_ < source_.changeCount() ? before(source_.time(next_)) : kEverything;
+    if (next_ < source_.changeCount())
+        return before(source_.time(next_));
+    if (gapsFollowed())
+        return kEverything;
+    const Gaps& gaps = source_.recording() ? bits_.front().gaps() : source_.gaps();
+    return before(gaps[gaps.size() - 1].from);
 }
 
 std::size_t SignalBits::memoryBytes() const noexcept {
@@ -171,9 +203,15 @@ bool BusSignal::apply(Source& s) {
     return changed;
 }
 
+auto BusSignal::gapMerge() const {
+    return GapMerge(out_, sources_.size(),
+                    [this](std::size_t i) { return std::pair(sources_[i].signal, sources_[i].next); });
+}
+
 bool BusSignal::update(std::size_t maxChanges) {
     if (const std::uint64_t g = generations(); g != generation_) {
         out_.clearChanges();
+        out_.startRecording(0);
         for (Source& s : sources_) {
             s.next = 0;
             s.wordValid = false;
@@ -185,6 +223,8 @@ bool BusSignal::update(std::size_t maxChanges) {
     const Time until = end();
     for (Source& s : sources_)
         peek(s, until);
+    const auto gaps = gapMerge();
+    using Merge = decltype(gaps);
     std::size_t read = 0;
     while (true) {
         bool any = false;
@@ -194,14 +234,20 @@ bool BusSignal::update(std::size_t maxChanges) {
                 t = s.time;
                 any = true;
             }
-        if (!any)
+        if (!any) {
+            Merge::apply(out_, gaps.tail(until));
             return true;
+        }
         if (read >= maxChanges)
             return false;
 
         const bool again = started_ && t == step_; // the rest of a time step that was cut
-        if (again && emitted_)
+        const auto gap = gaps.step(t);
+        if (again && emitted_) {
+            out_.startRecording(t); // a gap after this time that was opened already
             out_.dropLast();
+        }
+        const bool first = Merge::apply(out_, gap, t);
         bool changed = false;
         for (Source& s : sources_) {
             if (!s.pending || s.time != t)
@@ -214,7 +260,9 @@ bool BusSignal::update(std::size_t maxChanges) {
             changed |= apply(s);
         }
         const std::size_t count = out_.changeCount();
-        if (count == 0)
+        if (!gap.recorded)
+            changed = false;
+        else if (count == 0 || first)
             changed = true;
         else if (again)
             changed = now_ != out_.bits(count - 1);
@@ -235,6 +283,9 @@ Time BusSignal::knownUntil() const noexcept {
         if (s.next < s.signal->changeCount())
             if (const Time t = s.signal->time(s.next); t <= until)
                 known = std::min(known, before(t));
+    if (known == kEverything)
+        if (const auto gaps = gapMerge(); !gaps.settled(until))
+            return gaps.knownUntil(until);
     return known;
 }
 

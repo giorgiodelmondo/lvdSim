@@ -16,8 +16,12 @@ struct SignalSeq {
     const Signal& s;
     std::size_t count() const noexcept { return s.changeCount(); }
     Time time(std::size_t i) const noexcept { return s.time(i); }
-    std::size_t upper(Time t) const noexcept { return s.holdIndex(t) + 1; } // kNoIndex + 1 == 0
+    std::size_t upper(Time t) const noexcept { return s.countUntil(t); }
     std::size_t lower(Time t) const noexcept { return s.changesIn(t, t).first; }
+    /// Is change i the first one after a gap?
+    bool afterGap(std::size_t i) const noexcept {
+        return !s.gaps().empty() && s.gaps().before(i).has_value();
+    }
 };
 
 template <class Seq>
@@ -59,7 +63,7 @@ std::optional<Time> walkEdges(const Seq& seq, std::optional<Time> from, SearchDi
         std::size_t prev = s == 0 ? kNoIndex : s - 1; // s is the first change of a time step
         for (std::size_t i = s; i < n;) {
             const std::size_t g = groupEnd(seq, i);
-            if (prev == kNoIndex || !same(g, prev))
+            if ((prev == kNoIndex || !same(g, prev)) && !seq.afterGap(i))
                 return seq.time(g);
             prev = g;
             i = g + 1;
@@ -69,7 +73,7 @@ std::optional<Time> walkEdges(const Seq& seq, std::optional<Time> from, SearchDi
     for (std::size_t i = s; i > 0;) {
         const std::size_t g = i - 1;
         const std::size_t gs = groupStart(seq, g);
-        if (gs == 0 || !same(g, gs - 1))
+        if ((gs == 0 || !same(g, gs - 1)) && !seq.afterGap(gs))
             return seq.time(g);
         i = gs;
     }
@@ -77,9 +81,10 @@ std::optional<Time> walkEdges(const Seq& seq, std::optional<Time> from, SearchDi
 }
 
 // ---- "Becomes true": a state per change (1 true, 0 false, -1 not known, skipped) -----------------------
+// `starts`: does a value that is there after a gap count as one that became true?
 
 template <class Seq, class State>
-std::optional<Time> walkBecomes(const Seq& seq, std::optional<Time> from, SearchDirection dir,
+std::optional<Time> walkBecomes(const Seq& seq, std::optional<Time> from, SearchDirection dir, bool starts,
                                 const State& state) {
     const std::size_t n = seq.count();
     if (n == 0)
@@ -95,8 +100,11 @@ std::optional<Time> walkBecomes(const Seq& seq, std::optional<Time> from, Search
         for (std::size_t i = s; i < n;) {
             const std::size_t g = groupEnd(seq, i);
             const int st = state(g);
+            const bool start = seq.afterGap(i);
+            if (start)
+                prev = -1;
             if (st >= 0) {
-                if (st == 1 && prev != 1)
+                if (st == 1 && prev != 1 && (starts || !start))
                     return seq.time(g);
                 prev = st;
             }
@@ -113,6 +121,11 @@ std::optional<Time> walkBecomes(const Seq& seq, std::optional<Time> from, Search
         else if (st == 0 && candidate)
             return candidate;
         i = groupStart(seq, g);
+        if (candidate && seq.afterGap(i)) {
+            if (starts)
+                return candidate;
+            candidate.reset(); // it was so when the recording began
+        }
     }
     return candidate; // true from the first known event on: that event is where it became true
 }
@@ -173,23 +186,56 @@ public:
         , m_(idx_ != nullptr ? std::min(idx_->size(), n_) : 0) {}
 
     std::optional<Time> forward(std::optional<Time> from, SearchCondition c) const {
+        // Part by part: a crossing needs a known value before it without a gap in between
+        const Gaps& gaps = s_.gaps();
+        std::size_t j = startIndex(SignalSeq{s_}, from, SearchDirection::Forward);
+        for (std::size_t g = gaps.findAfter(j);; ++g) {
+            const auto [first, end] = part(g);
+            if (const auto t = forwardIn(first, std::max(j, first), end, c))
+                return t;
+            if (g >= gaps.size())
+                return std::nullopt;
+        }
+    }
+
+    std::optional<Time> backward(std::optional<Time> from, SearchCondition c) const {
+        const Gaps& gaps = s_.gaps();
+        const std::size_t e = startIndex(SignalSeq{s_}, from, SearchDirection::Backward);
+        for (std::size_t g = e == 0 ? 0 : gaps.findAfter(e - 1);; --g) {
+            const auto [first, end] = part(g);
+            if (const auto t = backwardIn(first, std::min(e, end), c))
+                return t;
+            if (g == 0)
+                return std::nullopt;
+        }
+    }
+
+private:
+    /// The changes before gap number g and after the one before it.
+    std::pair<std::size_t, std::size_t> part(std::size_t g) const {
+        const Gaps& gaps = s_.gaps();
+        return {g == 0 ? 0 : gaps[g - 1].next, g < gaps.size() ? std::min(gaps[g].next, n_) : n_};
+    }
+
+    /// The changes [j, end), with those from `first` on as what was before.
+    std::optional<Time> forwardIn(std::size_t first, std::size_t j, std::size_t end,
+                                  SearchCondition c) const {
         const SignalSeq seq{s_};
-        std::size_t j = startIndex(seq, from, SearchDirection::Forward);
         int prev = -1;
-        for (std::size_t k = j; k > 0 && prev < 0;)
+        for (std::size_t k = j; k > first && prev < 0;)
             prev = state(--k);
         if (prev < 0) { // nothing known before: the first known value only sets the state
             std::size_t k = j;
-            while (k < n_ && state(k) < 0)
+            while (k < end && state(k) < 0)
                 ++k;
-            if (k >= n_)
+            if (k >= end)
                 return std::nullopt;
             const std::size_t g = groupEnd(seq, k);
             prev = lastKnown(k, g);
             j = g + 1;
         }
-        while (j < n_) {
-            const std::size_t k = firstOther(j, prev);
+        while (j < end) {
+            const std::size_t k = firstOther(j, end, prev);
             if (k == kNoIndex)
                 return std::nullopt;
             const std::size_t g = groupEnd(seq, k);
@@ -204,17 +250,17 @@ public:
         return std::nullopt;
     }
 
-    std::optional<Time> backward(std::optional<Time> from, SearchCondition c) const {
+    /// The changes [first, e).
+    std::optional<Time> backwardIn(std::size_t first, std::size_t e, SearchCondition c) const {
         const SignalSeq seq{s_};
-        std::size_t e = startIndex(seq, from, SearchDirection::Backward);
         std::size_t k0 = e;
         int cur = -1;
-        while (k0 > 0 && cur < 0)
+        while (k0 > first && cur < 0)
             cur = state(--k0);
         if (cur < 0)
             return std::nullopt;
-        while (e > 0) {
-            const std::size_t k = lastOther(e, cur);
+        while (e > first) {
+            const std::size_t k = lastOther(first, e, cur);
             if (k == kNoIndex)
                 return std::nullopt; // the same state since the beginning: no crossing
             std::size_t t = k + 1;
@@ -224,7 +270,7 @@ public:
                 return std::nullopt; // cannot happen: the change that set `cur` is after k
             const std::size_t gs = groupStart(seq, t);
             int before = -1;
-            for (std::size_t i = gs; i > 0 && before < 0;)
+            for (std::size_t i = gs; i > first && before < 0;)
                 before = state(--i);
             if (before >= 0 && before != cur) {
                 if (wanted(c, cur))
@@ -238,7 +284,6 @@ public:
         return std::nullopt;
     }
 
-private:
     static bool wanted(SearchCondition c, int newState) {
         return c == SearchCondition::CrossEither || (c == SearchCondition::CrossRising) == (newState == 1);
     }
@@ -261,13 +306,14 @@ private:
             return false;
         return st == 1 ? r.min < thr_ : r.max >= thr_;
     }
-    /// First index >= j whose known state differs from st.
-    std::size_t firstOther(std::size_t j, int st) const {
+    /// First index in [j, end) whose known state differs from st.
+    std::size_t firstOther(std::size_t j, std::size_t end, int st) const {
+        const std::size_t m = std::min(m_, end);
         std::size_t lo = j;
         if (idx_ != nullptr) {
             std::size_t len = 16;
-            while (lo < m_) {
-                std::size_t hi = std::min(m_, lo + len);
+            while (lo < m) {
+                std::size_t hi = std::min(m, lo + len);
                 if (hit(idx_->range(lo, hi), st)) {
                     while (hi - lo > 1) {
                         const std::size_t mid = lo + (hi - lo) / 2;
@@ -282,22 +328,22 @@ private:
                 len *= 2;
             }
         }
-        for (std::size_t i = lo; i < n_; ++i)
+        for (std::size_t i = lo; i < end; ++i)
             if (const int x = state(i); x >= 0 && x != st)
                 return i;
         return kNoIndex;
     }
-    /// Last index < e whose known state differs from st.
-    std::size_t lastOther(std::size_t e, int st) const {
+    /// Last index in [first, e) whose known state differs from st.
+    std::size_t lastOther(std::size_t first, std::size_t e, int st) const {
         std::size_t hi = e;
-        for (; hi > m_; --hi)
+        for (; hi > std::max(m_, first); --hi)
             if (const int x = state(hi - 1); x >= 0 && x != st)
                 return hi - 1;
         if (idx_ == nullptr)
             return kNoIndex;
         std::size_t len = 16;
-        while (hi > 0) {
-            std::size_t lo = hi > len ? hi - len : 0;
+        while (hi > first) {
+            std::size_t lo = hi - first > len ? hi - len : first;
             if (hit(idx_->range(lo, hi), st)) {
                 while (hi - lo > 1) {
                     const std::size_t mid = lo + (hi - lo) / 2;
@@ -342,7 +388,7 @@ std::optional<Time> findEdge(const SearchTarget& target, std::optional<Time> fro
     if (!singleBit(target))
         return std::nullopt;
     const bool rising = kind == EdgeKind::Rising;
-    return walkBecomes(seq, from, dir, [&](std::size_t i) {
+    return walkBecomes(seq, from, dir, false, [&](std::size_t i) {
         const Logic v = bitOf(target, i);
         return (rising ? isOne(v) : isZero(v)) ? 1 : 0;
     });
@@ -653,7 +699,7 @@ std::optional<Time> findValue(const SearchTarget& target, const ValueQuery& quer
             return std::nullopt;
         const ValuePattern& p = *query.pattern;
         const bool want = query.condition == SearchCondition::Equals;
-        return walkBecomes(seq, from, dir,
+        return walkBecomes(seq, from, dir, true,
                            [&](std::size_t i) { return p.matches(target, i) == want ? 1 : 0; });
     }
     case SearchCondition::CrossRising:

@@ -12,7 +12,7 @@ namespace lvd::wave {
 /// When the list window prints a row.
 enum class ListTrigger : std::uint8_t {
     AnyChange, ///< at every time step in which any listed signal changes
-    Signal,    ///< at every time step in which the trigger signal changes
+    Signal,    ///< at every time step in which the trigger signal changes; its value after a gap is no change
     Strobe,    ///< every `strobePeriod` from `strobeStart` up to the end of the data
 };
 
@@ -67,6 +67,7 @@ private:
         std::size_t row = 0;          ///< the row the next step produces
         std::vector<std::size_t> pos; ///< next unread change per source
     };
+    std::size_t skipStart(const Signal& s, std::size_t change) const;
     bool nextTime(const std::vector<std::size_t>& pos, Time& t) const;
     void consume(std::vector<std::size_t>& pos, Time t) const;
     void seek(std::size_t row) const; ///< cursor_ to `row`

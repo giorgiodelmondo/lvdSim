@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "gap_merge.hpp"
+
 #include <lvdwave/expression.hpp>
 #include <lvdwave/wave_space.hpp>
 
@@ -1487,6 +1489,8 @@ std::size_t ExpressionSignal::update() {
     if (generation != inputGeneration_) {
         // An input was cleared (a restarted live run): evaluate everything again
         out_.clearChanges();
+        out_.startRecording(0);
+        std::fill(changed_.begin(), changed_.end(), 0);
         std::fill(next_.begin(), next_.end(), 0);
         std::fill(index_.begin(), index_.end(), kNoIndex);
         haveLast_ = false;
@@ -1494,6 +1498,8 @@ std::size_t ExpressionSignal::update() {
     }
     const std::size_t before = out_.changeCount();
     const Time until = stores_.size() > 1 ? end() : std::numeric_limits<Time>::max();
+    const GapMerge gaps(out_, n, [&](std::size_t k) { return std::pair(in[k], next_[k]); });
+    using Merge = std::remove_const_t<decltype(gaps)>;
     while (true) {
         bool any = false;
         Time t = 0;
@@ -1508,21 +1514,25 @@ std::size_t ExpressionSignal::update() {
             }
         if (!any)
             break;
+        const auto gap = gaps.step(t);
         for (std::size_t k = 0; k < n; ++k) {
-            changed_[k] = 0;
             const Signal& s = *in[k];
             const std::size_t count = s.changeCount();
             while (next_[k] < count && s.time(next_[k]) == t) {
-                ++next_[k];
+                index_[k] = next_[k]++;
                 changed_[k] = 1;
             }
-            if (changed_[k] != 0)
-                index_[k] = next_[k] - 1;
         }
+        if (Merge::apply(out_, gap, t))
+            haveLast_ = false; // the value after a gap is written also if it is the same as before it
+        if (!gap.recorded)
+            continue;   // changed_ is kept for the next evaluation
         if (!haveLast_) // the first step, also after a restart: nothing of the old run may be left
             std::fill(changed_.begin(), changed_.end(), 1);
         evaluateAt(t);
+        std::fill(changed_.begin(), changed_.end(), 0);
     }
+    Merge::apply(out_, gaps.tail(until));
     return out_.changeCount() - before;
 }
 

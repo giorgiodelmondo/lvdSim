@@ -176,7 +176,7 @@ bool MemoryImage::update() {
         if (i == 0)
             i = 1; // the first value is the initial value
         for (; i < count; ++i) {
-            if (s->sameValue(i, i - 1))
+            if (s->sameValue(i, i - 1) || (!s->gaps().empty() && s->gaps().before(i)))
                 continue;
             changes_[w].push_back(static_cast<std::uint32_t>(i));
             batch.push_back({s->time(i), static_cast<std::uint32_t>(w)});
@@ -223,7 +223,22 @@ std::optional<Time> MemoryImage::lastWrite(std::size_t word, Time t) const noexc
     const std::size_t n = writeCount(word, t);
     if (n == 0)
         return std::nullopt;
-    return signals_[word]->time(changes_[word][n - 1]);
+    const std::uint32_t change = changes_[word][n - 1];
+    const auto part = signals_[word]->gaps().partAt(t);
+    if (!part || change < part->first)
+        return std::nullopt;
+    return signals_[word]->time(change);
+}
+
+bool MemoryImage::recordedAt(std::size_t word, Time t) const noexcept {
+    const Signal* s = wordSignal(word);
+    return s != nullptr && s->recordedAt(t);
+}
+
+std::size_t MemoryImage::notRecordedCount(Time t) const noexcept {
+    return static_cast<std::size_t>(std::count_if(signals_.begin(), signals_.end(), [t](const Signal* s) {
+        return s != nullptr && !s->recordedAt(t);
+    }));
 }
 
 std::size_t MemoryImage::writeCount(std::size_t word, Time t) const noexcept {
@@ -310,6 +325,9 @@ std::string MemoryImage::memoryFileText(Time t, Radix radix, unsigned wordsPerLi
         out += ", at " + std::string(timeText);
     out += "\n// written by lvdsim; read it with $readmem";
     out += radix == Radix::Binary ? "b\n" : "h\n";
+    if (const std::size_t n = notRecordedCount(t); n != 0)
+        out += "// " + std::to_string(n) + (n == 1 ? " word was" : " words were") +
+               " not recorded at this time: x\n";
     out += "@" + formatAddress(info_.low, Radix::Hex) + "\n";
     const std::size_t digits = radix == Radix::Binary ? info_.width : (info_.width + 3) / 4;
     for (std::size_t w = 0; w < depth(); ++w) {

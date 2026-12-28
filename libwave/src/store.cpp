@@ -33,6 +33,12 @@ std::optional<Gap> Gaps::before(std::size_t index) const noexcept {
     return *it;
 }
 
+std::size_t Gaps::findAfter(std::size_t index) const noexcept {
+    const auto it = std::upper_bound(closed_.begin(), closed_.end(), index,
+                                     [](std::size_t v, const Gap& g) { return v < g.next; });
+    return static_cast<std::size_t>(it - closed_.begin()); // the open gap comes after all changes
+}
+
 std::optional<Gaps::Part> Gaps::partAt(Time t) const noexcept {
     Part p;
     const std::size_t i = find(t);
@@ -308,7 +314,7 @@ std::vector<std::size_t> Signal::bitChanges(std::uint32_t bitIndex) const {
     Logic prev = Logic::L0;
     for (std::size_t i = 0; i < changeCount(); ++i) {
         const Logic v = bit(i, bitIndex);
-        if (i == 0 || v != prev)
+        if (i == 0 || v != prev || (!gaps_.empty() && gaps_.before(i)))
             out.push_back(i);
         prev = v;
     }
@@ -417,7 +423,7 @@ ScopeId WaveStore::findScope(std::string_view path) const {
 
 bool Signal::dropRepeatedLast() {
     const std::size_t n = changeCount();
-    if (n < 2 || !sameValue(n - 1, n - 2))
+    if (n < 2 || !sameValue(n - 1, n - 2) || gaps_.before(n - 1))
         return false;
     dropLast();
     return true;

@@ -71,6 +71,9 @@ public:
     /// of changes the one after the last change.
     std::optional<Gap> before(std::size_t index) const noexcept;
 
+    /// Index of the first gap after change `index`; size() if there is none.
+    std::size_t findAfter(std::size_t index) const noexcept;
+
     /// The recorded times around one time, between two gaps.
     struct Part {
         Time from = 0;         ///< the first recorded time
@@ -136,6 +139,9 @@ public:
     /// in a gap. O(log n).
     std::size_t holdIndex(Time t) const noexcept;
 
+    /// Number of changes with time <= t, gaps or not. O(log n).
+    std::size_t countUntil(Time t) const noexcept;
+
     /// Half-open index range [first, last) of changes with t0 <= time < t1. O(log n).
     std::pair<std::size_t, std::size_t> changesIn(Time t0, Time t1) const noexcept;
 
@@ -160,7 +166,8 @@ public:
     void appendReal(Time t, double v);
     void appendText(Time t, std::string_view s);
 
-    /// Removes the last change if it repeats the value of the one before it. True if it did.
+    /// Removes the last change if it repeats the value of the one before it and there is no gap in between.
+    /// True if it did.
     bool dropRepeatedLast();
     /// Removes the last change, right after it was appended: once per append. For values that turn out not to
     /// be the last ones of their time step.
@@ -177,7 +184,8 @@ public:
     std::uint32_t generation() const noexcept { return generation_; }
 
     /// Indices of the changes at which one bit of a Logic signal differs from the previous change
-    /// (the first change is always included). O(n). Empty for non-Logic signals or bit >= width.
+    /// (the first change, also the first one after a gap, is always included). O(n). Empty for non-Logic
+    /// signals or bit >= width.
     std::vector<std::size_t> bitChanges(std::uint32_t bitIndex) const;
 
     /// Approximate size of the changes in bytes, on the heap or in the mapped files of the arena.
@@ -197,8 +205,6 @@ private:
             seal();
     }
     void seal();
-    /// Number of changes with time <= t.
-    std::size_t countUntil(Time t) const noexcept;
     std::uint32_t textId(std::size_t change) const noexcept;
     std::size_t bytesPerChange() const noexcept { return (static_cast<std::size_t>(width_) + 1) / 2; }
     void setNibble(std::size_t byteBase, std::uint32_t bitIndex, Logic v) noexcept;

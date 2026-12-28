@@ -73,6 +73,9 @@ usual tables: `'0' and 'X'` is `'0'`, `'1' and 'X'` is `'X'`. A comparison or a 
 (`U` if a `U` is involved), except `===` and `!==`. Before its first change a signal reads as all `U`. `&&`, `||`
 and `!` take an operand as true when any bit is 1, false when all bits are 0, unknown otherwise.
 
+**Not recorded.** Where one of its signals was not recorded (`log`, `nolog`), an expression is not recorded either, also
+when the other operand alone would decide it. The row shows the same grey band there.
+
 **Widths.** Bitwise operators and comparisons extend the narrower operand with zeros (with its sign bit after
 `signed()`), so `bus = 5` works for any width of `bus`. A comparison of a vector with a number wider than the vector
 is simply false.
@@ -121,6 +124,11 @@ values are equal when every bit is equal after zero extension, with L equal to 0
 only equal themselves); text must be identical; reals may get an absolute tolerance in the library
 (`CompareOptions::realTolerance`, not in the GUI yet). The comparison runs up to the end of the shorter of the two
 waveforms, and follows a running simulation.
+
+**Not recorded.** Where one of the two signals was not recorded nothing is compared and nothing is reported. A difference
+that lasts when the recording stops ends there. A signal that was never recorded in one of the two waveforms is counted
+apart in the summary. A difference that is there when the recording starts is found by **Next difference**, but it is not a
+rising edge of the compare row.
 
 **Time tolerance.** Differences that last the tolerance or less are ignored, so an edge that moved by up to the
 tolerance is not reported (`-tolerance {2 ns}`, the *Time tolerance* field). 0 reports every difference.

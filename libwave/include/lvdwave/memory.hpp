@@ -50,8 +50,8 @@ bool parseElementName(std::string_view name, std::string& base, std::int64_t& in
 /// The element signals are indexed once: for every word the changes at which its value really changes (a
 /// producer that repeats unchanged values, as NVC does for every element when one element of an array
 /// changes, costs nothing later), and one time-ordered list of all writes. The first value of a word is its
-/// initial value, not a write. update() adds what a live source appended since the last call; it only looks
-/// at the new changes.
+/// initial value, not a write; so is the first one after a time in which the word was not recorded. update()
+/// adds what a live source appended since the last call; it only looks at the new changes.
 ///
 /// Costs (W words, n changes of one word, w writes in total):
 /// - value of a word at t: O(log n) (the store's binary search); a screen of words is a few thousand of
@@ -86,7 +86,13 @@ public:
     /// The word at t in a radix; "-" when it has no value yet.
     std::string format(std::size_t word, Time t, Radix radix) const;
 
-    /// Time of the last write to the word at or before t, if any.
+    /// Was the word recorded at t? False too for a missing index.
+    bool recordedAt(std::size_t word, Time t) const noexcept;
+    /// Number of words (without missing indices) that were not recorded at t. O(W).
+    std::size_t notRecordedCount(Time t) const noexcept;
+
+    /// Time of the last write to the word at or before t, if any. Nothing if the word was not recorded at t,
+    /// or not all the time since that write: there may have been a later one.
     std::optional<Time> lastWrite(std::size_t word, Time t) const noexcept;
     /// Number of writes to the word at or before t.
     std::size_t writeCount(std::size_t word, Time t) const noexcept;
@@ -110,7 +116,8 @@ public:
 
     /// The memory at t as text that $readmemh (Hex) or $readmemb (Binary) reads: a comment header, an
     /// `@address` line (hexadecimal) and the words, wordsPerLine to a line, lowest address first. Unknown
-    /// digits are written as x (z when the digit is all Z); a word without a value is all x.
+    /// digits are written as x (z when the digit is all Z); a word without a value or not recorded at t is
+    /// all x, and a comment gives the number of the latter.
     std::string memoryFileText(Time t, Radix radix, unsigned wordsPerLine = 16,
                                std::string_view timeText = {}) const;
 

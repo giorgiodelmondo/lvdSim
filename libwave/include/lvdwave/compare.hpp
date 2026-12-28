@@ -18,6 +18,8 @@ namespace lvd::wave {
 /// Logic values are equal when every bit is equal after zero extension to the wider width, with L equal to 0
 /// and H equal to 1 (X, Z, U, W and - only equal themselves). Reals are equal within `realTolerance`, text
 /// when identical. Before its first change a signal has no value, which equals only "no value".
+/// Where one of the two is not recorded (Signal::gaps()) nothing is compared: a difference ends where the
+/// recording ends, and the result has the same gap.
 
 struct CompareOptions {
     /// Differences that last this long or less are ignored, so an edge that moved by up to the tolerance is
@@ -63,6 +65,8 @@ public:
 
 private:
     void step(Time t);
+    void cutAt(Time from); ///< a gap starts
+    void uncut();          ///< the gap that started last was none
 
     const Signal& ref_;
     const Signal& test_;
@@ -84,6 +88,12 @@ private:
     };
     std::optional<Close> lastClose_;
     std::optional<Time> lastStep_;
+    /// The difference that the last gap ended.
+    struct Cut {
+        Time open = 0;
+        bool recorded = false; ///< it was added to intervals_
+    };
+    std::optional<Cut> cut_;
     std::uint64_t generation_ = 0; ///< sum of the two signals' Signal::generation() at the last update
 };
 
@@ -106,6 +116,8 @@ struct StoreDiff {
     std::vector<std::string> onlyInRef;    ///< paths missing in the test store
     std::vector<std::string> onlyInTest;   ///< paths missing in the reference store
     std::vector<std::string> kindMismatch; ///< same path, different kind or width
+    std::vector<std::string>
+        notRecorded; ///< in both, but one of the two was never recorded (test store's order)
 };
 
 /// Compares every signal of `test` whose dotted path starts with `scope` (all if empty) with the signal of

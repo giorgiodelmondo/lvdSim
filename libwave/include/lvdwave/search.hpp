@@ -23,12 +23,17 @@ namespace lvd::wave {
 /// - Forward searches report the first event strictly after `from`, backward searches the last event strictly
 ///   before it. Without `from` (nullopt) the search covers everything: forward from the first change,
 ///   backward from the last one. A caller that wants wrap-around searches again without `from`.
+/// - Gaps (times in which a signal was not recorded, Signal::gaps()): nothing is found in them, and the first
+///   value after one is not a change of value, so it is no edge and no crossing: nobody knows when it came. A
+///   search for a value (Equals, NotEquals) does find it, as it finds the first value of a signal.
 /// - Cost: one binary search to find the start plus a walk over the changes until the event (an O(1) test
-///   for most changes); threshold searches with a NumericIndex skip whole blocks of changes in O(log n) steps.
+///   for most changes); threshold searches with a NumericIndex skip whole blocks of changes in O(log n)
+///   steps.
 
 enum class SearchDirection : std::int8_t { Backward = -1, Forward = 1 };
 
-/// Edges. Any: the value differs from the one before (the first change of a signal is an edge). Rising: the
+/// Edges. Any: the value differs from the one before (the first change of a signal is an edge,
+/// unless it follows a gap). Rising: the
 /// value becomes 1 (or H) from anything else, including the start of the data; Falling: becomes 0 (or L).
 /// Rising and Falling apply to single bits (a 1 bit signal or one bit of a vector); for wider values they
 /// find nothing.

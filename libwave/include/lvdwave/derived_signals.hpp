@@ -22,7 +22,7 @@ namespace lvd::wave {
 ///
 /// The sources must outlive the object and may only grow between updates, or be cleared
 /// (Signal::clearChanges, a restarted live run): the next update then starts again. The outputs keep their
-/// addresses.
+/// addresses. An output is recorded where all of its sources are (Signal::gaps()).
 class DerivedSignals {
 public:
     static constexpr Time kEverything = std::numeric_limits<Time>::max();
@@ -54,6 +54,8 @@ public:
 
 private:
     void put(Time t, std::uint32_t index, Logic v);
+    void followGap(std::size_t change);
+    bool gapsFollowed() const noexcept;
 
     const Signal& source_;
     std::vector<Signal> bits_;
@@ -102,6 +104,7 @@ private:
     Time end() const noexcept; ///< the last time all waveforms of the members have reached
     bool apply(Source& s);     ///< takes over the value before s.next; true if the bus changed
     static void peek(Source& s, Time until);
+    auto gapMerge() const;
 
     std::vector<Source> sources_;
     std::vector<const WaveStore*> stores_; ///< of the members, each once

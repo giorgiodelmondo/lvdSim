@@ -60,6 +60,43 @@ The header stays `LVW 1`; records were only added, and a reader skips a record i
 | `#<time>` | the following values happen at this time |
 | `<handle> L <bits>`, `<handle> R <double>`, `<handle> S <text>` | a value change |
 | `R <base>` | **restart** (change set 12): time goes back to zero; the values so far belong to an earlier run. Definitions are not repeated; from here on a value record gives the handle `h` of a `V` record as `h + base`. `base` grows by the number of handles at every restart (`R 2`, `R 4` for two handles). |
+| `W <handle> <count> <0\|1>` | the variables `handle` .. `handle + count - 1` (numbers as in the value records, with the base after a restart) are recorded (1) or not (0) from the time of the last time record on; see "Recording selected signals" |
+
+**Recording selected signals** (`W`): with `--log=none`, `log` and `nolog` the kernel records a part of the signals only.
+- `W` comes only after `E`. Without any `W` everything is recorded, so older streams mean what they always did. With `--log=none` a
+  `W 1 <all> 0` follows `E`; before the first time record it holds from the start.
+- `W ... 0` after a time record `#t`: the values of time `t` still count, from `t + 1` on nothing is known. `W ... 1`: the current value of
+  each variable follows at the same time, as an ordinary value record. A `W` for a state that a variable already has changes nothing.
+  `0` and `1` at one time leave no gap.
+- The state survives `R`. The kernel writes `W` records after it for the variables that are not recorded; until then the old state holds.
+- An older reader skips `W` (a bad line) and shows the last value held where nothing was recorded.
+
+*In the store.* `Signal::gaps()` lists the times `[from, to)` in which a signal was not recorded, the last one possibly open;
+`Signal::recording()` tells the state now, `recordedAt(t)` the state at a time, and `holdIndex(t)` gives no change in a gap. A gap is not X, not U
+and not "no value yet". A signal that is never recorded costs no memory beyond its entry. `PollResult::recordingChanged` says that a
+poll read a `W` that changed something.
+
+*Rules for everything that reads signals.* A value is held up to the next change or the next gap. The first value after a gap is not a
+change: nobody knows when it came. In detail:
+
+| Reader | In a gap | First value after a gap |
+|--------|----------|-------------------------|
+| Wave window (QPainter and GPU, also analog) | faint grey band with a dashed line; a gap as wide as a pixel is always seen | starts without an edge; a linear trace is not drawn across |
+| Value column | `-`, the tool tip says from when to when | the value |
+| Edge jumps, rising, falling, threshold crossings, snapping of the cursor | never found | never found |
+| Search for a value | never found | found if it matches: the first time from which on it is known |
+| Bits, virtual buses, expressions | not recorded while one input is not | written even if it repeats the value before the gap |
+| Comparison | not compared; a difference that lasts ends there (and has to be longer than the tolerance up to there) | a new difference if the values differ |
+| `compareStores` | as above; a signal never recorded on one side is listed apart (`notRecorded`) | as above |
+| List window and its CSV | `-` | a row for `AnyChange` (not bold), none for a trigger signal |
+| Memory window | `-`, not found by a search; `last write` only if the word was recorded ever since | not a write |
+| Memory file (`$readmemh`) | `x`, and a comment with the number of words | the value |
+| Copy in another time unit | kept; one that rounding makes empty vanishes | kept |
+
+*Files.* FST and VCD have no way to say "not recorded". The kernel writes only the selected signals into them and does not allow a change after
+the first `run`, so they have no gaps. The GUI does not write waveform files. A program that saves a store with gaps must write `x`
+at the start of a gap (for a real or a text the closest form of "unknown") and the value again at its end, and say so: a reader of the file cannot
+tell this `x` from a real one.
 
 **Arrays** (change set 07): an array dumped as one entry per element (`--dump-arrays`: memories, arrays of integers, of enumeration
 values) writes at each time only the elements whose value changed; the first time record after the definitions has all of them. Older

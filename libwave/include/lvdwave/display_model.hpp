@@ -175,6 +175,7 @@ void insertAfter(DisplayModel& model, const DisplayItem* after, DisplayItem item
 /// Value of a virtual bus at time t: member values concatenated most significant first, as a bit
 /// string. Members that are missing from the store or have no value yet contribute their width of
 /// 'U' (width 1 if the member is unknown or a single bit). Real and String members are skipped.
+/// Empty if a Logic member was not recorded at t.
 /// O(sum of member widths + members * log changes).
 std::string busValueAt(const WaveStore& store, const std::vector<BusMember>& members, Time t);
 

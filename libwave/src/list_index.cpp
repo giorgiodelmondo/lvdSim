@@ -41,13 +41,27 @@ ListIndex::ListIndex(const WaveStore& store, std::vector<const Signal*> columns,
     update(until);
 }
 
+/// The value of the trigger at the beginning of a recorded part is no event: the change after it.
+std::size_t ListIndex::skipStart(const Signal& s, std::size_t change) const {
+    if (options_.trigger != ListTrigger::Signal || s.gaps().empty())
+        return change;
+    while (change < s.changeCount()) {
+        const Time t = s.time(change);
+        if (t == 0 || !s.gaps().at(t - 1)) // changes are never in a gap: one that ends at t
+            break;
+        ++change;
+    }
+    return change;
+}
+
 bool ListIndex::nextTime(const std::vector<std::size_t>& pos, Time& t) const {
     bool any = false;
     for (std::size_t i = 0; i < sources_.size(); ++i) {
         const Signal& s = *sources_[i];
-        if (pos[i] >= s.changeCount())
+        const std::size_t next = skipStart(s, pos[i]);
+        if (next >= s.changeCount())
             continue;
-        const Time ti = s.time(pos[i]);
+        const Time ti = s.time(next);
         if (!any || ti < t)
             t = ti;
         any = true;
@@ -58,7 +72,7 @@ bool ListIndex::nextTime(const std::vector<std::size_t>& pos, Time& t) const {
 void ListIndex::consume(std::vector<std::size_t>& pos, Time t) const {
     for (std::size_t i = 0; i < sources_.size(); ++i) {
         const Signal& s = *sources_[i];
-        while (pos[i] < s.changeCount() && s.time(pos[i]) == t)
+        while (pos[i] < s.changeCount() && s.time(pos[i]) <= t)
             ++pos[i];
     }
 }

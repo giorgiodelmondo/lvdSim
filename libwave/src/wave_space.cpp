@@ -188,7 +188,15 @@ Result<WaveStore> retimeStore(const WaveStore& src, int exponent, std::uint64_t*
         out.addSignal(e.scope(), e.name(), e.kind(), e.width());
         out.setDirection(id, e.direction());
         Signal& d = out.mutableSignal(id);
+        const auto copyGap = [&](std::size_t change) { // the one before this change
+            if (const auto g = e.gaps().empty() ? std::nullopt : e.gaps().before(change)) {
+                d.stopRecording(g->from == 0 ? 0 : conv(g->from - 1) + 1); // after the last recorded time
+                if (!g->open())
+                    d.startRecording(conv(g->to));
+            }
+        };
         for (std::size_t i = 0; i < e.changeCount(); ++i) {
+            copyGap(i);
             const Time t = conv(e.time(i));
             inexact += !finer && e.time(i) % factor != 0 ? 1u : 0u;
             switch (e.kind()) {
@@ -203,6 +211,7 @@ Result<WaveStore> retimeStore(const WaveStore& src, int exponent, std::uint64_t*
                 break;
             }
         }
+        copyGap(e.changeCount());
     }
     if (src.signalCount() > 0 || src.endTime() > 0) {
         out.extendTimeRange(conv(src.startTime()));

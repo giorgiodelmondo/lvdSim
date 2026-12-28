@@ -584,6 +584,8 @@ std::string busValueAt(const WaveStore& store, const std::vector<BusMember>& mem
         const Signal& s = store.signal(id);
         if (s.kind() != SignalKind::Logic)
             continue;
+        if (!s.recordedAt(t))
+            return {};
         const std::size_t idx = s.holdIndex(t);
         if (m.bit >= 0) {
             if (idx == kNoIndex || static_cast<std::uint32_t>(m.bit) >= s.width())

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "gap_merge.hpp"
+
 #include <lvdwave/compare.hpp>
 
 #include <algorithm>
@@ -113,11 +115,44 @@ void SignalCompare::step(Time t) {
     }
 }
 
+void SignalCompare::cutAt(Time from) {
+    if (!out_.recording())
+        return;
+    cut_.reset();
+    if (differ_) {
+        Cut c{open_, false};
+        if (from > open_ && (options_.tolerance == 0 || from - open_ > options_.tolerance)) {
+            if (!emitted_)
+                out_.appendLogic(open_, "1");
+            emitted_ = true;
+            intervals_.push_back({open_, from});
+            c.recorded = true;
+        }
+        cut_ = c;
+        differ_ = false;
+    }
+    started_ = false; // the next value of the result is written in any case
+    out_.stopRecording(from);
+}
+
+void SignalCompare::uncut() {
+    if (cut_) {
+        differ_ = true;
+        open_ = cut_->open;
+        if (cut_->recorded)
+            intervals_.pop_back();
+    }
+    cut_.reset();
+    started_ = out_.changeCount() != 0 && !out_.gaps().before(out_.changeCount());
+}
+
 std::size_t SignalCompare::update(Time until) {
     const std::uint64_t generation = std::uint64_t{ref_.generation()} + test_.generation();
     if (generation != generation_) {
         // A signal was cleared (a restarted live run): compare from the start again
         out_.clearChanges();
+        out_.startRecording(0);
+        cut_.reset();
         intervals_.clear();
         nextRef_ = nextTest_ = 0;
         curRef_ = curTest_ = kNoIndex;
@@ -128,6 +163,19 @@ std::size_t SignalCompare::update(Time until) {
         generation_ = generation;
     }
     const std::size_t before = count();
+    const GapMerge gaps(out_, 2, [this](std::size_t i) {
+        return i == 0 ? std::pair(&ref_, nextRef_) : std::pair(&test_, nextTest_);
+    });
+    const auto follow = [&](std::optional<Time> stop, std::optional<Time> start) {
+        if (stop)
+            cutAt(*stop);
+        if (!start || out_.recording())
+            return;
+        const Time from = out_.gaps()[out_.gaps().size() - 1].from;
+        out_.startRecording(*start);
+        if (*start <= from)
+            uncut();
+    };
     while (true) {
         bool any = false;
         Time t = 0;
@@ -157,8 +205,13 @@ std::size_t SignalCompare::update(Time until) {
         }
         if (moved)
             curTest_ = nextTest_ - 1;
-        step(t);
+        const auto gap = gaps.step(t);
+        follow(gap.stop, gap.recorded ? std::optional(t) : std::nullopt);
+        if (gap.recorded)
+            step(t);
     }
+    const auto tail = gaps.tail(until);
+    follow(tail.stop, tail.recorded() ? std::optional(tail.start.value_or(0)) : std::nullopt);
     if (differ_ && !emitted_ && until >= open_ && until - open_ > options_.tolerance) {
         out_.appendLogic(open_, "1");
         emitted_ = true;
@@ -168,7 +221,22 @@ std::size_t SignalCompare::update(Time until) {
 }
 
 std::optional<Time> findDifference(const SignalCompare& cmp, std::optional<Time> from, SearchDirection dir) {
-    return findEdge(SearchTarget{&cmp.differences(), -1}, from, dir, EdgeKind::Rising);
+    const auto& all = cmp.intervals();
+    const std::optional<Time> open = cmp.openSince(); // after all the others
+    if (dir == SearchDirection::Forward) {
+        const auto it = !from ? all.begin()
+                              : std::upper_bound(all.begin(), all.end(), *from,
+                                                 [](Time t, const DiffInterval& d) { return t < d.start; });
+        if (it != all.end())
+            return it->start;
+        return open && (!from || *open > *from) ? open : std::nullopt;
+    }
+    if (open && (!from || *open < *from))
+        return open;
+    const auto it = !from ? all.end()
+                          : std::lower_bound(all.begin(), all.end(), *from,
+                                             [](const DiffInterval& d, Time t) { return d.start < t; });
+    return it == all.begin() ? std::nullopt : std::optional(std::prev(it)->start);
 }
 
 StoreDiff compareStores(const WaveStore& ref, const WaveStore& test, const CompareOptions& options,
@@ -197,6 +265,10 @@ StoreDiff compareStores(const WaveStore& ref, const WaveStore& test, const Compa
             continue;
         if (a.kind() != b.kind()) {
             r.kindMismatch.push_back(path);
+            continue;
+        }
+        if (a.neverRecorded() || b.neverRecorded()) {
+            r.notRecorded.push_back(path);
             continue;
         }
         ++r.compared;

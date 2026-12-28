@@ -96,6 +96,8 @@ private:
 /// If the inputs are of several waveforms, the result ends with the shortest of them and goes on when that
 /// one grows: a dataset is there from the start, while the current run still has to reach the times in it.
 ///
+/// The result is not recorded while an input is not (Signal::gaps()), whatever the expression is.
+///
 /// The input signals and their waveforms must outlive this object and may only grow (append) between calls,
 /// or be cleared (Signal::clearChanges, a restarted live run): then the next update() evaluates everything
 /// again.
@@ -120,7 +122,7 @@ private:
     Signal out_;
     std::vector<std::size_t> next_;  ///< per input: index of the next unread change
     std::vector<std::size_t> index_; ///< per input: change in effect (kNoIndex if none)
-    std::vector<char> changed_;
+    std::vector<char> changed_;      ///< per input: changed since the last evaluation
     std::string last_; ///< last appended value (bits or text), for change detection
     double lastReal_ = 0.0;
     bool haveLast_ = false;
