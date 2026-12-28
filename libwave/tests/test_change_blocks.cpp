@@ -105,6 +105,8 @@ TEST_CASE("sealed logic changes read as they were written") {
                     for (const char c : v[i])
                         want = want << 1 | (c == '1' || c == 'H');
                     same = same && s.word(i, word) == known && (!known || word == want);
+                    const bool binary = width <= 64 && v[i].find_first_not_of("01") == std::string::npos;
+                    same = same && s.binaryWord(i, word) == binary && (!binary || word == want);
                     const std::size_t j = r() % n;
                     same = same && s.sameValue(i, j) == (v[i] == v[j]) && s.sameValue(i, i);
                 }

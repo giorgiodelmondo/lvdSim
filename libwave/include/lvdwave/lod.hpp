@@ -37,8 +37,9 @@ public:
     /// a single signal (virtual buses). `update` does nothing on such an index; build it again instead. O(n).
     static NumericIndex fromValues(std::vector<double> values, bool isSigned = false);
 
-    /// Append the changes added to the signal since the last build or update. Amortised O(new changes). Starts
-    /// again from the first change when the signal was cleared (Signal::generation()).
+    /// Append the changes added to the signal since the last build or update. Amortised O(new changes).
+    /// Starts again from the first change when the signal was cleared (Signal::generation()). The last change
+    /// of the signal may have been dropped or replaced since then (Signal::dropLast).
     void update(const Signal& signal);
 
     bool valid() const noexcept { return valid_; }

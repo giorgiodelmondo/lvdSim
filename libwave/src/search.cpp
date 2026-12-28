@@ -155,22 +155,9 @@ bool isZero(Logic v) noexcept {
 }
 
 bool sameValue(const Signal& s, int bit, std::size_t a, std::size_t b) {
-    switch (s.kind()) {
-    case SignalKind::Real: {
-        const double x = s.real(a), y = s.real(b);
-        return x == y || (std::isnan(x) && std::isnan(y));
-    }
-    case SignalKind::String:
-        return s.text(a) == s.text(b);
-    case SignalKind::Logic:
-        break;
-    }
     if (bit >= 0)
         return s.bit(a, static_cast<std::uint32_t>(bit)) == s.bit(b, static_cast<std::uint32_t>(bit));
-    for (std::uint32_t i = 0; i < s.width(); ++i)
-        if (s.bit(a, i) != s.bit(b, i))
-            return false;
-    return true;
+    return s.sameValue(a, b);
 }
 
 bool singleBit(const SearchTarget& t) {

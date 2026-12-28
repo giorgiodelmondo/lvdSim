@@ -33,6 +33,8 @@ std::size_t countUntil(const std::uint8_t* block, std::size_t count, Time t) noe
 Logic bit(const std::uint8_t* block, std::size_t i, std::uint32_t bitIndex) noexcept;
 /// The value as a number if the width is at most 64 and every bit is known (weak levels count). False if not.
 bool word(const std::uint8_t* block, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept;
+/// The same if every bit is 0 or 1, false also for weak levels.
+bool binaryWord(const std::uint8_t* block, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept;
 /// True if two changes of the block have the same logic value.
 bool sameLogic(const std::uint8_t* block, std::size_t a, std::size_t b) noexcept;
 double real(const std::uint8_t* block, std::size_t i) noexcept;

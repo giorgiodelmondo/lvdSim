@@ -74,6 +74,9 @@ public:
     std::string bits(std::size_t change) const;
     /// The number a Logic change stands for: true if the width is at most 64 and every bit is 0, 1, L or H.
     bool word(std::size_t change, std::uint64_t& value) const noexcept;
+    /// The same, but only if every bit is 0 or 1: a weak level is not taken for the strong one. O(1) for most
+    /// changes.
+    bool binaryWord(std::size_t change, std::uint64_t& value) const noexcept;
     double real(std::size_t change) const noexcept;
     std::string_view text(std::size_t change) const noexcept { return table_[textId(change)]; }
     /// True if two changes hold the same value (producers may repeat an unchanged value). O(width / 2) for
@@ -88,11 +91,16 @@ public:
 
     /// Removes the last change if it repeats the value of the one before it. True if it did.
     bool dropRepeatedLast();
+    /// Removes the last change, right after it was appended: once per append. For values that turn out not to
+    /// be the last ones of their time step.
+    void dropLast();
 
     /// Removes every change; name, kind, width and direction stay. generation() goes up, which tells incremental
     /// readers of the changes (indexes, expressions, comparisons) to start again. An arena that nobody else uses
     /// is released; the blocks in a shared one stay until all its users have let go of it.
     void clearChanges();
+    /// The same; the blocks of new changes go to another arena.
+    void clearChanges(std::shared_ptr<BlockArena> arena);
     /// Number of clearChanges() calls so far.
     std::uint32_t generation() const noexcept { return generation_; }
 
@@ -106,7 +114,6 @@ public:
     std::size_t blockSize() const noexcept { return std::size_t{1} << blockShift_; }
 
 private:
-    friend class WaveStore;
     struct Block {
         Time start; ///< time of its first change
         const std::uint8_t* data;

@@ -26,3 +26,7 @@ lvd_target_warnings(bench_vcd)
 add_executable(bench_live bench_live.cpp)
 target_link_libraries(bench_live PRIVATE lvd::wave)
 lvd_target_warnings(bench_live)
+
+add_executable(bench_derived bench_derived.cpp)
+target_link_libraries(bench_derived PRIVATE lvd::wave)
+lvd_target_warnings(bench_derived)

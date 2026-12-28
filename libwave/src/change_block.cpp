@@ -356,7 +356,10 @@ Logic bit(const std::uint8_t* b, std::size_t i, std::uint32_t bitIndex) noexcept
     return static_cast<Logic>(readBits(rows(b, h), std::uint64_t{i} * h.rowBits + v, 4));
 }
 
-bool word(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept {
+namespace {
+
+template <bool Weak>
+bool readWord(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept {
     const Header& h = header(b);
     const std::uint8_t* r = rows(b, h);
     const std::uint64_t row = std::uint64_t{i} * h.rowBits;
@@ -385,7 +388,7 @@ bool word(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64
             break;
         }
         if (code > 1) {
-            if (!isKnown(static_cast<Logic>(code)))
+            if (!Weak || !isKnown(static_cast<Logic>(code)))
                 return false;
             code = bitValue(static_cast<Logic>(code)) ? 1 : 0;
         }
@@ -393,6 +396,16 @@ bool word(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64
     }
     value = v;
     return true;
+}
+
+} // namespace
+
+bool word(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept {
+    return readWord<true>(b, i, width, value);
+}
+
+bool binaryWord(const std::uint8_t* b, std::size_t i, std::uint32_t width, std::uint64_t& value) noexcept {
+    return readWord<false>(b, i, width, value);
 }
 
 bool sameLogic(const std::uint8_t* b, std::size_t i, std::size_t j) noexcept {

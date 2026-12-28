@@ -120,6 +120,29 @@ bool Signal::word(std::size_t change, std::uint64_t& value) const noexcept {
     return true;
 }
 
+bool Signal::binaryWord(std::size_t change, std::uint64_t& value) const noexcept {
+    if (kind_ != SignalKind::Logic || width_ > 64)
+        return false;
+    if (change < sealed_)
+        return block::binaryWord(blocks_[change >> blockShift_].data, change & (blockSize() - 1), width_,
+                                 value);
+    change -= sealed_;
+    if (width_ == 1) {
+        value = scalar_[change];
+        return value <= 1;
+    }
+    const std::size_t n = bytesPerChange();
+    const std::uint8_t* p = &packed_[change * n];
+    std::uint64_t v = 0;
+    for (std::size_t k = 0; k < n; ++k) {
+        if ((p[k] & 0xEEu) != 0) // the codes of 0 and 1 are 0 and 1
+            return false;
+        v |= std::uint64_t{(p[k] & 1u) | (p[k] >> 3)} << (2 * k);
+    }
+    value = v;
+    return true;
+}
+
 std::string Signal::bits(std::size_t change) const {
     std::string s(width_, '0');
     for (std::uint32_t i = 0; i < width_; ++i)
@@ -332,6 +355,12 @@ bool Signal::dropRepeatedLast() {
     const std::size_t n = changeCount();
     if (n < 2 || !sameValue(n - 1, n - 2))
         return false;
+    dropLast();
+    return true;
+}
+
+void Signal::dropLast() {
+    assert(!times_.empty());
     times_.pop_back();
     switch (kind_) {
     case SignalKind::Real:
@@ -347,7 +376,6 @@ bool Signal::dropRepeatedLast() {
             packed_.resize(packed_.size() - bytesPerChange());
         break;
     }
-    return true;
 }
 
 void Signal::clearChanges() {
@@ -365,13 +393,15 @@ void Signal::clearChanges() {
     ++generation_;
 }
 
+void Signal::clearChanges(std::shared_ptr<BlockArena> arena) {
+    clearChanges();
+    arena_ = std::move(arena);
+}
+
 void WaveStore::clearValues() {
     auto arena = std::make_shared<BlockArena>(); // releases the blocks of the old run
-    for (Signal& s : signals_) {
-        s.clearChanges();
-        if (s.aliasOf() == kNoSignal)
-            s.arena_ = arena;
-    }
+    for (Signal& s : signals_)
+        s.clearChanges(s.aliasOf() == kNoSignal ? arena : nullptr);
     arena_ = std::move(arena);
     start_ = end_ = 0;
     haveTime_ = false;

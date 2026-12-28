@@ -84,9 +84,13 @@ void NumericIndex::update(const Signal& signal) {
         levels_.clear();
         generation_ = signal.generation();
     }
-    const std::size_t from = count_;
+    // The last change covered may have been replaced or removed since (Signal::dropLast)
+    const std::size_t old = std::min(count_, signal.changeCount());
     count_ = signal.changeCount();
-    if (count_ > from) rebuildFrom(from);
+    if (count_ == 0)
+        levels_.clear();
+    else
+        rebuildFrom(old == 0 ? 0 : old - 1);
 }
 
 void NumericIndex::rebuildFrom(std::size_t firstChanged) {
