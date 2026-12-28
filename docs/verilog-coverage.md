@@ -177,7 +177,7 @@ members of packed structs, `.name` and `.*`, defaults of input ports, variables 
 loops and `return`.
 
 Still not supported, with a clear message: unpacked unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
-the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths, `wand`/`wor` (corrected later, see "Wired nets"), forms of `$readmem` and
+the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths (corrected later), `wand`/`wor` (corrected later, see "Wired nets"), forms of `$readmem` and
 notifiers of timing checks. x and z are not converted to 0 in two-state vectors above 64 bits.
 
 The vendor models give the same result, model by model, as before. They mostly run with open inputs, so this shows that nothing broke, not

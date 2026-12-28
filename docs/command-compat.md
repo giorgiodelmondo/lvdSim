@@ -83,7 +83,7 @@ The default standard is VHDL-2008 (other simulators default to 2002; use `-2002`
 | `-sv` | wrapped (`--keywords=1800-2017`) |
 | `+define+A=1+B` | wrapped (`-D A=1 -D B`) |
 | `+incdir+d1+d2` | wrapped (`-I d1 -I d2`) |
-| `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros of one file are known in the next |
+| `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros and declarations outside modules of one file are known in the next |
 | `-l file`, `+notimingchecks` | as vcom |
 | `-quiet -novopt -nologo -sfcu`, `+acc*` | already so |
 | `-incr -lint -pedanticerrors -timescale x -suppress n -nowarn n -vopt -v2k5 -O0..-O5`, `+nowarn*`, `+nospecify` | no effect |

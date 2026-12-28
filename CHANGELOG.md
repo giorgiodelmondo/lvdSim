@@ -194,6 +194,13 @@ All notable changes to this project are documented here. The format follows
 - A `localparam` with a width that depends on a parameter was 0, without a message, when its value was an expression such as `{4'h3, 4'h4}`, and all names of an
   enumeration with such a width were 0. A part of such a constant in another one stopped `vlog`. Compile Verilog libraries again to correct the constants in them.
 - Flip-flops written as primitives without delays passed data through two stages on one clock edge, and one with its inverted output as input never stopped.
+- Delays on gates (`and #2 g (...)`), which were ignored without a message, and on instances of primitives (`or_udp #(3, 5) u (...)`). The drive strength of gates was
+  ignored too, and `buf` and `not` with several outputs drove only the first one. A net with a delay is `x` until the first delay has expired.
+- A delayed assignment to a part of a signal, in VHDL and Verilog, could arrive too late when a neighbouring part changed in the meantime.
+- `vlog -mfcu`: declarations outside modules, `` `timescale `` and `` `default_nettype `` are known in the files that follow. Without it, two files with such declarations
+  replaced each other in the library ("depends on an obsolete version").
+- An instance of a module where a port or signal has the same name as the module; `specparam` outside `specify` blocks and as limit of a timing check with a `` `timescale ``;
+  `$width` without a threshold.
 - `always_comb` and `always @*` in a generate loop listened to the whole array when they used only their own element, as in `w[i]` or `v[8*i+:8]`: two of them could
   wake each other until the limit of delta cycles. The same for an index that is a parameter.
 - `{2048{1'b0}}` and other wide replications took a time that grew with the square of the width.
