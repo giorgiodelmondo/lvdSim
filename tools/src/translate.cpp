@@ -336,6 +336,7 @@ const std::vector<OptSpec>& vlogOptions() {
         {"-l", 1, Use::Handled, nullptr, "<file>  also write everything that is printed to a file"},
         {"-sv", 0, Use::Handled, "--keywords=1800-2017", "SystemVerilog"},
         {"-mfcu", 0, Use::Handled, "--single-unit", "all files are one compilation unit (macros carry over)"},
+        {"-permissive", 0, Use::Handled, "--relaxed", "warnings for some violations of the standard"},
         {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
         {"+cover=*", kJoined, Use::Handled},
         {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
@@ -421,6 +422,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-sdftyp", 1, Use::Handled, nullptr, "[<instance>=]<file>  annotate the typical delays"},
         {"-sdfmax", 1, Use::Handled, nullptr, "[<instance>=]<file>  annotate the maximum delays"},
         {"+notimingchecks", 0, Use::Handled, "--no-timing-checks", "switch the timing checks off"},
+        {"+nospecify", 0, Use::Handled, "--no-specify",
+         "ignore the delays and timing checks of specify blocks"},
         {"-pli", 1, Use::Handled},
         {"-foreign", 1, Use::Handled},
         {"-quiet", 0, Use::AlreadySo},
@@ -449,7 +452,6 @@ const std::vector<OptSpec>& vsimOptions() {
         {"+cover", 0, Use::NoEffect},
         {"+cover=*", 0, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
-        {"+nospecify", 0, Use::NoEffect},
         {"+delay_mode_path", 0, Use::NoEffect},
         {"+delay_mode_distributed", 0, Use::NoEffect},
         {"+delay_mode_unit", 0, Use::NoEffect},
@@ -1310,7 +1312,9 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     }
 
     call.args.push_back("-e");
-    call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
+    for (const std::string& o : p.nvcOptions) // --no-specify includes --no-timing-checks
+        if (o != "--no-timing-checks" || !p.has("+nospecify"))
+            call.args.push_back(o);
     for (const GenericOverride& g : generics)
         call.args.push_back(nvcGenericArg(g));
 

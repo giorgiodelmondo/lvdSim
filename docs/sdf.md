@@ -65,9 +65,9 @@ options". No netlist written by a vendor tool was available for testing (none on
 
 ## Not supported yet
 
-- Verilog module path delays (`specify` paths are parsed and dropped), so `IOPATH` of Verilog cells (Xilinx `simprims`, ASIC libraries) has
-  no effect; the next step.
-- `$width`, `$period`, `$skew`, `$nochange` in Verilog; negative `$setuphold` limits with delayed signals.
+- `IOPATH` of Verilog cells (Xilinx `simprims`, ASIC libraries): the module paths have the delays written in the `specify` block, the SDF file does not
+  change them.
+- `WIDTH` and `PERIOD` for Verilog cells, `$skew`, `$nochange`; negative `$setuphold` limits with delayed signals.
 - `INCREMENT`, conditional entries, bit-selected bus ports, `DEVICE`, `NETDELAY`, pulse limits.
 - Instances inside generate blocks: the kernel names them `gen(1).u` while tools write `gen\[1\].u` in SDF files; they do not match (escaped
   names that contain brackets, as in flattened netlists, do).

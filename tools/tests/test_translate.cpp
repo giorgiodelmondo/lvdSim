@@ -275,6 +275,10 @@ TEST_CASE("vlog translates defines, include directories and -sv") {
     REQUIRE(unit.calls[0].args == Args{"--work=work:work", "-a", "--single-unit", "x.v", "y.v"});
     REQUIRE(unit.message.find("vsim +notimingchecks") != std::string::npos);
     REQUIRE(unit.logFile == "v.log");
+
+    auto permissive = planVlog({"-permissive", "x.v"}, makeCtx());
+    REQUIRE(permissive.warnings.empty());
+    REQUIRE(permissive.calls[0].args == Args{"--work=work:work", "-a", "--relaxed", "x.v"});
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -728,6 +732,13 @@ TEST_CASE("vsim: plus arguments for the design") {
     p = planVsim({"-c", "top", "+delay_mode_path", "+nospecify", "+pulse_e/10", "+X"}, c);
     CHECK(p.warnings.size() == 1);
     CHECK(p.plusargs == Args{"+X"});
+    CHECK(indexOf(p.calls.at(0).args, "--no-specify") < indexOf(p.calls.at(0).args, "top"));
+
+    // +nospecify includes +notimingchecks
+    p = planVsim({"-c", "top", "+notimingchecks", "+nospecify"}, c);
+    const Args& both = p.calls.at(0).args;
+    CHECK(std::find(both.begin(), both.end(), "--no-specify") != both.end());
+    CHECK(std::find(both.begin(), both.end(), "--no-timing-checks") == both.end());
 
     // the value of an option is no plus argument
     p = planVsim({"-c", "-do", "+x.do", "top"}, c);

@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Delays of module paths in `specify` blocks: `=>` and `*>`, `posedge` and `negedge`, `if` and `ifnone`, one, two, three, six or twelve delays. Pulses shorter than the delay do not
+  reach the output. `vsim +nospecify` ignores these delays and the timing checks.
+- Notifiers of timing checks: the variable changes at a violation, so the flip-flops of cell libraries become `x`. `$width` and `$period` are checked too.
+- Switches: `nmos`, `pmos`, `cmos`, `tran`, `tranif0`, `tranif1` and the resistive forms, with strengths and delays.
+- `vsim -gNAME=value` and `-GNAME=value` for parameters of Verilog modules.
+- Assignment patterns as the target of an assignment, and for arrays in an interface with parameters.
+- Names of modules, tasks and functions in the enclosing instances (searched upwards).
+- Directives in the text of a macro.
+
+### Changed
+- **Verilog simulations are two to five times faster**: a RISC-V system runs one million cycles in 8.0 s instead of 21.6 s, two processor cores took 2.2 and 5 times less time per cycle.
+- Designs with cell libraries now have the delays of the libraries: the times of the outputs change. Use `vsim +nospecify` for the results of the earlier versions.
+- With `` `default_nettype none `` a port must have a net type or a data type (`input wire a`), as in the standard;
+  `vlog -permissive` gives a warning and compiles the file. Other default types (`tri1`, `wand`...) are used for ports and
+  undeclared nets; they were ignored.
+- `wire real` is an error, as in the standard.
+- An instance with many open ports gives one warning.
+
+### Fixed
+- Variables of static tasks and functions lost their value between two calls.
+- The type of a port declared after the list of ports (`input tri1 a;`) was ignored.
+- Generate blocks without a label have the names of the standard also when they would clash with other names.
+- Windows: a rare crash during a garbage collection while another thread compiled.
+
 ## [0.3.1] - 2026-12-28
 
 ### Added

@@ -83,6 +83,7 @@ The default standard is VHDL-2008 (other simulators default to 2002; use `-2002`
 | `-sv` | wrapped (`--keywords=1800-2017`) |
 | `+define+A=1+B` | wrapped (`-D A=1 -D B`) |
 | `+incdir+d1+d2` | wrapped (`-I d1 -I d2`) |
+| `-permissive` | wrapped (`--relaxed`): a port without a net type under `` `default_nettype none `` gives a warning and not an error |
 | `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros and declarations outside modules of one file are known in the next |
 | `-l file`, `+notimingchecks` | as vcom |
 | `-quiet -novopt -nologo -sfcu`, `+acc*` | already so |
@@ -131,10 +132,11 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-sdfmin [<instance>=]<file>`, `-sdftyp ...`, `-sdfmax ...` | wrapped: `nvc -e --sdf=min=[<instance>=]<file>` (`typ=`, `max=`), in the order given, several allowed; needs the fork (change set 38, `kernel/upstream/38-sdf-annotation`). The instance is a path such as `/tb/dut` or `dut` (the top-level name may be included); the cell instances of the file are relative to it. `.sdf` and `.sdo` files. VHDL: VITAL timing generics (`IOPATH`, `PORT`, `INTERCONNECT` and the timing checks); Verilog: timing check limits only, module path delays are not annotated yet (warning). See [sdf.md](sdf.md) |
 | `-pli -foreign` (and their argument) | unsupported, warning |
 | `+notimingchecks` | wrapped (`nvc -e --no-timing-checks`): Verilog `specify` timing checks are off and the VITAL generic `TimingChecksOn` is false |
+| `+nospecify` | wrapped (`nvc -e --no-specify`): the delays and the timing checks of Verilog `specify` blocks are off; includes `+notimingchecks` |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
 | `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |
 | `-t x -sv_seed n -sv_lib x -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |
-| `+cover`, `+cover=*`, `+nospecify`, `+delay_mode_path`, `+delay_mode_distributed`, `+delay_mode_unit`, `+delay_mode_zero`, `+mindelays`, `+typdelays`, `+maxdelays`, `+transport_int_delays`, `+transport_path_delays`, `+pulse_e/*`, `+pulse_r/*`, `+pulse_int_e/*`, `+pulse_int_r/*`, `+sdf_verbose`, `+sdf_nocheck_celltype`, `+nosdferror`, `+nosdfwarn`, `+no_notifier`, `+no_neg_tchk`, `+no_tchk_msg`, `+define+*`, `+incdir+*`, `+libext+*` | no effect; they are taken out and do not reach the design |
+| `+cover`, `+cover=*`, `+delay_mode_path`, `+delay_mode_distributed`, `+delay_mode_unit`, `+delay_mode_zero`, `+mindelays`, `+typdelays`, `+maxdelays`, `+transport_int_delays`, `+transport_path_delays`, `+pulse_e/*`, `+pulse_r/*`, `+pulse_int_e/*`, `+pulse_int_r/*`, `+sdf_verbose`, `+sdf_nocheck_celltype`, `+nosdferror`, `+nosdfwarn`, `+no_notifier`, `+no_neg_tchk`, `+no_tchk_msg`, `+define+*`, `+incdir+*`, `+libext+*` | no effect; they are taken out and do not reach the design |
 | every other `+NAME`, `+NAME=value` | wrapped (kernel fork): plus arguments for the design, read there with `$test$plusargs` and `$value$plusargs`; see "Plus arguments" below |
 
 #### Plus arguments
@@ -171,7 +173,7 @@ What the kernel does with a name:
 - Shells of the MSYS family (Git Bash, `make` under MSYS2) rewrite an argument like `-g/tb/u/WIDTH=8` into a Windows
   path before vsim sees it. vsim recognises the result and stops with a hint: set `MSYS_NO_PATHCONV=1` or write the
   dotted form `-gu.WIDTH=8`. cmd.exe and PowerShell pass the argument unchanged.
-- Verilog module parameters are not overridden by either option (as in upstream nvc).
+- Parameters of Verilog modules follow the same rules; a `localparam` or a parameter in the body of a module with a parameter list cannot be changed ("generic value not used").
 
 | Command | Options covered | Status | Notes |
 |---------|-----------------|--------|-------|

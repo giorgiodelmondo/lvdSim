@@ -65,8 +65,10 @@ const QHash<QString, QStringList>& optionTable() {
         h.insert("vcom",
                  words("-2002 -2008 -2019 -87 -93 -L -O0 -O1 -O2 -O3 -check_synthesis -explicit -lint "
                        "-nocheck -nologo -nowarn -novopt -pedanticerrors -quiet -suppress -work"));
-        h.insert("vlog", words("-L -O0 -O1 -O2 -O3 -incr -lint -mfcu -nologo -nowarn -novopt -pedanticerrors "
-                               "-quiet -suppress -sv -timescale -v2k5 -work"));
+        h.insert(
+            "vlog",
+            words("-L -O0 -O1 -O2 -O3 -incr -lint -mfcu -nologo -nowarn -novopt -pedanticerrors -permissive "
+                  "-quiet -suppress -sv -timescale -v2k5 -work"));
         h.insert("vopt", words("-L -G -g -l -o -work"));
         h.insert("vlib", words("-dos -short -type -unix"));
         h.insert("vmap", words("-c -del"));

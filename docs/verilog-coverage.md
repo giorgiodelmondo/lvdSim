@@ -178,7 +178,7 @@ loops and `return`.
 
 Still not supported, with a clear message: unpacked unions, dynamic arrays. **Not reported: two drivers of one variable.** Most of
 the 49 wrong results that remain are array copies, comparisons and patterns, gate delays and strengths (corrected later), `wand`/`wor` (corrected later, see "Wired nets"), forms of `$readmem` and
-notifiers of timing checks. x and z are not converted to 0 in two-state vectors above 64 bits.
+notifiers of timing checks (corrected in change set 279). x and z are not converted to 0 in two-state vectors above 64 bits.
 
 The vendor models give the same result, model by model, as before. They mostly run with open inputs, so this shows that nothing broke, not
 that the corrections matter inside the models.
@@ -190,8 +190,8 @@ that the corrections matter inside the models.
 - Hierarchical references into generate blocks (`gen_rd_b.clkb_int`), `defparam`, arrays of gate instances, `min:typ:max` in timing checks and
   `$realtobits` were missing; change sets 15 to 21 add them (2026-11-14); rise/fall delays on continuous assignments and unknown delays
   treated as zero followed (24, 25). Delays on gate instances
-  followed in change set 254. Still missing: module path delays of `specify` blocks (parsed and dropped, so SDF `IOPATH` has no effect on Verilog
-  cells), `$width`, `$period`, `$skew`, `$nochange`.
+  followed in change set 254; module path delays, notifiers, `$width` and `$period` in 279. Still missing: SDF `IOPATH` for Verilog cells, `$skew`,
+  `$nochange`.
 - An ANSI input port without a separate net declaration (`module m(input a); assign a = ...;`) cannot be driven inside the module
   ("'a' cannot be driven by continuous assignment"); declare it as `input a; wire a;`.
 - `$time` is rounded to the nearest unit of the calling module, ties round up (6.5 ns under a 1 ns unit gives 7), both in the fork and in the upstream branch `pr/verilog-timescale`; `$realtime` keeps the fraction. This matches the behaviour of the reference simulator xsim 2022.2 (measured: under `1ns/1ps` 0.4 ns gives 0, 0.5 gives 1, 16.4 gives 16, 16.5 gives 17, 16.6 gives 17, 17.5 gives 18; under `10ns/1ns` 1.5 units gives 2, 1.6 gives 2, 2.4 gives 2, 4.1 gives 4, 5.6 gives 6). The wording of the standard was not checked. Before 2026-11-07 the fork truncated.
@@ -409,7 +409,21 @@ What does not work:
 - Unpacked unions, associative arrays, queues, elements of dynamic arrays, classes with methods or constructors, virtual interfaces and clocking blocks, concurrent assertions, covergroups, DPI.
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories.
-- MOS switches (`nmos`, `pmos`, `cmos` and the resistive ones), `tranif0`, `tranif1`, `extern`, `config` and the delay `1step`: a message says so.
+- `extern`, `config` and the delay `1step`: a message says so.
+
+**Module paths.** The delay of a path in a `specify` block is the delay of all the drivers of the output: assignments, gates, primitives, instances and, for an output variable, procedures.
+Among the paths to a bit those with the latest change of the input count, and the shortest delay of these. A driver with its own delay (`assign #5 y = a;`) uses the longer
+of the two. An output variable is read without the delay inside its module and with the delay through a hierarchical name. Limits: `PATHPULSE$`, `pulsestyle_*` and `showcancelled` have no effect
+(a pulse shorter than the delay is removed), and SDF `IOPATH` does not change the delays of Verilog cells.
+
+**Timing checks.** `$setup`, `$hold`, `$setuphold`, `$recovery`, `$removal`, `$recrem`, `$width` and `$period` report violations and toggle the notifier. `$skew`, `$timeskew`, `$fullskew` and
+`$nochange` have no effect.
+
+**Bidirectional switches.** Nets connected by closed switches are resolved together from their drivers, so a value does not hold itself in a loop of switches. A switch with an `x` or `z` control
+gives `x` where the open and the closed switch give different values. A terminal must be a net or a part of one with a constant index, not a concatenation. Arrays of switches cannot have a delay.
+
+**Static variables.** Variables of static tasks and functions in modules keep their value between calls. Limits: not in packages; variables and ports of a task cannot be reached from other modules;
+a local variable with an initial value and without `static` is initialised at each call (there is a warning).
 
 **Several drivers of one variable.** An `always_comb`, `always_ff` or `always_latch` must be the only procedure that writes a bit, and a variable with an
 `assign` must not be written by a procedure. A conflict that is certain is an error at elaboration. When it depends on an index (a RAM with byte

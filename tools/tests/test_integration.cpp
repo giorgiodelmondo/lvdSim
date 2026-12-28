@@ -1112,6 +1112,33 @@ TEST_CASE("compile and elaboration options reach nvc") {
         CHECK(off.exitCode == 0);
         CHECK(off.output.find("timing check violation") == std::string::npos);
     }
+    SECTION("vlog -permissive") {
+        sb.write("dn.v", "`default_nettype none\nmodule b(input a, output y);\n  assign y = a;\nendmodule\n");
+        const auto strict = sb.run("vlog", {"dn.v"});
+        INFO(strict.output);
+        CHECK(strict.exitCode != 0);
+        CHECK(strict.output.find("must have an explicit net type") != std::string::npos);
+        const auto relaxed = sb.run("vlog", {"-permissive", "dn.v"});
+        INFO(relaxed.output);
+        CHECK(relaxed.exitCode == 0);
+        CHECK(relaxed.output.find("Warning") != std::string::npos);
+    }
+    SECTION("vsim +nospecify") {
+        sb.write(
+            "pd.v",
+            "`timescale 1ns/1ns\nmodule b(input a, output y);\n  assign y = a;\n"
+            "  specify (a => y) = 5; endspecify\nendmodule\n"
+            "module pd; reg a = 0; wire y; b u(a, y);\n"
+            "  initial begin #10 a = 1; @(posedge y) $display(\"seen at %0d\", $time); end\nendmodule\n");
+        REQUIRE(sb.run("vlog", {"pd.v"}).exitCode == 0);
+        const auto on = sb.run("vsim", {"-c", "-do", "run -all; quit -f", "pd"});
+        INFO(on.output);
+        CHECK(on.output.find("seen at 15") != std::string::npos);
+        const auto off = sb.run("vsim", {"-c", "+nospecify", "-do", "run -all; quit -f", "pd"});
+        INFO(off.output);
+        CHECK(off.exitCode == 0);
+        CHECK(off.output.find("seen at 10") != std::string::npos);
+    }
 }
 
 TEST_CASE("the l option writes everything that is printed to a file") {

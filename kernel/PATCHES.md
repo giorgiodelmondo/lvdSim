@@ -321,6 +321,28 @@ Each row is one commit on the branch (and one folder of `kernel/upstream/`, whic
 | 260 | `a54157c5b` (2026-12-28) | `parameter signed` without range, `release` of a variable with a continuous assignment (`intf5` changed), `foreach` without the last variables, patterns for packed arrays, `!` of a real | src/rt/model.c, src/vlog/vlog-lower.c, vlog-fold.c, vlog-sem.c, vlog-util.c, vlog-parse.c | `small31`, `intf5` | branches `verilog-release-variable` and `verilog-signed-parameters` prepared, not sent |
 | 261 | `8beddedcb` (2026-12-28) | Files with an interface after the modules that use it can be analysed again | src/vlog/vlog-parse.c, src/lib.c, src/nvc.c | `intf9` |  |
 | 262 | `49d1f0c3b` (2026-12-28) | Messages for MOS switches, `extern`, `config` and `1step` | src/vlog/vlog-parse.c, src/lexer.l, src/scan.c | unit test `unsupp1` |  |
+| 263 | `09ccbd4fa` (2026-12-28) | After a garbage collection the largest free fragment is used first | src/rt/mspace.c | existing tests | local |
+| 264 | `b6ea3e6eb` (2026-12-28) | Directives in the text of a macro; a macro name that comes from an argument | src/vlog/vlog-pp.c | `macro7` | local |
+| 265 | `504dce9a5` (2026-12-28) | Variables of static tasks and functions keep their value between calls | src/vlog | `static1` | local |
+| 266 | `b626be0fc` (2026-12-28) | Standard names (`genblk1`, `genblk01`) for generate blocks without a label | src/vlog/vlog-parse.c | `genblk4` | local |
+| 267 | `d3d2d23ef` (2026-12-28) | Assignment pattern as the target of an assignment | src/vlog | `pattern6` | local |
+| 268 | `a59c7dd0c` (2026-12-28) | Names of modules, tasks and functions are searched upwards | src/vlog, src/elab.c | `upname1` | local |
+| 269 | `8f4b94c70` (2026-12-28) | Assignment patterns for arrays in an interface with parameters | src/vlog | `pattern7` | local |
+| 270 | `f0288dc3b` (2026-12-28) | `-g NAME=VALUE` and `--generic-default` for Verilog parameters | src/elab.c, src/vlog | `param17` | local |
+| 271 | `275e442bd` (2026-12-28) | One warning for all the open ports of an instance | src/elab.c | existing tests | local |
+| 272 | `eb4903774` (2026-12-28) | Include `errno.h` for the values of parameters | src/elab.c | build | local |
+| 273 | `619859119` (2026-12-28) | MOS switches `nmos`, `pmos`, `cmos`, `rnmos`, `rpmos`, `rcmos` with strengths and delays | src/vlog | `gate12` | local |
+| 274 | `23003c852` (2026-12-28) | The sensitivity of an `always` process is enabled once and not each time it waits | src/rt/model.c, src/vlog/vlog-lower.c | `always10`, unit test `lower1` | local |
+| 275 | `02929c06d` (2026-12-28) | LLVM: signal bytes and packed values up to 64 bits are converted without a call | src/jit/jit-llvm.c | `pack1` | local |
+| 276 | `ea4feb1f4` (2026-12-28) | Nonblocking assignments that do not change the variable are not queued | src/rt/model.c | `nba4` | local |
+| 277 | `5b88cdff0` (2026-12-28) | LLVM: direct calls of the functions that deposit a value | src/jit, src/rt/model.c | existing tests | local |
+| 278 | `5b96390a0` (2026-12-28) | Output ports and simple continuous assignments are copied in the kernel without a process | src/rt/model.c, src/vlog/vlog-lower.c | `copy1` | local |
+| 279 | `c394dcd76` (2026-12-28) | Delays of module paths in `specify` blocks, notifiers of timing checks, `$width`, `$period`, `--no-specify` | src/vlog, src/rt/model.c, src/nvc.c, src/lib.c | `specify7`, `specify8`, `specify9`, `notify1` | local |
+| 280 | `9621f9d49` (2026-12-28) | `` `default_nettype `` for ports (`none` and other types), net type of non-ANSI ports, no `wire real` | src/vlog | `nettype2`, unit test `nettype2` | local |
+| 281 | `a110b9055` (2026-12-28) | Bidirectional switches `tran`, `tranif0`, `tranif1`, `rtran`, `rtranif0`, `rtranif1` | src/rt/model.c, src/vlog, src/lexer.l | `switch1` | local |
+| 282 | `f50a11f97` (2026-12-28) | Windows: the garbage collector does not read the guard page of the stack of another thread | src/rt/mspace.c | existing tests, compiled mode | local |
+| 283 | `b6afba64b` (2026-12-28) | LLVM: the arguments of an operation are kept after an inline conversion (error of change set 275) | src/jit/jit-optim.c | `pack2` | local |
+| 284 | `ac99a7008` (2026-12-28) | `--relaxed`: ports without a net type under `` `default_nettype none `` give a warning | src/vlog/vlog-parse.c | `nettype3` | local |
 
 Rows 256 to 262 are version 0.3.1 (2026-12-28). Rows 66 to 255 are version 0.3 (2026-12-27): Verilog system tasks and plus arguments, objects, conditions and breakpoints of the shell, SystemVerilog
 syntax and packages, corrections of expressions found with random tests. The library format changed: `make bootstrap` in older build trees, and libraries
