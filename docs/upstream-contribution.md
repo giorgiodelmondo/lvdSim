@@ -217,7 +217,7 @@ hand and pass (`VERIFY.md`, "2026-11-14, pull request 10").
    Note that `autogen.sh` uses `git rev-parse` and the build uses `.git/logs/HEAD`, so build inside a git clone, not in an unpacked archive.
 3. **Decide about disclosure of AI assisted development.** State this plainly: these patches were developed with AI assistance (an AI coding assistant wrote and revised the code,
    tests and texts, directed by the lvdsim project; the code was built and tested on Linux and Windows). What was found about upstream policy: the words AI, LLM, Copilot,
-   ChatGPT, Claude, "AI-assisted" and "machine generated" were searched for in `README.md`, `THANKS.md`, `AGENTS.md`, `contrib/`, `www/`, `.github/` and the other
+   ChatGPT, other assistant names, "AI-assisted" and "machine generated" were searched for in `README.md`, `THANKS.md`, `AGENTS.md`, `contrib/`, `www/`, `.github/` and the other
    documents of the upstream tree at an earlier base (`851dfd445`; not repeated for `4e41ba459`). The only related file is `AGENTS.md` at the top of the repository: it
    contains instructions for AI coding agents working on NVC (how to build, test and keep edits minimal). It is not a contribution policy and says nothing about disclosure. The README
    states no AI policy. No commit message of the repository mentioned AI assistance. So there is no rule to follow and none to break; this is your decision. Options, none chosen for you:

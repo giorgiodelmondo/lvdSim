@@ -2467,7 +2467,7 @@ bool SimWindow::openDataset(const QString& path, const QString& name) {
     const QFileInfo fi(path);
     if (!fi.isFile())
         return fail(tr("open dataset: %1 is not a file").arg(path));
-    // Never read a waveform while the simulator writes it (CLAUDE.md, FST is only readable once closed).
+    // Never read a waveform while the simulator writes it: FST is only readable once closed.
     if (session_.running())
         for (const QString& w : writtenFiles_)
             if (QFileInfo(w).canonicalFilePath() == fi.canonicalFilePath())

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # PostToolUse hook: run clang-format on the C/C++ file that was just edited or written.
 # Reads the hook JSON from stdin, extracts tool_input.file_path, formats in place.
-# Always exits 0 so a formatting problem never blocks Claude Code.
+# Always exits 0 so a formatting problem never blocks the editor.
 
 input=$(cat)
 file=$(printf '%s' "$input" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)

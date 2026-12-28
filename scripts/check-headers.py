@@ -10,7 +10,7 @@ With --fix the line is inserted at the top (after a #! line, if any), keeping th
 
 Checked: C/C++ sources and headers, CMake files, shell, Tcl, Python, PowerShell, batch files, the installer script
 and the GLSL shaders. Not checked: third_party/ (own licences), kernel/ (NVC patches and notes), docs/, examples/
-(demonstration designs), .claude/, generated and build directories.
+(demonstration designs), hidden, generated and build directories.
 """
 import argparse
 import os
@@ -24,7 +24,7 @@ PREFIX = {
     ".cmake": "#", "CMakeLists.txt": "#", ".sh": "#", ".tcl": "#", ".py": "#", ".ps1": "#",
     ".bat": "rem", ".iss": ";",
 }
-SKIP_DIRS = {".git", "build", "third_party", "kernel", "docs", "examples", ".claude", "__pycache__"}
+SKIP_DIRS = {".git", "build", "third_party", "kernel", "docs", "examples", "__pycache__"}
 
 
 def prefix_for(name):
@@ -37,7 +37,7 @@ def skipped(rel):
     parts = rel.replace("\\", "/").split("/")
     if parts[0] == "kernel":
         return not (len(parts) >= 2 and parts[1] == "build")
-    return any(p in SKIP_DIRS or p.startswith("build") for p in parts[:-1]) or parts[0] in SKIP_DIRS
+    return any(p in SKIP_DIRS or p.startswith("build") or (p.startswith(".") and p != ".") for p in parts[:-1]) or parts[0] in SKIP_DIRS
 
 
 def files(root):
