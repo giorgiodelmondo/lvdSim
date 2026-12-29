@@ -1,244 +1,178 @@
+<div align="center">
+
+<img src="packaging/lvdsim-256.png" width="112" alt="lvdsim logo">
+
 # lvdsim
 
-lvdsim is an open-source HDL simulator front end with a **live waveform**: you start the window, add signals and press Run, and the
-waveform draws itself *while the simulation advances*. There is no "simulate first, dump a file, open the waveform afterwards" step; the
-window reads the kernel's output as a live stream, so rows appear and extend on screen as time moves on, and run, step and breakpoints act
-on that same running session. (Live means the viewer follows the kernel; the simulation is not paced to wall-clock time and runs as fast
-as the kernel can.)
+**Watch your hardware run.**<br>
+An open-source simulator for VHDL, Verilog and SystemVerilog, with a waveform that draws itself while the simulation advances.
 
-> **The simulator is our own fork of NVC.** lvdsim runs on [`giorgiodelmondo/nvc`, branch `lvdsim`](https://github.com/giorgiodelmondo/nvc/tree/lvdsim),
-> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 344 sets of changes. **An unmodified NVC does not work in its place**: the live
-> waveform, the debugger and most of the Verilog support are in the fork. The packages contain it. See [The kernel: a fork of NVC](#the-kernel-a-fork-of-nvc).
+[![CI](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml/badge.svg)](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/giorgiodelmondo/lvdSim)](https://github.com/giorgiodelmondo/lvdSim/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-blue)
+[![Licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-green)](#licence)
 
-The kernel always runs as a **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
-scratch (a GPU renderer by default, with a QPainter tile renderer as the always-working fallback), the classic simulator command names
-`vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt` and `vsim`, and a Tcl command layer (`add wave`, `run`, `force`, `examine`, ...).
+[**Download**](https://github.com/giorgiodelmondo/lvdSim/releases/latest) ·
+[**Try it in two minutes**](#try-it-in-two-minutes) ·
+[Tutorial](docs/tutorial.md) ·
+[All features](docs/features.md) ·
+[Changelog](CHANGELOG.md)
 
-![lvdsim main window simulating the mixed_language example: analog row, buses, cursors with a delta label, stopped at a source-line breakpoint with call stack and locals](docs/images/hero.png)
+<img src="docs/images/live.gif" width="900" alt="The waveform grows while a mixed VHDL, Verilog and SystemVerilog design runs">
 
-The same window and the same session captured after each of three runs (status bar `Now: 200 ns`, `600 ns`, then `2 us`; nothing is
-reloaded between the captures; the [tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live) shows all three and a mid-run capture of a long run):
+<sub>One design, three languages: an analog source and ADC in VHDL, a filter in Verilog, a monitor in SystemVerilog.</sub>
 
-![Live waveform: the rows end at 200 ns](docs/images/live_stage_1.png)
-![The same window after another run: the rows reach 600 ns](docs/images/live_stage_2.png)
+</div>
+
+## No more "run, dump, open, repeat"
+
+The usual open-source flow has two halves: a simulator writes a file, then a viewer opens it. Want to see what happens next? Start again.
+
+lvdsim is one window on **one running simulation**. Add a signal, run another 100 ns, stop on a line of code, look at a local variable, force a
+value, carry on. Changed the testbench? Recompile and restart: your rows are still there.
+
+## What you get
+
+- **A live waveform.** Buses, analog rows, enumerations, groups, cursors, search, expressions such as `cnt > 100`. Drawn on the GPU, with an automatic
+  fallback where there is none.
+- **Three languages in one design.** VHDL up to 2008 with Verilog and SystemVerilog modules, compiled and elaborated together.
+- **A source debugger.** Breakpoints, step into, over and out, call stack and local variables, for HDL.
+- **The commands you already know.** `vlib`, `vcom`, `vlog`, `vsim`, `add wave`, `force`, `examine`, `run`: your `.do` scripts are a good starting point.
+- **Tools for the whole job.** Code coverage for VHDL, waveform comparison, memory view, projects, and regressions with parallel jobs and JUnit reports.
+- **Your vendor's models.** Scripts that compile the Xilinx and Altera simulation libraries from your own installation.
+- **Native speed.** Designs are compiled to machine code through LLVM.
+- **Nothing else to install.** One package for Windows or Linux, no account, no licence server.
+
+## A look inside
+
+<table>
+<tr>
+<td width="50%"><a href="docs/images/source_debugger.png"><img src="docs/images/source_debugger.png" alt="Source debugger stopped at a breakpoint"></a><br>
+<b>Stop on a line.</b> The call stack and the local variables of the stopped process, next to its waveform.</td>
+<td width="50%"><a href="docs/images/coverage.png"><img src="docs/images/coverage.png" alt="Coverage figures and uncovered lines"></a><br>
+<b>See what you did not test.</b> Statement, branch, expression, toggle and FSM coverage, marked in the source.</td>
+</tr>
+<tr>
+<td><a href="docs/images/wave_compare.png"><img src="docs/images/wave_compare.png" alt="Comparison of a run with a saved waveform"></a><br>
+<b>Find where two runs part.</b> Compare the live run with a saved one and jump to the first difference.</td>
+<td><a href="docs/images/memory_window.png"><img src="docs/images/memory_window.png" alt="Memory window"></a><br>
+<b>Look into memories.</b> The contents at the cursor or live, with search and export.</td>
+</tr>
+</table>
+
+## Try it in two minutes
+
+**1. Get it** from the [latest release](https://github.com/giorgiodelmondo/lvdSim/releases/latest).
+
+| | |
+|---|---|
+| **Windows** | run the `-setup.exe`, or unzip the `-portable.zip` and add its folder to `PATH` |
+| **Linux** | `sh lvdsim-<version>-linux-x86_64.run` (installs into your home, no root; [options](docs/packaging.md#linux)) |
+
+**2. Run the example** in the animation above. Copy the `examples` folder to a place where you can write, then:
+
+```sh
+cd examples/mixed_language
+./run.sh            # Windows: run.bat
+```
+
+**3. Or start your own design:**
+
+```sh
+vlib work
+vcom -2008 counter.vhd tb_counter.vhd
+vlog -sv filter.sv
+lvdsim-gui work.tb_counter
+```
+
+Then type `add wave /*` and `run 1 us` in the console, or use the mouse. For scripts and CI the same design runs without a window:
+
+```sh
+vsim -c -do "run -all; quit" work.tb_counter
+```
+
+The [tutorial](docs/tutorial.md) goes on from here, and there are more [examples](examples/README.md).
+
+## Is it for you?
+
+lvdsim is young (version 0.5) and we prefer to tell you now rather than after the download.
+
+| Works well | Partly | Not yet |
+|---|---|---|
+| VHDL-93 to VHDL-2008 | SystemVerilog assertions: the common operators | Classes with methods and inheritance |
+| Verilog and SystemVerilog RTL | Xilinx and Altera models, except encrypted ones | UVM, covergroups, virtual interfaces |
+| Mixed-language designs | SDF timing: VITAL models yes, Verilog path delays no | Constrained randomization |
+| Queues, dynamic and associative arrays, C functions (DPI) | Coverage: VHDL only | Encrypted IP |
+
+What is missing usually gives a clear error. The complete list is in [Features and limitations](docs/features.md#status-and-limitations).
+Something you need is not there, or does not work? [Open an issue](https://github.com/giorgiodelmondo/lvdSim/issues): a small example that shows it helps most.
 
 ## The kernel: a fork of NVC
 
-NVC is a VHDL compiler and simulator that generates machine code through LLVM. lvdsim builds on it and keeps its changes on the branch `lvdsim` of a
-fork, which is merged with the NVC mainline from time to time. What the fork adds:
+> lvdsim stands on **[NVC](https://github.com/nickg/nvc)**, the VHDL compiler and simulator by **Nick Gasson** and contributors. Without it this project would not exist.
 
-- **Live simulation**: the waveform stream that the window reads while the simulation runs, break and restart in place, and replies in JSON for the GUI.
-- **Debugger**: breakpoints on source lines, single steps, call stack and local variables.
-- **Verilog and SystemVerilog**: much wider support for RTL code, simple testbenches and the simulation models of Xilinx and Altera, also mixed with VHDL.
-- **Timing**: SDF back-annotation, path delays of `specify` blocks, timing checks with notifiers.
-- **Speed**: Verilog simulations two to five times faster since version 0.4.0.
+The simulator inside is [our fork](https://github.com/giorgiodelmondo/nvc/tree/lvdsim), with 344 sets of changes: the live waveform stream, the debugger, much wider Verilog and
+SystemVerilog support, SDF and `specify` timing. **An unmodified NVC does not work in its place**; the packages contain the right one, and it always runs as a separate process.
 
-Every change is described in [`kernel/PATCHES.md`](kernel/PATCHES.md). Fixes that are useful to every NVC user are prepared as pull requests for the mainline
-([docs/upstream-contribution.md](docs/upstream-contribution.md)). Please report problems you see in lvdsim here and not to the NVC project, unless they
-also happen with an unmodified NVC.
+Every change is described in [`kernel/PATCHES.md`](kernel/PATCHES.md), and fixes useful to all NVC users are prepared as
+[pull requests for the mainline](docs/upstream-contribution.md). Please report problems you see in lvdsim here, not to the NVC project, unless they also happen with an unmodified NVC.
 
-## Features
+## Build it, change it
 
-
-- **Live waveform**: the GUI starts the simulator as a child process and reads the waveform from a live stream while the simulation runs.
-  Signals appear and extend as simulation time advances; there is no separate "simulate, write a file, open the waveform" step. You can
-  add rows at any time (a row is recorded from the time it is added; `log -r /*` or Simulation > Record all signals keeps
-  everything), and run, step and time breakpoints act on the live session. FST is only
-  for saving a trace. Live means the viewer follows the kernel; it does not pace the simulation to wall-clock time
-  ([tutorial](docs/tutorial.md#2-run-a-design-in-the-gui-live)).
-- **Languages**: VHDL up to 2008 (what NVC supports), and with our fork Verilog and SystemVerilog **as far as vendor simulation models need them**,
-  and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
-  runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, UVM and most testbench features are not supported
-  (see Status).
-- **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
-  `lvdsim.ini` maps libraries. The Tcl package `tcl/compat/lvdcompat.tcl` provides `add wave`, `force`, `noforce`, `examine`, `log` and friends.
-  See [docs/command-compat.md](docs/command-compat.md).
-- **GUI** (`lvdsim-gui`): Library, Sim (structure), Project, Objects (with in/out/inout/buffer/internal icons), Processes, Source,
-  Breakpoints, Call Stack, Locals, List, Memory, Coverage, Transcript and Wave docks; run, run -all, stop; time breakpoints; step delta
-  and step time; drag signals from Objects to the wave, List or Memory window.
-- **Source debugger**: click in the Source margin (or F9) for a line breakpoint, then Continue (F5), Step Into (F11), Step Over (F10)
-  and Step Out (Shift+F11); the current line is marked, Call Stack and Locals show the frames and variables of the stopped process
-  (changed values highlighted). Verilog `$stop` stops the same way.
-- **Restart in place**: `restart` resets the running simulation to time 0 in about 20 ms, keeping breakpoints, forces, Tcl state and
-  the wave setup; after a recompile the GUI starts a new process instead.
-- **Waveform viewer**: from-scratch, driven by a level-of-detail index so zoomed-out views do not iterate events. Digital rows,
-  buses with radix (binary, hex, octal, signed, unsigned, ASCII, enum), analog (`real`) rows with auto or manual range, groups, dividers,
-  virtual buses, multiple cursors with delta labels, scroll bars and Follow (stay at the end of the run), wave format save and load
-  (`add wave` script). Rows move, group, ungroup and rename by keyboard (Ctrl+Up/Down, Ctrl+G, F2), menu or drag and drop, with undo.
-  Nothing is drawn after the time the run reached.
-- **Search and navigation**: next/previous edge (any, rising, falling; Tab/Shift+Tab), Find value (Ctrl+F, F3) with radix values,
-  wildcards and analog threshold crossings, Go to time.
-- **Expression signals**: rows computed from other signals (`a and not b`, `bus = 16#3F`, `cnt > 100`, slices, concatenation),
-  updated live and usable in search and the List window ([docs/expressions.md](docs/expressions.md)).
-- **Datasets and compare**: open saved FST files next to the live run (`ref:/tb/x`), compare signals or whole scopes with a time
-  tolerance, difference rows and next/previous difference.
-- **List and Memory windows**: a time-by-signal table (1M rows, CSV export, `add list`); an address/data view of VHDL and Verilog
-  memories at the cursor time or live, with search and `$readmemh` export (`add mem`). The shell can `deposit` into array elements and
-  load a memory with `readmem`.
-- **Coverage**: Simulation > Collect coverage (or `vsim -coverage`) and a Coverage dock with per-instance statement, branch, toggle,
-  expression and FSM figures, uncovered lines marked in Source, merge of databases and the HTML report.
-- **Projects and regressions** ([docs/projects.md](docs/projects.md)): a plain-text project file, import from a compile `.do` script,
-  incremental recompile of changed files and their dependants, a Problems list, and a regression runner with parallel jobs, time-outs,
-  rerun-failed, merged coverage and JUnit output (`lvdsim-cli regress`).
-- **Console**: persistent history with Ctrl+R search, Tab completion of commands and design paths, multi-line commands, coloured
-  messages and clickable `file:line` links, drop a `.do` file to run it.
-- **Timing**: SDF back-annotation (`vsim -sdfmin/-sdftyp/-sdfmax`) for VITAL models and Verilog timing checks ([docs/sdf.md](docs/sdf.md)), path delays of Verilog `specify` blocks;
-  generic overrides `-g`/`-G`, also through generate labels.
-- **Saved traces**: batch runs can save FST files (`-lvdwave`), read through our own Qt-free `libwave`.
-- **Renderers**: the GPU renderer (QRhi, Direct3D 11 on Windows) is the default and falls back to the QPainter tile renderer by itself
-  when the GPU cannot be used (remote desktop, virtual machine, offscreen). QPainter is always available and can be forced with
-  View > Waveform renderer or `LVDSIM_RENDERER=cpu`. The status bar shows which one draws. Both are covered by pixel-comparison tests;
-  at 4K the GPU renderer pans 3 to 5 times faster.
-- **Reports**: every `report` and `assert` line in the transcript gets a clickable, severity-coloured time stamp, and a coloured arrow
-  in the event band of the wave window ([docs/gui-reports.md](docs/gui-reports.md)).
-- **Vendor libraries**: scripts and a GUI dialog (Tools > Compile libraries...) that compile **your own** Xilinx Vivado (unisim, unimacro,
-  Verilog unisim, XPM) and Altera Quartus (altera_mf, lpm, sgate, altera_primitives, optional atoms) simulation libraries
-  ([docs/libraries.md](docs/libraries.md)).
-- **Packaging**: self-contained Windows folder, zip and Inno Setup installer; Linux self-extracting `.run` installer with a bundle that includes the GUI, Qt and nvc ([docs/packaging.md](docs/packaging.md)).
-
-## Install on Linux
-
-Download `lvdsim-<version>-linux-x86_64.run` and run it with sh (no root needed, nothing is downloaded):
-
-    sh lvdsim-0.5.0-linux-x86_64.run
-
-It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vopt vsim` to
-`~/.local/bin`, and a menu entry with an icon. It does **not** edit your `PATH` or shell startup files unless asked: if `~/.local/bin`
-is not on your `PATH` it prints the line to add (or install with `--add-path`). Useful options: `--prefix DIR`, `--yes`, `--no-symlinks`,
-`--no-desktop`, `--add-path`, `--uninstall`, `--extract DIR` (unpack only), `--check`, `--list`, `--license`, `--help`. Everything is
-self-contained (Qt, LLVM, Tcl, nvc); only glibc and the GPU/OpenGL libraries come from your system. Details, the layout and the licence
-notices: [docs/packaging.md](docs/packaging.md#linux).
-
-## Quick start
-
-### From the package
-
-Unzip `lvdsim-0.5.0-win64-portable.zip` (a portable copy: settings and compiled libraries stay in its `data` folder), or run the installer (its "Add lvdsim to the PATH" box is ticked by default). Nothing else is needed:
-nvc, its libraries and the Tcl package are inside. In a terminal, for this session:
-
-```bat
-set PATH=C:\tools\lvdsim-0.5.0-win64-portable;%PATH%
-cd examples\mixed_language
-vlib work
-vlog -work work src\avg_filter.v
-vlog -sv -work work src\level_monitor.sv
-vcom -2008 -work work src\adc_model.vhd src\tb_mixed.vhd
-lvdsim-gui -do sim.do work.tb_mixed
-```
-
-The last command opens the window shown above, adds the rows and runs 2 us while you watch (the waveform is not read from a file).
-`lvdsim-gui work.tb_mixed` starts the same design at time 0 and waits for your commands (`add wave /clk`, `run 200 ns`, ...). For a run
-without a window (scripts, regressions):
-
-```bat
-vsim -c -do "run 2 us; puts [list events [examine /events] avg [examine /avg]]; quit" work.tb_mixed
-```
-
-It prints `events {"00000010"} avg {"00101110"}`.
-The examples are in the `examples` folder of the package and of this repository. Copy the folder to a place where you can write before running
-them. Each example folder also has `run.sh` and `run.bat`: with no argument they compile
-the design and open the GUI with the example's `sim.do` (close the window to end the run); with `--batch` they run without a window and print the
-result line (`run.bat --batch` above). With the package folder on `PATH`: `cd examples\mixed_language` and `run.bat`. See
-[examples/README.md](examples/README.md).
-
-The wave window uses the GPU renderer when it can and the status bar says `Renderer: GPU`. If it says `Renderer: QPainter (GPU not
-available: ...)`, drawing still works, only slower at 4K. To force the QPainter renderer (remote desktop, virtual machine, driver
-trouble) set `LVDSIM_RENDERER=cpu` or choose View > Waveform renderer > QPainter only.
-
-### From source
-
-Needs Qt 6.11 (MinGW kit), CMake, Ninja, and the NVC fork built with `kernel/build/build-nvc-msys2.sh`:
+<details>
+<summary><b>Windows</b>: Qt 6.11 (MinGW kit), CMake, Ninja, MSYS2 for the kernel</summary>
 
 ```sh
+kernel/build/fetch-nvc.sh              # the fork, branch lvdsim
+kernel/build/build-nvc-msys2.sh        # the kernel
 cmake --preset mingw-debug
 cmake --build --preset mingw-debug
 ctest --preset mingw-debug
 ```
 
-Programs are written to `build/mingw-debug/bin`. How to point them at the kernel from the build tree is in
-[docs/tutorial.md](docs/tutorial.md) (section 1) and [examples/README.md](examples/README.md).
+Programs are written to `build/mingw-debug/bin`; the [tutorial](docs/tutorial.md), section 1, tells how to point them at the kernel.
 
-## Build from source on Linux
+</details>
 
-Tested on Debian 13 in WSL. Full steps, the package list, troubleshooting and the bundle/installer build are in
-[docs/building-linux.md](docs/building-linux.md).
+<details>
+<summary><b>Linux</b>: tested on Debian 13</summary>
+
+The packages to install and the kernel build are in [Building on Linux](docs/building-linux.md). Then:
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config flex bison autoconf automake libtool check llvm-dev libffi-dev   libzstd-dev zlib1g-dev libncurses-dev tcl-dev libreadline-dev git xz-utils   qt6-base-dev qt6-base-private-dev qt6-shadertools-dev qt6-svg-dev libgl-dev libvulkan-dev patchelf
-# the NVC kernel: clone of the lvdsim branch of the fork (kernel/build/fetch-nvc.sh), then build it, see the guide
 cmake --preset linux-release -DLVDSIM_BUILD_GUI=ON
 cmake --build --preset linux-release -j"$(nproc)"
-export QT_QPA_PLATFORM=offscreen LVDSIM_NVC=$HOME/build/nvc-linux/bin/nvc LVDSIM_NVC_LIBDIR=$HOME/build/nvc-linux/lib
-ctest --preset linux-release
 ```
 
-## Documentation
+</details>
 
-- [Tutorial](docs/tutorial.md): install, the live GUI flow, tour of the window, reports, vendor libraries, batch flow, common problems
-- [Command compatibility](docs/command-compat.md)
-- [Projects and regressions](docs/projects.md)
-- [Expression signals](docs/expressions.md)
-- [SDF back-annotation](docs/sdf.md)
-- [Changelog](CHANGELOG.md)
-- [Vendor libraries](docs/libraries.md)
-- [Building on Linux](docs/building-linux.md)
-- [Packaging](docs/packaging.md) and [making a release](docs/packaging.md#making-a-release) (one command each for Windows and Linux)
-- [Kernel regression tests](docs/kernel-tests.md)
-- [Verilog and XPM coverage](docs/verilog-coverage.md)
-- [GUI to kernel protocol](docs/protocol.md)
-- [HDL reports in the GUI](docs/gui-reports.md)
-- [Examples](examples/README.md)
+The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Qt), `gui` (Qt 6 Widgets), `tools` (the commands), `tcl` (the command layer) and `kernel`.
+About 500 tests cover our code and more than 1900 the kernel ([results](docs/kernel-tests.md)).
+
+**Documentation:**
+[Tutorial](docs/tutorial.md) ·
+[Commands](docs/command-compat.md) ·
+[Projects and regressions](docs/projects.md) ·
+[Expressions](docs/expressions.md) ·
+[Reports](docs/gui-reports.md) ·
+[SDF](docs/sdf.md) ·
+[Vendor libraries](docs/libraries.md) ·
+[Verilog coverage](docs/verilog-coverage.md) ·
+[Protocol](docs/protocol.md) ·
+[Packaging](docs/packaging.md)
 
 ## Licence
 
-lvdsim is licensed under **GPL-3.0-or-later**. Third-party components:
+**GPL-3.0-or-later**. Third-party parts:
 
 | Component | Licence | Use |
 |-----------|---------|-----|
-| NVC (the `lvdsim` branch of the fork, `kernel/PATCHES.md`) | GPL-3.0-or-later | separate program, started as a child process |
-| Qt 6.11 (Core, Gui, Widgets, Network, Svg) | LGPL-3.0 | dynamically linked, unmodified DLLs the user can replace; no GPL-only Qt modules |
-| fstapi (libfst) | MIT | vendored, waveform file reading and writing |
+| NVC (our fork, branch `lvdsim`) | GPL-3.0-or-later | separate program, started as a child process |
+| Qt 6 (Core, Gui, Widgets, Network, Svg) | LGPL-3.0 | dynamically linked, unmodified, replaceable |
+| fstapi (libfst) | MIT | waveform files |
 | Catch2 | BSL-1.0 | unit tests only |
 
-The Xilinx and Altera simulation libraries are **never redistributed**: the scripts read them from your own Vivado or Quartus installation
-and write compiled libraries only to a folder you choose. Check the vendor's licence before sharing the result. The full licence texts and
-notices ship in the `licenses/` folder of the packages. Binary distribution of the patched NVC must be accompanied by its corresponding
-source (see [docs/packaging.md](docs/packaging.md)).
+Xilinx and Altera libraries are **never redistributed**: the scripts read your own installation and write only where you choose. Check the vendor's licence before you share the result.
+All licence texts are in the `licenses` folder of the packages. Whoever distributes the modified NVC in binary form must also provide its source ([packaging](docs/packaging.md)).
 
-## Acknowledgements
-
-lvdsim would not exist without **[NVC](https://github.com/nickg/nvc)**, the VHDL compiler and simulator written by **Nick Gasson**
-and contributors (GPL-3.0-or-later). All HDL compilation, elaboration and simulation is done by NVC, run as a separate program; this
-project adds a front end and [its own fork of NVC](#the-kernel-a-fork-of-nvc), with documented changes ([`kernel/PATCHES.md`](kernel/PATCHES.md)) written in the upstream
-style, with the intention of offering the generic ones back. Upstream copyright notices are kept untouched. Please report problems
-in the unmodified NVC behaviour to the NVC project, and problems in this front end or in our kernel changes here.
-
-Thanks also to the authors of Qt, fstapi (libfst) and Catch2.
-
-## Status and limitations
-
-lvdsim is at version 0.5.0. What does not work yet:
-
-- **Platforms**: Windows and Linux
-- **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
-  `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks, unpacked arrays and structs, interfaces and modports,
-  `string`, events and `fork`/`join`, dynamic and associative arrays, queues, variables in packages, C functions (`import "DPI-C"`) and the common
-  concurrent assertions. Assertions with other operators (`throughout`, `within`, local variables) are skipped with a warning. Classes have members but no
-  methods, constructors or inheritance; virtual interfaces, covergroups and `export "DPI-C"` do not work. Most of what is missing gives a clear error.
-  Details: [docs/verilog-coverage.md](docs/verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the testbench language.
-- **Xilinx models**: all 428 Verilog unisim files compile and 318 models run; about 110 are wrappers of encrypted secureip modules
-  (transceivers, PCIe, hard IP) that cannot be simulated. `xpm_memory_*` and `xpm_fifo_*` with block memory work; MMCM/PLL output
-  frequency is open ([docs/verilog-coverage.md](docs/verilog-coverage.md)). Tested with Vivado 2022.2 only.
-- **Altera models**: the VHDL libraries compile and the basic megafunctions behave; the Verilog `220model.v` (33 of 33 models) and `altera_mf.v`
-  (113 of 113, including `altsyncram`) run; the `twentynm` and `cyclone10gx` atoms analyse (19 of 66 run, most others need encrypted modules).
-  `altera_lnsim.sv` and `tennm_atoms.sv` do not analyse yet (whole unpacked arrays, strings). Tested with Quartus Pro 24.2 only ([docs/libraries.md](docs/libraries.md)).
-- **SDF**: Verilog module path delays (IOPATH, INTERCONNECT) and `$width`/`$period` are not annotated yet; INCREMENT, COND and bus
-  bit selects are skipped with a warning ([docs/sdf.md](docs/sdf.md)).
-- **Debugger**: locals of functions and of procedures that cannot wait are not shown and cannot be used in the condition of a breakpoint;
-  Verilog variables are read with `examine` rather than Locals.
-- **OSVVM, UVVM and cocotb** are untested; their flows were deferred.
-- **Kernel features still open**: runtime dump control; reloading a recompiled design without a new process;
-  encrypted IP (IEEE 1735) is out of scope.
-- **GPU renderer**: tested on Direct3D 11 only (on Linux it is untested and falls back to QPainter in WSL); on high-DPI screens it is
-  slightly softer than the QPainter renderer.
-- Big runs are slow: the 10 000 signal stress example takes about 90 s for 20 ms of simulated time at 50 MHz.
+Thanks to Nick Gasson and the NVC contributors, and to the authors of Qt, fstapi and Catch2.

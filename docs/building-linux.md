@@ -5,7 +5,7 @@ the `.run` installer. It was written and verified on **Debian 13 (trixie) in WSL
 and followed again on a **native Debian 13 desktop** (XFCE, X11, same versions) on 2026-11-17, see the notes in sections 2 and 4.
 Other distributions should work with the equivalent packages but were not tried.
 
-If you only want to use lvdsim, install the `.run` file instead ([README.md](../README.md#install-on-linux)).
+If you only want to use lvdsim, install the `.run` file instead ([README.md](../README.md#try-it-in-two-minutes)).
 
 ## 1. Packages
 
