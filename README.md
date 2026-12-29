@@ -95,12 +95,12 @@ The [tutorial](docs/tutorial.md) goes on from here, and there are more [examples
 
 ## Is it for you?
 
-lvdsim is young (version 0.5) and we prefer to tell you now rather than after the download.
+lvdsim is young (version 0.6) and we prefer to tell you now rather than after the download.
 
 | Works well | Partly | Not yet |
 |---|---|---|
-| VHDL-93 to VHDL-2008 | SystemVerilog assertions: the common operators | Classes with methods and inheritance |
-| Verilog and SystemVerilog RTL | Xilinx and Altera models, except encrypted ones | UVM, covergroups, virtual interfaces |
+| VHDL-93 to VHDL-2008 | SystemVerilog assertions: the common operators | Classes with parameters |
+| Verilog and SystemVerilog RTL, classes with methods and inheritance | Xilinx and Altera models, except encrypted ones | UVM, covergroups, virtual interfaces |
 | Mixed-language designs | SDF timing: VITAL models yes, Verilog path delays no | Constrained randomization |
 | Queues, dynamic and associative arrays, C functions (DPI) | Coverage: VHDL only | Encrypted IP |
 

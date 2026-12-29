@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-29
 
 Libraries compiled with an older version must be compiled again.
 

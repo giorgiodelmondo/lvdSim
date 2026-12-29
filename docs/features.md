@@ -62,7 +62,7 @@ Everything lvdsim does, in detail, and what does not work yet. The short version
 
 ## Status and limitations
 
-lvdsim is at version 0.5.1. What does not work yet:
+lvdsim is at version 0.6.0. What does not work yet:
 
 - **Platforms**: Windows and Linux
 - **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
