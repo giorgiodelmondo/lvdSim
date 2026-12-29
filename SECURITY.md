@@ -4,10 +4,10 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | yes |
-| older, or unreleased development snapshots | no |
+| the latest release | yes |
+| older releases, or unreleased development snapshots | no |
 
-Security fixes go into the latest 0.1.x release. The NVC kernel is a fork of upstream NVC; a problem that is in
+Security fixes go into the next release. The NVC kernel is a fork of upstream NVC; a problem that is in
 NVC itself (not in our patches) should also be reported to the NVC project, and we will pass on fixes.
 
 ## Reporting a vulnerability

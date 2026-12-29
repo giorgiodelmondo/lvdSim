@@ -66,7 +66,7 @@ value, carry on. Changed the testbench? Recompile and restart: your rows are sti
 
 | | |
 |---|---|
-| **Windows** | run the `-setup.exe`, or unzip the `-portable.zip` and add its folder to `PATH` |
+| **Windows** | run the `-setup.exe`, or unzip the `-portable.zip` and add its folder to `PATH`. The files are not signed yet: if Windows shows a warning, choose *More info*, then *Run anyway* |
 | **Linux** | `sh lvdsim-<version>-linux-x86_64.run` (installs into your home, no root; [options](docs/packaging.md#linux)) |
 
 **2. Run the example** in the animation above. Copy the `examples` folder to a place where you can write, then:
@@ -106,6 +106,7 @@ lvdsim is young (version 0.6) and we prefer to tell you now rather than after th
 
 What is missing usually gives a clear error. The complete list is in [Features and limitations](docs/features.md#status-and-limitations).
 Something you need is not there, or does not work? [Open an issue](https://github.com/giorgiodelmondo/lvdSim/issues): a small example that shows it helps most.
+Questions and ideas are welcome in the [discussions](https://github.com/giorgiodelmondo/lvdSim/discussions).
 
 ## The kernel: a fork of NVC
 
