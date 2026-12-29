@@ -7,6 +7,3 @@ contact_links:
   - name: Tutorial
     url: https://github.com/giorgiodelmondo/lvdSim/blob/main/docs/tutorial.md
     about: The tutorial walks through a first simulation. Libraries (Xilinx and Altera simulation libraries) are covered in docs/libraries.md.
-  - name: Security vulnerability
-    url: https://github.com/giorgiodelmondo/lvdSim/security/advisories/new
-    about: Report security problems privately, not in a public issue. See SECURITY.md.

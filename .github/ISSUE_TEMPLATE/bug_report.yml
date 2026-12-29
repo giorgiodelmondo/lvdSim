@@ -6,7 +6,6 @@ body:
     attributes:
       value: |
         Thanks for reporting. A minimal HDL example that shows the problem is the most useful thing you can attach.
-        For a security problem use the private route in SECURITY.md instead of this form.
   - type: dropdown
     id: area
     attributes:

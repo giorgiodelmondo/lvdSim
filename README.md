@@ -100,9 +100,10 @@ lvdsim is young (version 0.6) and we prefer to tell you now rather than after th
 | Works well | Partly | Not yet |
 |---|---|---|
 | VHDL-93 to VHDL-2008 | SystemVerilog assertions: the common operators | Classes with parameters |
-| Verilog and SystemVerilog RTL, classes with methods and inheritance | Xilinx and Altera models, except encrypted ones | UVM, covergroups, virtual interfaces |
-| Mixed-language designs | SDF timing: VITAL models yes, Verilog path delays no | Constrained randomization |
-| Queues, dynamic and associative arrays, C functions (DPI) | Coverage: VHDL only | Encrypted IP |
+| Verilog and SystemVerilog RTL | SystemVerilog classes: experimental | UVM, covergroups, virtual interfaces |
+| Mixed-language designs | Xilinx and Altera models, except encrypted ones | Constrained randomization |
+| Queues, dynamic and associative arrays, C functions (DPI) | SDF timing: VITAL models yes, Verilog path delays no | Encrypted IP |
+| | Coverage: VHDL only | |
 
 What is missing usually gives a clear error. The complete list is in [Features and limitations](docs/features.md#status-and-limitations).
 Something you need is not there, or does not work? [Open an issue](https://github.com/giorgiodelmondo/lvdSim/issues): a small example that shows it helps most.
@@ -112,7 +113,7 @@ Questions and ideas are welcome in the [discussions](https://github.com/giorgiod
 
 > lvdsim stands on **[NVC](https://github.com/nickg/nvc)**, the VHDL compiler and simulator by **Nick Gasson** and contributors. Without it this project would not exist.
 
-The simulator inside is [our fork](https://github.com/giorgiodelmondo/nvc/tree/lvdsim), with 344 sets of changes: the live waveform stream, the debugger, much wider Verilog and
+The simulator inside is [our fork](https://github.com/giorgiodelmondo/nvc/tree/lvdsim), version 2.0-lvdsim, with more than 350 sets of changes on top of NVC 1.24-devel: the live waveform stream, the debugger, much wider Verilog and
 SystemVerilog support, SDF and `specify` timing. **An unmodified NVC does not work in its place**; the packages contain the right one, and it always runs as a separate process.
 
 Every change is described in [`kernel/PATCHES.md`](kernel/PATCHES.md), and fixes useful to all NVC users are prepared as

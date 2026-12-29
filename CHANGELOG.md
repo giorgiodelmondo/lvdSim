@@ -9,9 +9,10 @@ All notable changes to this project are documented here. The format follows
 Libraries compiled with an older version must be compiled again.
 
 ### Added
-- **SystemVerilog classes**: constructors with arguments, functions and tasks as methods, inheritance with `super`, virtual and pure virtual methods, static members, `extern` bodies,
+- **SystemVerilog classes, experimental**: constructors with arguments, functions and tasks as methods, inheritance with `super`, virtual and pure virtual methods, static members, `extern` bodies,
   `local` and `protected`, `$cast`, copies with `new other`, classes in packages, and queues, arrays and mailboxes of objects. Processes can wait for a member of an object, and
-  events can be members. Classes with parameters, `randomize`, covergroups and virtual interfaces give a clear error.
+  events can be members. Classes with parameters, `randomize`, covergroups and virtual interfaces give a clear error. This is new and has seen little real code: please report
+  what goes wrong.
 - **The Memory window shows every memory of the design, also those that are not recorded.** When the simulation waits, the words on view are read from the simulator, so memories of
   millions of words open at once; words that changed since the pause before are marked. Go to address, Find value and Save work too: a large memory is searched and written piece by
   piece while the window stays usable. The history of a memory (*at wave cursor*, previous and next write) still needs Simulation > Record memories.
@@ -21,6 +22,8 @@ Libraries compiled with an older version must be compiled again.
 - `vsim -lvdarraylimit <n>`: with `-lvdarrays`, arrays of more than n elements are not recorded.
 
 ### Changed
+- **The simulator inside has its own version number, `nvc 2.0-lvdsim`** (1.24-devel before), so that it is not taken for the original NVC. The program is still called `nvc`, and its
+  messages ask to report problems to lvdsim.
 - In the window, Simulation > Record memories leaves out memories of more than 65536 words (`-lvdarraylimit` changes that). Each word is a signal of its own, and a memory of 8 MB
   blocked the window for minutes.
 - **Faster simulation of designs with little work in each clock cycle**: a VHDL test with small state machines takes 25 % less time in `vsim`. The simulator ran six empty callbacks in

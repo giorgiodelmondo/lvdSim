@@ -31,8 +31,8 @@ class TestHelpAbout : public QObject {
     Q_OBJECT
 private slots:
     void theVersionLineOfNvc() {
-        QCOMPARE(nvcVersionLine("nvc 1.24-devel (abc) (Using LLVM 23)\r\nCopyright (C) x\r\n"),
-                 QString("nvc 1.24-devel (abc) (Using LLVM 23)"));
+        QCOMPARE(nvcVersionLine("nvc 2.0-lvdsim (abc) (Using LLVM 23)\r\nCopyright (C) x\r\n"),
+                 QString("nvc 2.0-lvdsim (abc) (Using LLVM 23)"));
         QVERIFY(nvcVersionLine("something else\n").isEmpty());
         QVERIFY(nvcVersionLine({}).isEmpty());
     }

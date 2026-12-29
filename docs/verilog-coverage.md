@@ -350,7 +350,7 @@ simulators, in particular for enumerations and structures. `reg` is printed as `
 **`shortreal`.** Values are rounded to single precision when they are assigned, passed or cast; expressions are evaluated in double precision, so `s == 0.1` is
 false. Some simulators keep double precision. Arrays of `shortreal` and members of unpacked structures are not supported, as for `real`.
 
-**Classes.** They can be declared in modules, programs, interfaces, packages, generate blocks, outside of any unit and inside other classes. What works:
+**Classes (experimental).** New in 0.6: they pass our tests but have seen little real code, so check the results and report what goes wrong. They can be declared in modules, programs, interfaces, packages, generate blocks, outside of any unit and inside other classes. What works:
 - Members of every type, with initial values, also `static` and `const`; arrays, queues and mailboxes of handles; handles of the class itself; types, enumerations and parameters
   (`localparam`) in the class.
 - Constructors with arguments, `super.new(...)`, `new other` for a copy (handles in the copy point to the same objects).

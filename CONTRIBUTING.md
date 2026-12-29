@@ -119,8 +119,7 @@ changes, this page will say so.
 
 Use the issue forms. A good bug report has the operating system, the lvdsim version and package type, the
 renderer shown in the status bar, the output of `nvc --version`, a minimal HDL example and the commands to run
-it, what you expected and what happened, and the transcript as text. For a security problem do **not** open an
-issue; see [SECURITY.md](SECURITY.md).
+it, what you expected and what happened, and the transcript as text.
 
 ## AI-assisted contributions
 
