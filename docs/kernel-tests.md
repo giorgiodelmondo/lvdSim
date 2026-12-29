@@ -81,7 +81,8 @@ SystemVerilog classes; 1952 entries in `testlist.txt`.
 
 lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
 
-Commit `c80337e2a` (change set 352, version 2.0-lvdsim): the same results on Windows (standard mode only); on Linux `make check` and the tests of lvdsim passed.
+Commit `c80337e2a` (change set 352, version 2.0-lvdsim): the same results on Windows (standard mode only). On Linux 1951 ok and 1 failed: `issue548` expected a version that starts with 1. With the test corrected
+(`6bdeddc58`, test only) 1952 ok, 0 failed. The tests of lvdsim passed on both.
 
 ### Commit `1f724fd70` (2026-12-29, change sets 345 to 348)
 
