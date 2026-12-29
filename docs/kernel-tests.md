@@ -69,6 +69,21 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `05d138ac2` (2026-12-29, change sets 359 to 368)
+
+Ten defects from the public list of mainline NVC, with 9 regression tests and 2 unit tests; 2019 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
+|---|---|---|---|
+| regress | 1875 ok, 144 skipped (`disabled on windows`), 0 failed | 2019 ok, 0 failed | 2019 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1875 ok, 144 skipped, 0 failed | not run | not run |
+| unit tests | not run (no fork support) | 1256 checks, 0 failures at `d525dfddd` | 1256 checks, 0 failures at `d525dfddd` |
+
+At `05d138ac2` the unit test `names6` failed: its source left an element of a record input without an actual, which is an error
+now. `d525dfddd` completes that port map and changes nothing else.
+
+lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each.
+
 ### Commit `58abfa572` (2026-12-29, change sets 353 to 358)
 
 58 more tests (22 Verilog, 24 SystemVerilog, 11 VHDL and one shell script) and the corrections of what they found; 2010 entries in `testlist.txt`.
