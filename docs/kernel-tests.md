@@ -69,6 +69,18 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `1f724fd70` (2026-12-29, change sets 345 to 348)
+
+Speed: VHPI phases, AVX2, skipped blocking assignments, exit without waiting for the compiler; 1941 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1799 ok, 142 skipped (`disabled on windows`), 0 failed | 1941 ok, 0 failed |
+| regress with `NVC_JIT_THRESHOLD=1 NVC_IDLE_SKIP=2` | 1799 ok, 142 skipped, 0 failed | 1941 ok, 0 failed |
+| unit tests | not run (no fork support) | 1251 checks, 0 failures |
+
+lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
+
 ### Commit `e79eaca81` (2026-12-29, change sets 342 to 344, version 0.5.0)
 
 Ports connected to a part of a signal, elaboration without `--std`, errors for virtual interfaces; 1939 entries in `testlist.txt`.

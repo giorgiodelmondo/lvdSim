@@ -18,7 +18,11 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - In the window, Simulation > Record memories leaves out memories of more than 65536 words (`-lvdarraylimit` changes that). Each word is a signal of its own, and a memory of 8 MB
   blocked the window for minutes.
-
+- **Faster simulation of designs with little work in each clock cycle**: a VHDL test with small state machines takes 25 % less time in `vsim`. The simulator ran six empty callbacks in
+  every delta cycle.
+- **Faster simulation of Verilog**: about 8 % less time for two processor cores with wide vectors and 2 % for a small RISC-V system. Vectors of 32 bits or more use AVX2 where the
+  processor has it, and assignments that do not change a variable are skipped in the generated code.
+- **Short simulations end sooner**: the simulator no longer waits at the end for code that is still being compiled (0.38 s instead of 0.62 s for 1000 cycles of a processor core).
 - **The window answers faster while a simulation runs.** Waveform data is read in short parts, so that the mouse and the keyboard have their turn in between, and the file stays open:
   opening it again for every look took most of the time on Windows. On a RISC-V system the window is typically held up for 2 ms at a time instead of 7, and with all signals recorded for 8 ms
   instead of 32.
