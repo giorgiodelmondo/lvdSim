@@ -327,6 +327,40 @@ private slots:
         QVERIFY(again.waitUntilIdle());
     }
 
+    void aLargeMemoryInWatchDoesNotBlockTheWindow() {
+        AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY2(d.prepare("entity t is end entity;\n"
+                           "architecture sim of t is\n"
+                           "  type mem_t is array (0 to 1048575) of bit_vector(7 downto 0);\n"
+                           "  signal mem : mem_t;\n"
+                           "  signal wide : bit_vector(2999 downto 0);\n"
+                           "begin\n"
+                           "  mem(3) <= x\"5A\" after 5 ns;\n"
+                           "end architecture;\n"),
+                 "could not analyse the test design");
+        SimWindow w(d.environment(), d.file("s.ini"));
+        w.setDialogsEnabled(false);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QVERIFY(w.startSimulation({"work.t"}));
+        QVERIFY(settle(w));
+        NEED(objects);
+        WatchPane* watch = w.inspector()->watch();
+        w.setDockVisible("watch", true);
+        w.inspector()->addToWatch({"/mem", "/wide", "/mem(3)"});
+        w.sendCommand("run 10 ns");
+        QVERIFY(settle(w));
+        const QString all = watch->valueOf("/mem");
+        QVERIFY(all.contains("01011010"));
+        QVERIFY(all.contains("..."));
+        QVERIFY2(all.size() < 5000, qPrintable(QString::number(all.size())));
+        QCOMPARE(watch->valueOf("/wide").size(), 3002); // a wide vector is still complete
+        QCOMPARE(watch->valueOf("/mem(3)"), QString("\"01011010\""));
+        QVERIFY(watch->changedPaths().contains("/mem"));
+    }
+
     void conditionEndsTheRunAndIsKept() {
         AnalysedDesign d;
         PREPARE(d);

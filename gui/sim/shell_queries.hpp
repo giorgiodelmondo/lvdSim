@@ -28,7 +28,8 @@ QString objectsQuery(const QString& region);
 /// The values only, in the order of objectsQuery; reply: parseValuesReply.
 QString objectValuesQuery(const QString& region);
 /// The present values of single names (signals, variables, elements); with `types` their type names too. A
-/// name that cannot be read has an error instead. Reply: parseNamedValues.
+/// name that cannot be read has an error instead. A value of more than 4096 characters is cut and ends in
+/// "...". Reply: parseNamedValues.
 QString namedValuesQuery(const QStringList& paths, const QVector<bool>& types);
 /// "/dut/mem" of "/dut/mem(3)", "/dut/r" of "/dut/r.a"; other paths unchanged.
 QString objectOfElement(const QString& path);

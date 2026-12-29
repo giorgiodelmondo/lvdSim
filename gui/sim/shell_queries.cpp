@@ -38,6 +38,7 @@ QString objectOfElement(const QString& path) {
     return m.hasMatch() && !path.contains(QLatin1Char('\\')) ? path.left(m.capturedStart()) : path;
 }
 
+// The limit keeps a large memory from sending all of its contents at every pause: 8 MB are 67 million bits.
 QString namedValuesQuery(const QStringList& paths, const QVector<bool>& types) {
     QString list;
     for (int i = 0; i < paths.size(); ++i)
@@ -45,7 +46,7 @@ QString namedValuesQuery(const QStringList& paths, const QVector<bool>& types) {
                 tclWord(types.value(i) ? objectOfElement(paths[i]) : QString());
     return quietCommand(
         QStringLiteral(
-            R"(apply {{l} {set out {}; foreach {p t} $l {if {[catch {examine -json $p} r]} {set r "{\"error\":\"[string map {\\ \\\\ \" \\\" \n { } \r { } \t { }} $r]\"}"}; if {$t eq {} || [catch {describe -json $t} d]} {set d null}; lappend out "{\"value\":$r,\"about\":$d}"}; return "{\"v\":1,\"named\":\[[join $out ,]\]}"}} )") +
+            R"(apply {{l} {set out {}; foreach {p t} $l {if {[catch {examine -limit 4096 -json $p} r]} {set r "{\"error\":\"[string map {\\ \\\\ \" \\\" \n { } \r { } \t { }} $r]\"}"}; if {$t eq {} || [catch {describe -json $t} d]} {set d null}; lappend out "{\"value\":$r,\"about\":$d}"}; return "{\"v\":1,\"named\":\[[join $out ,]\]}"}} )") +
         QLatin1Char('{') + list + QLatin1Char('}'));
 }
 
@@ -61,7 +62,7 @@ QString firstValueQuery(const QVector<NamePlace>& places) {
     // The unit of an instance is "lib.unit", that of a block or generate statement its label. A region the
     // simulator cannot describe ends the search, too.
     const QString search = QStringLiteral(
-        R"tcl(apply {{l} {foreach {region paths} $l {foreach p $paths {if {![catch {examine -json $p} r]} {return $r}}; if {$region ne {} && ([catch {describe -json -location $region} d] || ![regexp {"unit":"([^"]*)"} $d - unit] || [string first . $unit] >= 0)} {break}}; error {no value}}} )tcl");
+        R"tcl(apply {{l} {foreach {region paths} $l {foreach p $paths {if {![catch {examine -limit 4096 -json $p} r]} {return $r}}; if {$region ne {} && ([catch {describe -json -location $region} d] || ![regexp {"unit":"([^"]*)"} $d - unit] || [string first . $unit] >= 0)} {break}}; error {no value}}} )tcl");
     return quietCommand(search + QLatin1Char('{') + list.join(QLatin1Char(' ')) + QLatin1Char('}'));
 }
 

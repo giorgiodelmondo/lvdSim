@@ -499,6 +499,8 @@ passes them over and names them at its end.
 
 - Values, objects and forces are read with `find objects -json -value`, `examine -all -json`, `examine -json` and `force -json`, only for the instances
   on view and only when no run is going. These commands do not appear in the transcript ([protocol.md](protocol.md), "Quiet commands").
+- Watch and the values shown over a name in the source read at most 4096 characters of a value and end a longer one with `...`: a large memory is not
+  read as a whole. Its Watch row is marked as changed only for a change in that first part; watch an element (`/dut/mem(3)`, Verilog `/dut/mem[3]`) or use the Memory window for the rest.
 - **Force...**, **Clock...** and **Release** (context menus of Objects and of wave rows) send `force -freeze`, `force -deposit`,
   `force ... -repeat` and `noforce` of the command layer, which also checks the value; an error stays in the dialog. The command is
   written to the transcript as `> force ...`.

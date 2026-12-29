@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [Unreleased]
+
+### Fixed
+- **The window froze when a large memory was in Watch**: all of its contents were read at every pause (67 MB of text for a memory of 8 MB). Watch and the values shown over a name in the
+  source now read the first 4096 characters and end a longer value with `...`. Use the Memory window, or an element such as `/dut/mem(3)` or `/dut/mem[3]`, for the rest.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
