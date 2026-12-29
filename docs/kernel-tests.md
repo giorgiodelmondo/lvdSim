@@ -81,6 +81,8 @@ SystemVerilog classes; 1952 entries in `testlist.txt`.
 
 lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
 
+Commit `c80337e2a` (change set 352, version 2.0-lvdsim): the same results on Windows (standard mode only); on Linux `make check` and the tests of lvdsim passed.
+
 ### Commit `1f724fd70` (2026-12-29, change sets 345 to 348)
 
 Speed: VHPI phases, AVX2, skipped blocking assignments, exit without waiting for the compiler; 1941 entries in `testlist.txt`.
