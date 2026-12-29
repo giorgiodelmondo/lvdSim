@@ -167,8 +167,10 @@ Environment discoverEnvironment() {
     c.nvcGlobalArgs.insert(c.nvcGlobalArgs.end(), opts.begin(), opts.end());
     c.compatTcl = findCompatTcl();
     c.tempDir = (fs::temp_directory_path() / ("lvdsim_" + std::to_string(LVD_GETPID()))).generic_string();
-    if (const std::string s = envVar("LVDSIM_STD"); !s.empty())
+    if (const std::string s = envVar("LVDSIM_STD"); !s.empty()) {
         c.defaultStd = s;
+        c.stdIsSet = true;
+    }
     c.strict = !envVar("LVDSIM_STRICT").empty();
     return e;
 }

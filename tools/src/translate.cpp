@@ -1304,7 +1304,9 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
 
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
-    call.args.push_back("--std=" + ctx.defaultStd);
+    // Without --std nvc elaborates with the standard the design was analysed with (vcom -93 ...).
+    if (ctx.stdIsSet)
+        call.args.push_back("--std=" + ctx.defaultStd);
     if (!addLibraryArgs(lib, p.allValues("-L"), ctx, plan, call.args))
         return plan;
 

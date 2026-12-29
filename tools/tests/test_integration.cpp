@@ -773,6 +773,31 @@ TEST_CASE("wlf and lvdwave options write a waveform file") {
     REQUIRE(fs::file_size(sb.dir / "run1.fst") > 100);
 }
 
+TEST_CASE("vsim uses the VHDL standard the design was compiled with") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    sb.write("glbl.v", "module glbl; endmodule\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vlog", {"glbl.v"}).exitCode == 0); // Verilog units do not depend on the standard
+
+    for (const char* std : {"-93", "-2002", "-2008", "-2019"}) {
+        INFO(std);
+        auto com = sb.run("vcom", {std, "t.vhd"});
+        INFO(com.output);
+        REQUIRE(com.exitCode == 0);
+        for (const std::vector<std::string>& tops :
+             {std::vector<std::string>{"work.t"}, {"work.t", "work.glbl"}, {"work.glbl", "work.t"}}) {
+            std::vector<std::string> args = {"-c", "-do", "run 100 ns; puts done=$now; quit -f"};
+            args.insert(args.end(), tops.begin(), tops.end());
+            auto sim = sb.run("vsim", args);
+            INFO(sim.output);
+            REQUIRE(sim.exitCode == 0);
+            REQUIRE(sim.output.find("done=") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("Verilog goes through vlog") {
     Sandbox sb;
     REQUIRE_NVC(sb);

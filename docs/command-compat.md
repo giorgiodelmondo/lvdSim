@@ -31,7 +31,7 @@ visible, no optimisation step) are silent. The tables below call the first kind 
 | `LVDSIM_NVC_OPTS` | extra global nvc options, split at spaces, for example `-M 256m` when nvc stops with "memory exhausted while creating unit" (its hint names the nvc option `-M`, which is set here, not on `vcom`/`vsim`). Without `-M` here, lvdsim passes `-M 128m` (nvc's own default, 16 MB, is too small for Xilinx `unisim_VCOMP` and for elaborating medium designs). |
 | `LVDSIM_NVC_DLLDIR` | directory with the DLLs nvc needs, put in front of `PATH` (MSYS2: `C:/msys64/mingw64/bin`). Default for a packaged nvc: `nvc/bin`. |
 | `LVDSIM_TCL_DIR` | directory containing `lvdcompat.tcl`. Default: next to the tool, then the source tree. |
-| `LVDSIM_STD` | default VHDL standard `93`, `02`, `08` or `19`. Default `08`. |
+| `LVDSIM_STD` | default VHDL standard `93`, `02`, `08` or `19` for `vcom`. Default `08`. `vsim` uses the standard the design was compiled with, unless this is set. |
 | `LVDSIM_STRICT` | if set, unsupported options are errors. |
 | `LVDSIM_INI` | lvdsim.ini to read and write. Default `./lvdsim.ini`. |
 
@@ -74,7 +74,8 @@ names the fix (`vlib work`), as other simulators do.
 | `+cover`, `+cover=<letters>` | accepted with a note: nvc selects coverage when the design is elaborated, so nothing is recorded at compile time and no per-library setting is kept; the note names the equivalent `vsim -coverage -lvdcover <letters>` |
 | anything else | warning (error with `-strict`) |
 
-The default standard is VHDL-2008 (other simulators default to 2002; use `-2002` or `LVDSIM_STD=02`).
+The default standard is VHDL-2008 (other simulators default to 2002; use `-2002` or `LVDSIM_STD=02`). `vsim` takes the standard
+from the first VHDL unit of the design; all VHDL units of a design must be compiled with the same one.
 
 ### vlog
 

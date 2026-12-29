@@ -1431,6 +1431,54 @@ private slots:
         QVERIFY(!w.transcript()->text().contains("describe")); // the questions of the GUI are not shown
     }
 
+    void portsConnectedToAPartOfAVectorShowThatPart() {
+        Design d;
+        d.vhdl = R"(library ieee; use ieee.std_logic_1164.all;
+entity leaf is
+  port (p : in std_logic_vector(3 downto 0); b : in std_logic; o : out std_logic_vector(3 downto 0));
+end;
+architecture a of leaf is begin o <= not p; end;
+library ieee; use ieee.std_logic_1164.all;
+entity t is end;
+architecture a of t is
+  signal v, y : std_logic_vector(7 downto 0) := x"00";
+  component vt is port (a : in std_logic_vector(7 downto 0)); end component;
+begin
+  u : entity work.leaf port map (v(5 downto 2), v(1), y(7 downto 4));
+  m : vt port map (v);
+  v <= x"a5" after 1 ns, x"a7" after 2 ns;
+end;
+)";
+        d.verilog = "module vl(input [3:0] p, input b); endmodule\n"
+                    "module vt(input [7:0] a); vl k(.p(a[7:4]), .b(a[0])); endmodule\n";
+        PREPARE(d);
+        SimWindow w(d.environment());
+        w.setDialogsEnabled(false);
+        QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 10 ns", "work.t"}));
+        QVERIFY(w.waitUntilIdle());
+
+        const auto value = [&](const char* name, double t) {
+            w.wave()->setCursorTime(0, t);
+            for (int i = 0; i < w.wave()->rowCount(); ++i) {
+                const QString row = QString::fromStdString(w.wave()->rowName(i));
+                if (row == name || row.startsWith(QString(name) + "[")) // vectors show their range
+                    return QString::fromStdString(w.wave()->rowValueText(i));
+            }
+            return QString("no row");
+        };
+        QCOMPARE(value("t.v", 1500000.0), QString("A5"));
+        QCOMPARE(value("t.u.p", 1500000.0), QString("9"));
+        QCOMPARE(value("t.u.b", 1500000.0), QString("0"));
+        QCOMPARE(value("t.u.o", 1500000.0), QString("6"));
+        QCOMPARE(value("t.u.b", 3000000.0), QString("1"));
+        QCOMPARE(value("t.m.k.p", 3000000.0), QString("A")); // these rows were missing
+        QCOMPARE(value("t.m.k.b", 3000000.0), QString("1"));
+        // no change is recorded for a port when only other bits of the vector change
+        const auto id = w.store()->findSignal("t.u.p[3:0]");
+        QVERIFY(id != kNoSignal);
+        QCOMPARE(w.store()->signal(id).changeCount(), std::size_t{2});
+    }
+
     void theDataEndsWhereTheRunEndedNotAtTheLastEvent() {
         Design d;
         d.vhdl = kPorts;

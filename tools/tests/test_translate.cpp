@@ -302,12 +302,20 @@ TEST_CASE("design unit names") {
     REQUIRE(c.architecture == "rtl");
 }
 
+TEST_CASE("vsim names the VHDL standard only when the user chose one") {
+    Context c = makeCtx();
+    REQUIRE(planVsim({"-c", "top"}, c).calls[0].args[0] == "--work=work:work");
+    c.defaultStd = "93";
+    c.stdIsSet = true;
+    REQUIRE(planVsim({"-c", "top"}, c).calls[0].args[0] == "--std=93");
+}
+
 TEST_CASE("vsim batch run with a command string") {
     auto p = planVsim({"-c", "-do", "run 100 ns; quit -f", "work.top"}, makeCtx());
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.calls.size() == 1);
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "--do", "/x/lvdcompat.tcl",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "/x/lvdcompat.tcl",
                                     "/tmp/t/lvdsim_vsim_do.tcl"});
     // The commands go into a script of their own, run through `do` (results printed as at the prompt).
     REQUIRE(p.files.size() == 2);
@@ -333,7 +341,7 @@ TEST_CASE("vsim runs an existing script file through do") {
 
 TEST_CASE("vsim without -do starts the interactive shell") {
     auto p = planVsim({"-c", "top"}, makeCtx());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "-i"});
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "-i"});
     REQUIRE(planVsim({"-batch", "top"}, makeCtx()).ok());
 }
 
@@ -356,18 +364,18 @@ TEST_CASE("vsim generics, libraries and waveform files") {
 
     auto p = planVsim({"-c", "-g", "WIDTH=8", "-G", "MODE=fast", "-L", "unisim", "-lib", "other", "top"}, c);
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=other:other", "--map=unisim:/u/unisim", "-e",
+    REQUIRE(p.calls[0].args == Args{"--work=other:other", "--map=unisim:/u/unisim", "-e",
                                     "--generic-default=*.WIDTH=8", "-g*.MODE=fast", "top", "-i"});
 
     auto lib = planVsim({"-c", "other.top"}, c); // library prefix on the unit wins over -lib
-    REQUIRE(lib.calls[0].args[1] == "--work=other:other");
+    REQUIRE(lib.calls[0].args[0] == "--work=other:other");
 
     auto wlf = planVsim({"-c", "-do", "run 1 ns", "-wlf", "out.wlf", "top"}, c);
-    REQUIRE(wlf.calls[0].args[5] == "--wave=out.fst");
+    REQUIRE(wlf.calls[0].args[4] == "--wave=out.fst");
     auto raw = planVsim({"-c", "-do", "run 1 ns", "-wlf", "out", "top"}, c);
-    REQUIRE(raw.calls[0].args[5] == "--wave=out.fst");
+    REQUIRE(raw.calls[0].args[4] == "--wave=out.fst");
     auto own = planVsim({"-c", "-do", "run 1 ns", "-lvdwave", "x.fst", "top"}, c);
-    REQUIRE(own.calls[0].args[5] == "--wave=x.fst");
+    REQUIRE(own.calls[0].args[4] == "--wave=x.fst");
 }
 
 TEST_CASE("vsim generic overrides joined to the option") {
@@ -389,7 +397,7 @@ TEST_CASE("vsim generic overrides joined to the option") {
         auto p = e({"-gBUG=1", "-GMODE=fast"});
         REQUIRE(p.ok());
         REQUIRE(p.warnings.empty()); // not an unsupported option any more
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "--generic-default=*.BUG=1",
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--generic-default=*.BUG=1",
                                         "-g*.MODE=fast", "tb", "-i"});
     }
     SECTION("-gui is still the GUI option, not a generic") {
@@ -470,17 +478,17 @@ TEST_CASE("vsim elaborates several design units together") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     // The order is kept: the first unit is the root of the signal paths
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "glbl", "-i"});
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "glbl", "-i"});
 
     auto order = planVsim({"-c", "a", "b", "GLBL"}, c);
     REQUIRE(order.ok());
-    REQUIRE(order.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "a", "b", "GLBL", "-i"});
+    REQUIRE(order.calls[0].args == Args{"--work=work:work", "-e", "a", "b", "GLBL", "-i"});
 
     // The library prefix is optional on later units and generics still come before the unit names.
     auto g = planVsim({"-c", "-g", "N=3", "-lib", "other", "top", "other.helper"}, c);
     REQUIRE(g.ok());
     REQUIRE(g.calls[0].args ==
-            Args{"--std=08", "--work=other:other", "-e", "--generic-default=*.N=3", "top", "helper", "-i"});
+            Args{"--work=other:other", "-e", "--generic-default=*.N=3", "top", "helper", "-i"});
 
     auto bad2 = planVsim({"-c", "top", "other.glbl"}, c); // the first unit comes from the default library
     REQUIRE_FALSE(bad2.ok());
@@ -497,7 +505,7 @@ TEST_CASE("vsim ignores performance and debug options without eating the design 
                       makeCtx());
     REQUIRE(p.ok());
     REQUIRE(p.warnings == Args{"(lvdsim) accepted without effect: -t -sv_seed -msgmode -assertdebug"});
-    REQUIRE(p.calls[0].args[3] == "top");
+    REQUIRE(p.calls[0].args[2] == "top");
 }
 
 TEST_CASE("vsim switches timing checks off and writes a log") {
@@ -505,7 +513,7 @@ TEST_CASE("vsim switches timing checks off and writes a log") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.logFile == "run.log");
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "--no-timing-checks",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--no-timing-checks",
                                     "--generic-default=*.W=1", "top", "-i"});
 
     auto gui = planVsim({"-l", "run.log", "top"}, makeCtx()); // the GUI has its own transcript
@@ -519,14 +527,14 @@ TEST_CASE("vsim loads libraries of C functions") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.calls[0].args ==
-            Args{"--std=08", "--work=work:work", "--dpi-lib=a", "--dpi-lib=sub/b.dll", "-e", "top", "-i"});
+            Args{"--work=work:work", "--dpi-lib=a", "--dpi-lib=sub/b.dll", "-e", "top", "-i"});
 
     p = planVsim({"-c", "-sv_root", "libs", "-sv_lib", "a", "-sv_lib", "/x/b", "-sv_lib", "C:/y/c", "top"},
                  makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "--dpi-lib=libs/a", "--dpi-lib=/x/b",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "--dpi-lib=libs/a", "--dpi-lib=/x/b",
                                     "--dpi-lib=C:/y/c", "-e", "top", "-i"});
-    CHECK(planVsim({"-c", "-sv_root", "libs/", "-sv_lib", "a", "top"}, makeCtx()).calls[0].args[2] ==
+    CHECK(planVsim({"-c", "-sv_root", "libs/", "-sv_lib", "a", "top"}, makeCtx()).calls[0].args[1] ==
           "--dpi-lib=libs/a");
 
     REQUIRE(planVsim({"-c", "-sv_root", "libs", "top"}, makeCtx()).warnings.size() == 1);
@@ -540,7 +548,7 @@ TEST_CASE("vsim reports what it cannot do") {
     auto pli = planVsim({"-c", "-pli", "x.dll", "top"}, makeCtx());
     REQUIRE(pli.ok());
     REQUIRE(pli.warnings.size() == 1);
-    REQUIRE(pli.calls[0].args[3] == "top"); // the PLI argument was not mistaken for the design
+    REQUIRE(pli.calls[0].args[2] == "top"); // the PLI argument was not mistaken for the design
 
     REQUIRE_FALSE(planVsim({"-strict", "-c", "-pli", "x", "top"}, makeCtx()).ok());
 
@@ -553,7 +561,7 @@ TEST_CASE("vsim reports what it cannot do") {
     auto w = planVsim({"-c", "-do", "run 1 ns", "top"}, noTcl);
     REQUIRE(w.ok());
     REQUIRE(w.warnings.size() == 1);
-    REQUIRE(w.calls[0].args.size() == 6); // no compat script argument
+    REQUIRE(w.calls[0].args.size() == 5); // no compat script argument
 }
 
 TEST_CASE("vsim SDF options become nvc elaboration options") {
@@ -594,7 +602,7 @@ TEST_CASE("vsim without -c is a GUI session") {
         REQUIRE(p.ok());
         REQUIRE(p.gui);
         REQUIRE(p.calls.size() == 1);
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "--generic-default=*.N=4",
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--generic-default=*.N=4",
                                         "top", "-i", "--format=live", "--wave=/tmp/s/live.lvw"});
         REQUIRE(p.startupScripts == Args{"/x/lvdcompat.tcl"});
         REQUIRE(p.startupDo == "/tmp/t/lvdsim_vsim_cmds.do"); // run with `do` by the GUI
@@ -618,14 +626,14 @@ TEST_CASE("vsim without -c is a GUI session") {
 TEST_CASE("the lvdlive option writes the live stream in batch mode") {
     auto p = planVsim({"-c", "-lvdlive", "run.lvw", "-do", "run 1 ns", "top"}, makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "--do", "--format=live",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--format=live",
                                     "--wave=run.lvw", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
 }
 
 TEST_CASE("the lvdarrays option puts memories into the waveform") {
     auto p = planVsim({"-c", "-lvdlive", "run.lvw", "-lvdarrays", "-do", "run 1 ns", "top"}, makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "--do", "--dump-arrays",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--dump-arrays",
                                     "--format=live", "--wave=run.lvw", "/x/lvdcompat.tcl",
                                     "/tmp/t/lvdsim_vsim_do.tcl"});
     REQUIRE(p.warnings.empty());
@@ -635,7 +643,7 @@ TEST_CASE("the lvdarrays option puts memories into the waveform") {
         c.guiWaveFile = "live.lvw";
         auto g = planVsim({"-lvdarrays", "top"}, c);
         REQUIRE(g.ok());
-        REQUIRE(g.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "-i", "--dump-arrays",
+        REQUIRE(g.calls[0].args == Args{"--work=work:work", "-e", "top", "-i", "--dump-arrays",
                                         "--format=live", "--wave=live.lvw"});
     }
     SECTION("without a waveform it only warns") {
@@ -650,7 +658,7 @@ TEST_CASE("the lvdarrays option puts memories into the waveform") {
 TEST_CASE("the lvdlog option chooses what is recorded from the start") {
     auto p = planVsim({"-c", "-lvdwave", "run.fst", "-lvdlog", "none", "-do", "run 1 ns", "top"}, makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "--do", "--log=none",
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--log=none",
                                     "--wave=run.fst", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     REQUIRE(p.warnings.empty());
 
@@ -680,7 +688,7 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
         REQUIRE(p.ok());
         REQUIRE(p.warnings.empty());
         REQUIRE(p.coverageFile == "top_tb.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", all, "--cover-file=top_tb.ncdb",
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top_tb.ncdb",
                                         "Top_TB", "--do", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     }
     SECTION("-lvdcover selects kinds by word or letter, -lvdcoverfile names the database") {
@@ -689,26 +697,26 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
             makeCtx());
         REQUIRE(p.ok());
         REQUIRE(p.coverageFile == "out/run1.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e",
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e",
                                         "--cover=statement,branch,toggle", "--cover-file=out/run1.ncdb",
                                         "--generic-default=*.N=1", "top", "-i"});
         auto w = planVsim({"-c", "-coverage", "-lvdcover=fsm,expression", "top"}, makeCtx());
-        REQUIRE(w.calls[0].args[3] == "--cover=expression,fsm-state");
+        REQUIRE(w.calls[0].args[2] == "--cover=expression,fsm-state");
         auto ce = planVsim({"-c", "-coverage", "-lvdcover", "cf", "top"}, makeCtx());
-        REQUIRE(ce.calls[0].args[3] == "--cover=expression,fsm-state");
+        REQUIRE(ce.calls[0].args[2] == "--cover=expression,fsm-state");
     }
     SECTION("kinds that name nothing warn and collect everything") {
         auto p = planVsim({"-c", "-coverage", "-lvdcover", "zzz", "top"}, makeCtx());
         REQUIRE(p.ok());
         REQUIRE(p.warnings.size() == 1);
-        REQUIRE(p.calls[0].args[3] == all);
+        REQUIRE(p.calls[0].args[2] == all);
     }
     SECTION("without -coverage nothing is collected and the lvd options only warn") {
         auto p = planVsim({"-c", "-lvdcover", "s", "-lvdcoverfile", "x.ncdb", "top"}, makeCtx());
         REQUIRE(p.ok());
         REQUIRE(p.coverageFile.empty());
         REQUIRE(p.warnings.size() == 1);
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", "top", "-i"});
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "-i"});
     }
     SECTION("the GUI plan gets the same options") {
         Context c = makeCtx();
@@ -716,7 +724,7 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
         auto p = planVsim({"-coverage", "top", "glbl"}, c);
         REQUIRE(p.ok());
         REQUIRE(p.coverageFile == "top.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--std=08", "--work=work:work", "-e", all, "--cover-file=top.ncdb",
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top.ncdb",
                                         "top", "glbl", "-i", "--format=live", "--wave=live.lvw"});
         auto cli =
             planVsim({"-coverage", "-lvdcover", "s", "top"}, makeCtx()); // handed on to the GUI unchanged

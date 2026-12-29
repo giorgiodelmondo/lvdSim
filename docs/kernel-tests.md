@@ -69,7 +69,21 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `eff392ce5` (2026-12-29, change set 341, version 0.5.0)
+### Commit `e79eaca81` (2026-12-29, change sets 342 to 344, version 0.5.0)
+
+Ports connected to a part of a signal, elaboration without `--std`, errors for virtual interfaces; 1939 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1797 ok, 142 skipped (`disabled on windows`), 0 failed | 1939 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1797 ok, 142 skipped, 0 failed | not run |
+| unit tests | not run (no fork support) | 1250 checks, 0 failures |
+
+A build with `--enable-debug` has 12 failures on Linux, the same ones without these change sets.
+
+lvdsim against this kernel: 508 tests on Windows and 509 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
+
+### Commit `eff392ce5` (2026-12-29, change set 341)
 
 Error for the name of a function or task without a call; 1935 entries in `testlist.txt`. The unit tests ran at `474169cb7`, which only corrects one of them.
 

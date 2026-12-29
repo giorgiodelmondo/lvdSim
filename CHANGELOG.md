@@ -41,6 +41,12 @@ All notable changes to this project are documented here. The format follows
 - A virtual bus has no change where its value stays the same, and a bus of signals from several waveforms ends with the shortest.
 
 ### Fixed
+- **A VHDL port connected to a slice or an element of a vector showed the value of the whole vector** in the Wave window and in waveform files. The simulation itself was right.
+- Verilog ports connected to a part of a vector were missing in the Wave window, in waveform files, in `examine` and in `log`.
+- **`vsim` could not load a design compiled with `vcom -93`, `-2002` or `-2019`.** It now uses the standard of the design; `LVDSIM_STD` still sets another one. Verilog units can be
+  used with every VHDL standard.
+- `vlog` ended with a crash on a class whose constructor has a virtual interface as an argument. It is an error now. `virtual class` is accepted in a module.
+- Waveform files contained only the first element of arrays of real numbers and of times.
 - **A constant function that calls another one could give a wrong value without a message** when the other one uses a parameter of the module (`localparam Z = h(0)`, widths of vectors).
 - Constant functions with the same name in several generate blocks, or in instances with different type parameters, gave the value of the first or ended the simulator.
 - The name of a function without parentheses (`x = f`) ended the simulator, or gave 0 without a message for a function of another instance (`x = u.f`). It is an error now, and so is

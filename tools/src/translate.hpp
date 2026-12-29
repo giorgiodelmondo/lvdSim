@@ -24,6 +24,7 @@ struct Context {
     std::string toolExe;                    ///< lvdsim-cli, for vcom, vlog and vsim in scripts; empty: none
     std::string tempDir = ".";              ///< where temporary scripts are written
     std::string defaultStd = "08";          ///< VHDL standard used when no -93/-2002/-2008/-2019 is given
+    bool stdIsSet = false;                  ///< defaultStd was chosen by the user (LVDSIM_STD)
     bool strict = false;                    ///< unsupported options are errors instead of warnings
     std::string guiWaveFile;                ///< set by the GUI: live waveform stream nvc should write
 };
