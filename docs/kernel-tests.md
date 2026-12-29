@@ -69,6 +69,18 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `bfd1ad8b4` (2026-12-29, change sets 349 to 351)
+
+SystemVerilog classes; 1952 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1809 ok, 143 skipped (`disabled on windows`), 0 failed | 1952 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1809 ok, 143 skipped, 0 failed | 1951 ok and 1 failed (`class_err2`) with `NVC_JIT_THRESHOLD=1`; the test itself was wrong, it passes since |
+| unit tests | not run (no fork support) | 1254 checks, 0 failures |
+
+lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
+
 ### Commit `1f724fd70` (2026-12-29, change sets 345 to 348)
 
 Speed: VHPI phases, AVX2, skipped blocking assignments, exit without waiting for the compiler; 1941 entries in `testlist.txt`.

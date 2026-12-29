@@ -242,7 +242,7 @@ a pattern with member names for a parameter in an instance (give it a type, `T'{
 or a member of an unpacked structure, with the same type. A net, a bit of a vector or an expression is an error, and so are an assignment to a `const ref` argument,
 a non-blocking assignment to a `ref` argument and its use in a process started with `join_any` or `join_none`. An element outside its array reads as the default value
 and assignments to it are lost. A part of a local variable of a subroutine (an element of an array, a member of a structure) is copied in and out, not aliased;
-there is no event for a local variable. That the subroutine must be automatic is not checked. Arguments of class methods are not covered.
+there is no event for a local variable. That the subroutine must be automatic is not checked.
 
 **Whole unpacked arrays.** They can be assigned (blocking, non-blocking, continuous, `force`), compared with `==`, `!=`, `===` and `!==`, sliced, passed through
 ports, given to and returned from subroutines, used as arms of `?:` and initialised. The number of dimensions, the number of elements and the width of the elements
@@ -306,7 +306,7 @@ An expression that is not an object has the type `logic` or `bit` with its size 
 has settled and is dropped when the procedure passes an event control or `wait` before that. The action must be one call of a subroutine; its arguments are
 evaluated together with the assertion. In a function of a package the report is immediate. `disable` does not drop reports.
 
-**Dynamic arrays and queues.** `T d[]`, `T q[$]` and `T q[$:N]` with elements of any type except class objects, also nested, as members of structures and classes, arguments (also
+**Dynamic arrays and queues.** `T d[]`, `T q[$]` and `T q[$:N]` with elements of any type, also nested, as members of structures and classes, arguments (also
 `ref`), results of functions and variables of packages. `new`, all queue methods, `$` as an index, slices, patterns, `{q, x}`, `foreach`, `==`, `s ? d : e`, copies to and from arrays of
 fixed size, and the methods of section 7.12 of the standard with and without `with`, also for arrays of fixed size. A read outside the bounds gives the default value; such a write is
 ignored with a warning. A copy costs nothing until one of the two is changed. `wait`, `@` and `always_comb` react to arrays declared in the module.
@@ -343,20 +343,30 @@ report; at time zero, values that are still `x` do give one, as in the standard.
 items are different constants but whose value has `x` or `z`, and several true conditions of an `if` when one of them has side effects.
 
 **`$cast` and `$typename`.** `$cast(target, value)` checks the value only when the target is an enumeration; other targets always get the converted value, as in an
-assignment. When the value is not a member the function returns 0, and the task reports an error and the simulation goes on; the target keeps its value. Classes are
-not supported. `$typename` gives the resolved type, for example `logic[7:0]`, `int$[0:1][0:2]` or `enum{A=2'd0,B=2'd2}e_t`; the text differs between
+assignment. When the value is not a member the function returns 0, and the task reports an error and the simulation goes on; the target keeps its value. For handles
+it checks the class of the object. `$typename` gives the resolved type, for example `logic[7:0]`, `int$[0:1][0:2]` or `enum{A=2'd0,B=2'd2}e_t`; the text differs between
 simulators, in particular for enumerations and structures. `reg` is printed as `logic` and `realtime` as `real`.
 
 **`shortreal`.** Values are rounded to single precision when they are assigned, passed or cast; expressions are evaluated in double precision, so `s == 0.1` is
 false. Some simulators keep double precision. Arrays of `shortreal` and members of unpacked structures are not supported, as for `real`.
 
-**Classes.** Only simple ones: members (also arrays and handles of other classes), `static` members (one copy for all objects), `new` without arguments, handles that are copied, tested or
-compared with `null`, local variables or results of functions. The class must be declared in the module or program that uses it. Using a member of a null handle stops the simulation
-with a message. Constructors, method calls, inheritance, arrays and mailboxes of handles, waiting for a change of a member, non-blocking assignments to a member, and classes from a
-package or from outside of the module are errors with a clear message.
+**Classes.** They can be declared in modules, programs, interfaces, packages, generate blocks, outside of any unit and inside other classes. What works:
+- Members of every type, with initial values, also `static` and `const`; arrays, queues and mailboxes of handles; handles of the class itself; types, enumerations and parameters
+  (`localparam`) in the class.
+- Constructors with arguments, `super.new(...)`, `new other` for a copy (handles in the copy point to the same objects).
+- Functions and tasks as methods, `static` ones, `extern` ones with the body outside, default arguments, recursion, calls in a chain (`a.next().f()`), `this` and `super`.
+- `extends`, `virtual` methods, `pure virtual` methods and `virtual class`; `local` and `protected` members are checked.
+- A handle of a class can be assigned to a handle of a base class; `$cast` goes the other way and fails when the object is of another class.
+- Waiting for an object: `wait (o.done)`, `wait (q.size() > 0)`, `@(o.count)`, `@(posedge o.clk)`, and named events as members, with `->`, `@` and `.triggered`.
+
+Using a member or a method of a null handle stops the simulation with a message. Objects that nobody refers to are freed. These give an error: parameters of a class (`class c #(...)`),
+`implements` and interface classes, `super.new(default)`, `randomize` and the other random methods of an object, covergroups, virtual interfaces, `->>` for an event of an object,
+members of an object in another instance (`u1.obj.x`), a variable of a module as a `ref` argument of a virtual task, and a continuous assignment or a port connection that reads an object. `constraint` blocks are skipped without a message. An
+`always_comb` or `@*` that reads an object does not run again when a member changes; a warning says so. An assignment to a `const` member outside the constructor is not reported. Objects
+are not in the waveforms, and `examine` does not show them.
 
 **Semaphores and mailboxes.** `semaphore`, `mailbox` and `mailbox #(type)` (also with `std::`) have all the methods of the standard: `new`, `get`, `try_get`, `put`, and for
-mailboxes also `peek`, `try_peek`, `try_put` and `num`. Messages can be vectors, enumerations, structures, strings, reals and other semaphores or mailboxes; not arrays or classes.
+mailboxes also `peek`, `try_peek`, `try_put` and `num`. Messages can be vectors, enumerations, structures, strings, reals, handles of classes and other semaphores or mailboxes; not arrays.
 Processes that wait are served in the order of arrival, but a semaphore gives keys to a later process if there are not enough for the first one. A process that waits for space or
 keys gets them at once, so `num()` after a `get` already includes its message. In a mailbox without a type, `try_get` returns -1 and `get` stops the simulation when the message has
 a type different from that of the variable; two-state and four-state vectors of the same size and sign are the same type. Assignment patterns as argument of `put` need their
@@ -451,11 +461,11 @@ simulation does not start. The arguments must be constant; `$sformatf` is allowe
 
 What does not work:
 - An element of an array of `real` as a `ref` argument of a task, streaming with `with`, `foreach` over the characters of an element of an array of strings.
-- Handles of classes and nets in packages; an initial value in a package that depends on itself.
+- Nets in packages; an initial value in a package that depends on itself.
 - `let` with typed arguments, or used from a package; `randomize` with constraints, of arrays or of elements.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
 - `const'` casts, `$dumpports`, `$system`.
-- Unpacked unions, classes with methods or constructors, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers.
+- Unpacked unions, classes with parameters, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers.
 - `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions and clocked `always` procedures: a message says so.
 - A constant function of a module that calls a function declared later in the module: a message says so.
 - An integer is assigned to an enum without a cast and without a message.

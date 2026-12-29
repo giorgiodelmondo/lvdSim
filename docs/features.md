@@ -12,7 +12,7 @@ Everything lvdsim does, in detail, and what does not work yet. The short version
   ([tutorial](tutorial.md#2-run-a-design-in-the-gui-live)).
 - **Languages**: VHDL up to 2008 (what NVC supports), and with our fork Verilog and SystemVerilog **as far as vendor simulation models need them**,
   and mixed designs: VHDL testbenches that instantiate Verilog and SystemVerilog modules, compiled and elaborated together. `glbl`
-  runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes, UVM and most testbench features are not supported
+  runs as a second top level (`vsim work.top work.glbl`). SystemVerilog classes work without parameters; UVM and random constraints are not supported
   (see [Status and limitations](#status-and-limitations)).
 - **Command line**: `vlib`, `vmap`, `vdir`, `vdel`, `vcom`, `vlog`, `vopt`, `vsim -c -do ...` accept the familiar option spellings and translate them to `nvc`;
   `lvdsim.ini` maps libraries. The Tcl package `tcl/compat/lvdcompat.tcl` provides `add wave`, `force`, `noforce`, `examine`, `log` and friends.
@@ -68,8 +68,8 @@ lvdsim is at version 0.5.1. What does not work yet:
 - **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
   `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks, unpacked arrays and structs, interfaces and modports,
   `string`, events and `fork`/`join`, dynamic and associative arrays, queues, variables in packages, C functions (`import "DPI-C"`) and the common
-  concurrent assertions. Assertions with other operators (`throughout`, `within`, local variables) are skipped with a warning. Classes have members but no
-  methods, constructors or inheritance; virtual interfaces, covergroups and `export "DPI-C"` do not work. Most of what is missing gives a clear error.
+  concurrent assertions. Assertions with other operators (`throughout`, `within`, local variables) are skipped with a warning. Classes have constructors,
+  methods, inheritance, virtual methods and `$cast`, but no parameters, `randomize` or interface classes; virtual interfaces, covergroups and `export "DPI-C"` do not work. Most of what is missing gives a clear error.
   Details: [docs/verilog-coverage.md](verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the testbench language.
 - **Xilinx models**: all 428 Verilog unisim files compile and 318 models run; about 110 are wrappers of encrypted secureip modules
   (transceivers, PCIe, hard IP) that cannot be simulated. `xpm_memory_*` and `xpm_fifo_*` with block memory work; MMCM/PLL output

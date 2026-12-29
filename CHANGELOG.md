@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Libraries compiled with an older version must be compiled again.
+
 ### Added
+- **SystemVerilog classes**: constructors with arguments, functions and tasks as methods, inheritance with `super`, virtual and pure virtual methods, static members, `extern` bodies,
+  `local` and `protected`, `$cast`, copies with `new other`, classes in packages, and queues, arrays and mailboxes of objects. Processes can wait for a member of an object, and
+  events can be members. Classes with parameters, `randomize`, covergroups and virtual interfaces give a clear error.
 - **The Memory window shows every memory of the design, also those that are not recorded.** When the simulation waits, the words on view are read from the simulator, so memories of
   millions of words open at once; words that changed since the pause before are marked. Go to address, Find value and Save work too: a large memory is searched and written piece by
   piece while the window stays usable. The history of a memory (*at wave cursor*, previous and next write) still needs Simulation > Record memories.
