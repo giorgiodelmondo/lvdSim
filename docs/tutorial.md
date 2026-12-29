@@ -264,8 +264,8 @@ brought back with the **View** menu.
   `700 ns`. The same band holds the report arrows of [section 4](#4-reports-in-the-transcript-and-the-event-band), so labels never cover a wave.
   `|+` puts the new cursor exactly on the active one (the yellow one when there is only one); drag it from there, the drag takes the new
   cursor. Shift-click adds one at the pointer.
-- **Cursor magnet**: a cursor placed or dragged with the mouse jumps to a transition of the selected row(s) when one is within 8 pixels, as
-  in the Vivado simulator. A click in a row selects it first, so clicking next to an edge of a signal lands exactly on that edge. With no
+- **Cursor magnet**: a cursor placed or dragged with the mouse jumps to a transition of the selected row(s) when one is within 8 pixels.
+  A click in a row selects it first, so clicking next to an edge of a signal lands exactly on that edge. With no
   row selected (Ctrl-click the selected row to clear it) the cursor goes where you click.
 - Zoom with the magnifier buttons (or `+`, `-`, Ctrl+wheel, `F`), **Go to:** accepts `1500 ps` or `12.5 ns`. While the active
   cursor (the yellow one when there is only one) is in view, zooming keeps it where it is on the screen, so a cursor at 0 fs keeps

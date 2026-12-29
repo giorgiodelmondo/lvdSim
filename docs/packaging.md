@@ -403,7 +403,7 @@ The nvc in each package is the fresh build: Windows `nvc/bin/nvc.exe` md5 `90d12
 `nvc` equals the stripped `~/build/nvc-linux17/bin/nvc` (md5 `a203e4fff0fbbd91f7d83ba2206efb74`); the bundle's `nvc` has identical `.text`, `.rodata` and `.data`
 (it is stripped and re-linked with `patchelf`, so the file hash differs).
 
-Rounding check with the packaged tools (Windows unzip and Linux bundle give the same eleven lines, equal to the xsim 2022.2 reference lines):
+Rounding check with the packaged tools (Windows unzip and Linux bundle give the same eleven lines, equal to the expected lines):
 `1ns/1ps`: 0.4 ns to 0, 0.5 to 1, 16.4 to 16, 16.5 to 17, 16.6 to 17, 17.5 to 18; `10ns/1ns`: 1.5 to 2, 1.6 to 2, 2.4 to 2, 4.1 to 4, 5.6 to 6.
 
 Windows package: dependency scan 41 PE files, only the expected cross references; from a fresh unzip with `env -i` (TEMP, TMP, SystemRoot,

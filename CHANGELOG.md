@@ -401,7 +401,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Wave window: **cursor magnet**. A cursor placed or dragged with the mouse snaps to the nearest transition of the selected row(s) within
-  8 pixels (a click selects its row first, so clicking next to an edge lands on it), as in the Vivado simulator. Cursors moved by commands,
+  8 pixels (a click selects its row first, so clicking next to an edge lands on it). Cursors moved by commands,
   edge and value searches are not snapped.
 - GUI: **View Declaration / View Definition / View Instantiation / View Source** - double-click a signal in Objects to open the Source dock
   at its declaration (the name selected, the line flashing); a port merged with the signal it connects to shows its own port declaration.
@@ -446,7 +446,7 @@ All notable changes to this project are documented here. The format follows
 - Shell scripts (`examples/*/*.sh`, `scripts/**/*.sh`) are executable in git, so `./run.sh` and `scripts/libs/compile_libs.sh` run as the
   docs show.
 - nvc fork: a port map formal such as `x(0) =>` is no longer read as a type conversion when a type `x` is also visible; a component
-  inside a library other than `work` (e.g. lvdlib) binds by default to an entity compiled into `work`, as in Questa and xsim (the
+  inside a library other than `work` (e.g. lvdlib) binds by default to an entity compiled into `work` (the
   elaboration stopped with "no suitable architecture for LVDLIB.<entity>").
 - nvc fork: Verilog `begin ... end` directly inside a generate block or region (1364-2001 syntax) is accepted, so Xilinx's Block Memory
   Generator behavioral model (`blk_mem_gen_v8_4.v`) compiles and simulates.

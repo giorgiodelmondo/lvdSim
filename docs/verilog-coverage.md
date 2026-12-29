@@ -194,7 +194,7 @@ that the corrections matter inside the models.
   `$nochange`.
 - An ANSI input port without a separate net declaration (`module m(input a); assign a = ...;`) cannot be driven inside the module
   ("'a' cannot be driven by continuous assignment"); declare it as `input a; wire a;`.
-- `$time` is rounded to the nearest unit of the calling module, ties round up (6.5 ns under a 1 ns unit gives 7), both in the fork and in the upstream branch `pr/verilog-timescale`; `$realtime` keeps the fraction. This matches the behaviour of the reference simulator xsim 2022.2 (measured: under `1ns/1ps` 0.4 ns gives 0, 0.5 gives 1, 16.4 gives 16, 16.5 gives 17, 16.6 gives 17, 17.5 gives 18; under `10ns/1ns` 1.5 units gives 2, 1.6 gives 2, 2.4 gives 2, 4.1 gives 4, 5.6 gives 6). The wording of the standard was not checked. Before 2026-11-07 the fork truncated.
+- `$time` is rounded to the nearest unit of the calling module, ties round up (6.5 ns under a 1 ns unit gives 7), both in the fork and in the upstream branch `pr/verilog-timescale`; `$realtime` keeps the fraction. Measured values (under `1ns/1ps` 0.4 ns gives 0, 0.5 gives 1, 16.4 gives 16, 16.5 gives 17, 16.6 gives 17, 17.5 gives 18; under `10ns/1ns` 1.5 units gives 2, 1.6 gives 2, 2.4 gives 2, 4.1 gives 4, 5.6 gives 6). The wording of the standard was not checked. Before 2026-11-07 the fork truncated.
 - The shell cannot see the signals of the second top level (`/glbl/GSR`).
 - The shell command `exit` (and so `quit`) does not return for some mixed designs: a VHDL signal vector connected to a Verilog `output [n:0]`
   net. Minimal case: `module m1(input a, output y, output [7:0] k); assign y = ~a; endmodule` instantiated from VHDL with `k` connected,
