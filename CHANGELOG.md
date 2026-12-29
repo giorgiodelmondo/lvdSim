@@ -45,6 +45,7 @@ Libraries compiled with an older version must be compiled again.
 - **VHDL: wrong results without a message** in these cases: `'left`, `'right` and `'ascending` of `x'reverse_range`; `s'delayed(t)` before the time `t` (it gave the default value of the type
   instead of the initial value of `s`); procedures without parameters inside a subprogram of an instantiated package (every call ran the first one); the result of a function passed to a
   procedure that changes the object the function returned; an entity that instantiates itself with expressions of its own ports.
+- **VHDL: a vector passed to a procedure that waits changed during the wait** when the actual was a signal (`write_bus(addr, data)`): the procedure now keeps the value of the call.
 - VHDL: a `return` value outside the range of the result subtype is reported.
 - VHDL: `(others => (others => '0'))` works for records whose elements have different lengths, and a conversion such as `t8(x)` for a port without bounds; both could crash.
 - **VHDL: two errors that were not reported**: different logical operators without parentheses (`a or b and c`), and record inputs where only some elements are connected and there is no
