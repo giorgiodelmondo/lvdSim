@@ -23,6 +23,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <chrono>
 #include <environment.hpp>
 #include <functional>
 #include <libraries.hpp>
@@ -456,6 +457,10 @@ protected:
     void closeEvent(QCloseEvent*) override;
 
 private:
+    /// Reads a part of the new waveform data and comes back for the rest after other events.
+    void pollSlice();
+    /// Reads new waveform data, about as long as given (0: all). Returns the bytes left.
+    quint64 poll(std::chrono::microseconds atMost);
     friend class SimInspector; // the part of this window that has the values, forces and conditions
     friend class DesignFlow;
     /// The wait policy of the session: a Wait / Kill dialog, or the automatic answer when dialogs are off.
@@ -642,6 +647,8 @@ private:
     bool restartUnsupported_ = false;         ///< the kernel answered "restart command is not supported"
     QHash<QString, QDateTime> libraryStamps_; ///< _index files of the libraries at the start
     QTimer pollTimer_;
+    quint64 pollLeft_ = 0;      ///< bytes of the stream the last slice left
+    bool sliceWaiting_ = false; ///< the next slice is on its way
     std::shared_ptr<lvd::wave::WaveStore> store_;
     std::unique_ptr<lvd::wave::LiveReader> reader_;
     bool storeAttached_ = false;

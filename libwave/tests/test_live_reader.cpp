@@ -5,6 +5,7 @@
 #include <lvdwave/compare.hpp>
 #include <lvdwave/list_index.hpp>
 #include <lvdwave/live_reader.hpp>
+#include <lvdwave/radix.hpp>
 #include <lvdwave/lod.hpp>
 #include <lvdwave/memory.hpp>
 #include <lvdwave/wave_space.hpp>
@@ -26,8 +27,8 @@ struct LiveFile {
         f << text;
     }
     void write(const std::string& text) const {
-        fs::remove(path);
-        append(text);
+        std::ofstream f(path, std::ios::binary | std::ios::trunc); // the same file: a reader has it open
+        f << text;
     }
 };
 
@@ -537,4 +538,48 @@ TEST_CASE("the disk space of what was read is given back") {
 #else
     CHECK((c == 0 || c == 'L'));
 #endif
+}
+
+TEST_CASE("a poll with a time limit reads the stream in parts, with the same result") {
+    std::string text = kDefs;
+    for (unsigned t = 1; t <= 60000; ++t)
+        text += "#" + std::to_string(t) + "\n1 L " + (t % 2 ? "1" : "0") + "\n";
+    LiveFile f("lvdwave_live_slices.lvw");
+    f.write(text);
+    WaveStore whole, parts;
+    LiveReader a(f.path.string()), b(f.path.string());
+    const auto all = a.poll(whole);
+    REQUIRE(all.ok());
+    REQUIRE(all.value().left == 0);
+    REQUIRE(a.bytesRead() == text.size());
+
+    std::size_t changes = 0, polls = 0;
+    for (std::uint64_t left = 1; left != 0; ++polls) {
+        const auto r = b.poll(parts, std::chrono::microseconds(1));
+        REQUIRE(r.ok());
+        REQUIRE(r.value().badLines == 0);
+        changes += r.value().valueChanges;
+        left = r.value().left;
+        REQUIRE(b.bytesRead() + left == text.size());
+    }
+    REQUIRE(polls > 3);
+    REQUIRE(changes == all.value().valueChanges);
+    REQUIRE(parts.endTime() == whole.endTime());
+    const auto id = parts.findSignal("top.clk");
+    REQUIRE(id != kNoSignal);
+    REQUIRE(parts.signal(id).changeCount() == whole.signal(id).changeCount());
+    for (std::size_t i = 0; i < parts.signal(id).changeCount(); i += 997)
+        REQUIRE(formatValue(parts.signal(id), i, Radix::Binary) == formatValue(whole.signal(id), i, Radix::Binary));
+}
+
+TEST_CASE("a stream can be deleted while a reader has it open") {
+    LiveFile f("lvdwave_live_deleted.lvw");
+    f.write(std::string(kDefs) + "#5\n1 L 1\n");
+    WaveStore st;
+    LiveReader r(f.path.string());
+    REQUIRE(r.poll(st).ok());
+    std::error_code ec;
+    REQUIRE(fs::remove(f.path, ec));
+    REQUIRE_FALSE(fs::exists(f.path));
+    REQUIRE(r.poll(st).ok()); // nothing new
 }

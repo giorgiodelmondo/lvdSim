@@ -145,7 +145,7 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
         transcript_->appendNote(pd.note);
 
     pollTimer_.setInterval(60);
-    connect(&pollTimer_, &QTimer::timeout, this, [this] { pollNow(); });
+    connect(&pollTimer_, &QTimer::timeout, this, [this] { pollSlice(); });
 
     connect(&session_, &NvcSession::output, transcript_, &TranscriptWidget::append);
     connect(&session_, &NvcSession::output, this, &SimWindow::onShellOutput);
@@ -643,6 +643,7 @@ void SimWindow::cleanupTemp() {
     for (const QString& f : tempFiles_)
         QFile::remove(f);
     tempFiles_.clear();
+    reader_.reset(); // holds the file open
     if (!liveFile_.isEmpty())
         QFile::remove(liveFile_);
     if (!tempDir_.isEmpty())
@@ -2086,11 +2087,30 @@ void SimWindow::deleteNotice(const QStringList& words) {
 }
 
 void SimWindow::pollNow() {
+    poll({});
+}
+
+void SimWindow::pollSlice() {
+    // A simulator that records everything writes 100 MB in a second. Reading what came since the last tick in
+    // one go would hold up the mouse and the keyboard, so other events have their turn in between.
+    using namespace std::chrono_literals;
+    constexpr quint64 kFarBehind = quint64{32} << 20;
+    const quint64 left = poll(pollLeft_ > kFarBehind ? 25ms : 8ms);
+    pollLeft_ = left;
+    if (left > 0 && !std::exchange(sliceWaiting_, true))
+        QTimer::singleShot(1, this, [this] {
+            sliceWaiting_ = false;
+            if (pollTimer_.isActive())
+                pollSlice();
+        });
+}
+
+quint64 SimWindow::poll(std::chrono::microseconds atMost) {
     if (!reader_ || !store_)
-        return;
-    const auto res = reader_->poll(*store_);
+        return 0;
+    const auto res = reader_->poll(*store_, atMost);
     if (!res.ok())
-        return; // the simulator may not have created the file yet
+        return 0; // the simulator may not have created the file yet
     const PollResult& r = res.value();
     if (r.outOfMemory)
         transcript_->appendNote(
@@ -2123,6 +2143,7 @@ void SimWindow::pollNow() {
         memory_->refresh();
     }
     updateStatus();
+    return r.left;
 }
 
 bool SimWindow::waitUntilIdle(int timeoutMs) {

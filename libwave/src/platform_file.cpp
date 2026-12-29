@@ -20,9 +20,11 @@
 #include <windows.h>
 #include <winioctl.h>
 #else
+#include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -102,6 +104,35 @@ bool punchHole(const std::string& path, std::uint64_t from, std::uint64_t to) no
     }
 }
 
+std::unique_ptr<StreamFile> StreamFile::open(const std::string& path) {
+    const HANDLE f = CreateFileW(fs::path(path).c_str(), GENERIC_READ,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return nullptr;
+    return std::unique_ptr<StreamFile>(new StreamFile(reinterpret_cast<std::intptr_t>(f)));
+}
+
+StreamFile::~StreamFile() {
+    CloseHandle(reinterpret_cast<HANDLE>(handle_));
+}
+
+std::optional<std::uint64_t> StreamFile::size() const noexcept {
+    LARGE_INTEGER n;
+    if (GetFileSizeEx(reinterpret_cast<HANDLE>(handle_), &n) == 0)
+        return std::nullopt;
+    return static_cast<std::uint64_t>(n.QuadPart);
+}
+
+std::size_t StreamFile::read(std::uint64_t offset, char* to, std::size_t count) const noexcept {
+    OVERLAPPED at{};
+    at.Offset = static_cast<DWORD>(offset & 0xFFFFFFFFu);
+    at.OffsetHigh = static_cast<DWORD>(offset >> 32);
+    DWORD got = 0;
+    const auto want = static_cast<DWORD>(count < 0x40000000u ? count : 0x40000000u);
+    return ReadFile(reinterpret_cast<HANDLE>(handle_), to, want, &got, &at) != 0 ? got : 0;
+}
+
 #else
 
 Mapping mapTemporaryFile(const std::string& folder, std::size_t size) {
@@ -143,6 +174,30 @@ bool punchHole(const std::string& path, std::uint64_t from, std::uint64_t to) no
     (void)to;
     return false;
 #endif
+}
+
+std::unique_ptr<StreamFile> StreamFile::open(const std::string& path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    return fd < 0 ? nullptr : std::unique_ptr<StreamFile>(new StreamFile(fd));
+}
+
+StreamFile::~StreamFile() {
+    ::close(static_cast<int>(handle_));
+}
+
+std::optional<std::uint64_t> StreamFile::size() const noexcept {
+    struct stat st {};
+    if (fstat(static_cast<int>(handle_), &st) != 0)
+        return std::nullopt;
+    return static_cast<std::uint64_t>(st.st_size);
+}
+
+std::size_t StreamFile::read(std::uint64_t offset, char* to, std::size_t count) const noexcept {
+    ssize_t got = 0;
+    do
+        got = pread(static_cast<int>(handle_), to, count, static_cast<off_t>(offset));
+    while (got < 0 && errno == EINTR);
+    return got > 0 ? static_cast<std::size_t>(got) : 0;
 }
 
 #endif

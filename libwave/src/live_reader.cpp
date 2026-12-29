@@ -7,8 +7,6 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <new>
 
 namespace lvd::wave {
@@ -16,6 +14,7 @@ namespace lvd::wave {
 namespace {
 
 constexpr std::size_t kChunk = std::size_t{4} << 20;          // read at once
+constexpr std::size_t kLimitedChunk = std::size_t{128} << 10; // under a millisecond
 constexpr std::uint64_t kReleaseStep = std::uint64_t{64} << 20; // given back at once
 
 // Splits off the next space separated word. Returns false if there is none.
@@ -68,24 +67,29 @@ PortDirection directionFromWord(const std::string& w) {
 
 LiveReader::LiveReader(std::string path) : path_(std::move(path)), byHandle_(1, kNoSignal) {}
 
-Result<PollResult> LiveReader::poll(WaveStore& store) {
-    std::ifstream f(std::filesystem::path(path_), std::ios::binary); // UTF-8 on Windows too
-    if (!f) return Result<PollResult>::failure("cannot open live waveform stream: " + path_);
+LiveReader::~LiveReader() = default;
 
-    f.seekg(0, std::ios::end);
-    const auto size = static_cast<std::uint64_t>(f.tellg());
+Result<PollResult> LiveReader::poll(WaveStore& store, std::chrono::microseconds atMost) {
+    using Clock = std::chrono::steady_clock;
+    const bool limited = atMost.count() > 0;
+    const auto end = Clock::now() + atMost;
+    if (!file_) file_ = platform::StreamFile::open(path_);
+    if (!file_) return Result<PollResult>::failure("cannot open live waveform stream: " + path_);
+    const auto now = file_->size();
+    if (!now) return Result<PollResult>::failure("cannot read live waveform stream: " + path_);
+
+    const std::uint64_t size = *now;
     PollResult out;
     if (size < offset_) return Result<PollResult>::failure("live waveform stream was truncated: " + path_);
     if (size == offset_) return out;
 
     // In pieces, so that a simulator that is ahead of the reader costs time and not memory
-    f.seekg(static_cast<std::streamoff>(offset_));
     while (offset_ < size) {
         const std::size_t kept = partial_.size();
-        const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(kChunk, size - offset_));
+        const auto want = static_cast<std::size_t>(
+            std::min<std::uint64_t>(limited ? kLimitedChunk : kChunk, size - offset_));
         partial_.resize(kept + want);
-        f.read(partial_.data() + kept, static_cast<std::streamsize>(want));
-        const auto got = static_cast<std::size_t>(f.gcount());
+        const std::size_t got = file_->read(offset_, partial_.data() + kept, want);
         partial_.resize(kept + got);
         offset_ += got;
         if (got == 0) break;
@@ -108,6 +112,10 @@ Result<PollResult> LiveReader::poll(WaveStore& store) {
         }
         partial_.erase(0, start);
         if (releaseRead_ && offset_ - released_ >= kReleaseStep) releaseRead();
+        if (limited && offset_ < size && Clock::now() >= end) {
+            out.left = size - offset_;
+            break;
+        }
     }
     return out;
 }

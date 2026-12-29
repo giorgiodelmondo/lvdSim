@@ -4,12 +4,18 @@
 #include <lvdwave/result.hpp>
 #include <lvdwave/store.hpp>
 
+#include <chrono>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace lvd::wave {
+
+namespace platform {
+class StreamFile;
+}
 
 /// What one poll() found.
 struct PollResult {
@@ -24,6 +30,7 @@ struct PollResult {
     /// values; incremental indexes notice it through Signal::generation().
     bool restarted = false;
     bool outOfMemory = false; ///< no room for more values: recording stopped in this poll (see recordingStopped())
+    std::uint64_t left = 0; ///< bytes that were in the file and not read: the time given was over
     std::size_t badLines = 0;            ///< records that could not be understood and were skipped
 
     bool changed() const noexcept {
@@ -45,10 +52,13 @@ struct PollResult {
 class LiveReader {
 public:
     explicit LiveReader(std::string path);
+    ~LiveReader();
 
     /// Read new data. Fails if the file cannot be opened (the simulator may not have created it yet)
-    /// or the header is wrong. An empty result is not an error.
-    Result<PollResult> poll(WaveStore& store);
+    /// or the header is wrong. An empty result is not an error. The file stays open from the first success on.
+    /// With a time the call returns soon after it, perhaps with a part of the new data (PollResult::left): a
+    /// window that has to catch up stays usable.
+    Result<PollResult> poll(WaveStore& store, std::chrono::microseconds atMost = {});
 
     const std::string& path() const noexcept { return path_; }
     bool definitionsComplete() const noexcept { return defsDone_; }
@@ -73,6 +83,7 @@ private:
     void releaseRead();
 
     std::string path_;
+    std::unique_ptr<platform::StreamFile> file_;
     std::uint64_t offset_ = 0;
     std::string partial_;  ///< incomplete last line of the previous poll
     bool haveHeader_ = false;

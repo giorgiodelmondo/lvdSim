@@ -28,7 +28,7 @@ Change set 42 (2026-11-14, pull request 10) adds `describe -location` (source lo
 - Never requested over the pipe. The GUI starts nvc with `--format=live --wave=<temporary file>`; the kernel appends an
   append-only text stream (hierarchy first, then value changes; format described at the top of `src/rt/wave-live.h` in the fork)
   and flushes it when a `run` or `step` ends and whenever its buffer fills during a long run.
-- `SimWindow` polls the file about every 60 ms with `LiveReader` (`libwave/include/lvdwave/live_reader.hpp`) and appends the new
+- `SimWindow` polls the file about every 60 ms (for some 8 ms at a time, then again after other events while there is more) with `LiveReader` (`libwave/include/lvdwave/live_reader.hpp`) and appends the new
   records to the in-memory store the wave pane draws from. A waveform therefore grows on screen while the simulation runs; there
   is no "simulate, write a file, load it" step.
 - The stream has the names of all signals and the values of those that are recorded. Unless "Record all signals" is on, nvc is started with
