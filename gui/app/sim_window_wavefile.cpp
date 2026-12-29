@@ -83,7 +83,7 @@ SimWindow::FileCommand SimWindow::waveFileCommandWords(const QStringList& words,
 }
 
 void SimWindow::waveFileCommand(const QString& line, bool typed) {
-    transcript_->appendNote("> " + line.trimmed());
+    noteCommand(line.trimmed());
     for (const QString& command : splitCommandLine(line)) {
         const QStringList words = commandWords(command);
         const FileCommand r = waveFileCommandWords(words, typed);

@@ -52,7 +52,7 @@ bool CompileJob::start(const lvd::tools::Environment& env, const lvd::tools::Com
             plan, env_.iniPath, [&created](const std::string& t) { created += t; });
         if (!problem.empty())
             return refuse(problem);
-        created = "> " + lvd::tools::text::tclCommand("vlib", {c.library}) + "\n" + created;
+        created = "% " + lvd::tools::text::tclCommand("vlib", {c.library}) + "\n" + created;
     }
     std::deque<Step> steps;
     for (const lvd::tools::ToolCommand& cmd : compileCommands(c)) {
@@ -84,7 +84,7 @@ void CompileJob::nextCommand() {
         return end(true);
     const auto [cmd, plan] = std::move(steps_.front());
     steps_.pop_front();
-    emit output("> " + QString::fromStdString(lvd::tools::text::tclCommand(cmd.tool, cmd.words)) + "\n");
+    emit output("% " + QString::fromStdString(lvd::tools::text::tclCommand(cmd.tool, cmd.words)) + "\n");
     for (const std::string& w : plan.warnings)
         emit output("** Warning: " + QString::fromStdString(w) + "\n");
     const std::string problem = lvd::tools::applyPlanFiles(

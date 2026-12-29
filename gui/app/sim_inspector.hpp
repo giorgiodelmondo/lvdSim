@@ -5,6 +5,7 @@
 #include "sim/nvc_session.hpp"
 #include "sim/parsers/object_replies.hpp"
 #include "sim/shell_queries.hpp"
+#include "wave/live_memory.hpp"
 
 #include <QObject>
 #include <QPoint>
@@ -80,6 +81,10 @@ public:
     /// one.
     void valueOfName(const QString& name, std::function<void(const QString&)> done);
 
+    // ---- memories that are not in the waveform ------------------------------------------------------------
+    /// Asks for the list of memories when the Memory window needs it and the simulator waits.
+    void askMemories();
+
     // ---- conditions and breakpoint properties -------------------------------------------------------------
     int addCondition(const QString& condition, const QString& script);
     void editCondition(int key, const QString& condition, const QString& script);
@@ -96,6 +101,9 @@ private:
     int quiet(const QString& command, std::function<void(const QString& json)> done);
     void askObjects(const QString& region);
     void askWatch();
+    bool readMemory(const LiveMemory& memory, std::size_t first, std::size_t count,
+                    std::function<void(const LiveWords&)> done);
+    bool canAsk() const; ///< the simulator waits and answers at once
     void askForces();
     void showForceDialog(ForceDialogBase* dialog);
     void submitForce(ForceDialogBase* dialog);
@@ -113,10 +121,11 @@ private:
     QAction* runToCursor_ = nullptr;
     ShellFeatures features_;
     bool ready_ = false; ///< the first prompt of the session was there
+    bool memoriesAsked_ = false;
     bool dirty_ = false; ///< values and forces may have changed since they were asked for
     QPointer<ForceDialogBase> forceDialog_;
     ConditionList conditions_;
-    QSet<int> deletedIds_; ///< ids the GUI deleted in this simulation
+    QSet<int> deletedIds_;               ///< ids the GUI deleted in this simulation
     QVector<QPair<int, int>> startKeys_; ///< key and WhenCondition::sent of the start commands
     QString designKey_;
     bool designKnown_ = false; ///< as SimWindow::designKnown_

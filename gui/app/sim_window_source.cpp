@@ -96,7 +96,8 @@ void SimWindow::connectSourceNavigation() {
         QStringList addPaths;
         for (const QString& p : paths)
             addPaths << addWavePathFromStorePath(p);
-        list_->addPaths(addPaths);
+        if (list_->addPaths(addPaths) != 0)
+            noteNames(QStringLiteral("add list"), addPaths);
     });
     connect(wave_, &WaveWidget::declarationRequested, this,
             [this](const QString& path) { viewDeclaration(shellPathOfStoreSignal(path)); });

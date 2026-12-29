@@ -379,8 +379,8 @@ private slots:
         QTest::keyClick(c->fileList(), Qt::Key_Return); // the default button
         QVERIFY(w.flow()->job()->wait());
         QVERIFY2(w.flow()->job()->succeeded(), qPrintable(w.transcript()->text()));
-        QVERIFY(w.transcript()->text().contains("> vlib util"));
-        QVERIFY(w.transcript()->text().contains("> vcom -work util"));
+        QVERIFY(w.transcript()->text().contains("% vlib util"));
+        QVERIFY(w.transcript()->text().contains("% vcom -work util"));
         c->setChoices({});
         c->libraryCombo()->setEditText("work");
         c->addFiles({bench, "src/cfg.vhd", "src/other.vhd"});
@@ -524,7 +524,7 @@ private slots:
         put("src/other.vhd", "entity other is end; architecture b2 of other is begin end;\n");
         menu->findChild<QAction*>("recompileUnit")->trigger();
         QVERIFY(w.flow()->finder().waitForIdle() && w.flow()->job()->wait());
-        QVERIFY2(w.transcript()->text().contains("> vcom -work aux"), qPrintable(w.transcript()->text()));
+        QVERIFY2(w.transcript()->text().contains("% vcom -work aux"), qPrintable(w.transcript()->text()));
         QVERIFY(w.flow()->job()->succeeded());
 
         // in use: not deleted

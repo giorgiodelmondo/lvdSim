@@ -73,8 +73,9 @@ public:
     const MemoryInfo& info() const noexcept { return info_; }
     std::size_t depth() const noexcept { return info_.words.size(); }
 
-    /// Reads the changes appended to the element signals since the last call. True if there were new writes, or
-    /// if the element signals were cleared (Signal::clearChanges, a restarted live run) and the writes start again.
+    /// Reads the changes appended to the element signals since the last call. True if there were new writes,
+    /// or if the element signals were cleared (Signal::clearChanges, a restarted live run) and the writes
+    /// start again.
     bool update();
 
     /// The element signal of a word (alias resolved), or nullptr for a missing index.
@@ -130,6 +131,12 @@ private:
     std::vector<Write> writes_;
     std::uint64_t generation_ = 0; ///< sum of the element signals' Signal::generation() at the last update
 };
+
+/// The first lines of a $readmemh (Hex) or $readmemb (Binary) file: comments and the `@address` line.
+std::string memoryFileHeader(std::string_view path, std::int64_t low, std::int64_t high, std::uint32_t width,
+                             Radix radix, std::string_view timeText = {}, std::size_t notRecorded = 0);
+/// A word (bits, most significant first; empty: no value) as those files write it.
+std::string memoryFileWord(std::string_view bits, std::uint32_t width, Radix radix);
 
 /// `add mem [-addressradix r] [-dataradix r] [-wordsperline n] path...` (words after "add mem").
 struct AddMemRequest {

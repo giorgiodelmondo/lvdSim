@@ -205,7 +205,7 @@ private slots:
     void aSimulationFillsTheWaveWindow() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy started(&w, &SimWindow::simulationStarted);
 
@@ -241,7 +241,7 @@ private slots:
     void droppingSignalsFromObjectsOnTheLiveWaveWindow() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-lvdlog", "all", "-do", "run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -285,7 +285,7 @@ private slots:
     void runningMoreExtendsTheWaves() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave /cnt; run 50 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -305,7 +305,7 @@ private slots:
     void theViewDoesNotJumpAfterTheUserZoomed() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave /cnt; run 50 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -398,7 +398,7 @@ private slots:
     void addWaveVariantsFromTheShell() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "run 20 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -441,7 +441,7 @@ private slots:
                                                   po);
             QVERIFY2(r.started && r.exitCode == 0, r.output.c_str());
         }
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-lvdlog", "all", "-do", "run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -489,7 +489,7 @@ private slots:
     void doubleClickingAnObjectAddsIt() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "run 10 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -503,7 +503,7 @@ private slots:
     void restartKeepsTheRowsAndStartsOver() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -524,7 +524,7 @@ private slots:
     void compatCommandsAreAvailableInTheSession() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -544,7 +544,7 @@ private slots:
                  "  process (clk) begin if clk = '1' then cnt <= cnt + 1; end if; end process;\n"
                  "end;\n";
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-lvdlog", "all", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -573,7 +573,7 @@ private slots:
     void quittingEndsTheSession() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy finished(&w, &SimWindow::simulationFinished);
         QVERIFY(w.startSimulation({"work.t"}));
@@ -590,7 +590,7 @@ private slots:
     void invalidCommandLinesAreReported() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(!w.startSimulation({}));
         QVERIFY(!w.lastError().isEmpty());
@@ -639,7 +639,7 @@ private slots:
     void librariesAndStructureDocksFollowTheDesign() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
 
         // the analysed design is in the library dock before anything runs
@@ -665,7 +665,7 @@ private slots:
     void reportsBecomeMarkersAndLinksAndRestartClearsThem() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave /cnt; run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -704,7 +704,7 @@ private slots:
     void aSimulateRequestFromTheLibraryStartsASimulation() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy started(&w, &SimWindow::simulationStarted);
         emit w.library()->simulateRequested("work.t");
@@ -716,7 +716,7 @@ private slots:
     void theWaveFormatSurvivesASaveAndALoad() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "run 40 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -752,7 +752,7 @@ private slots:
     void loadingAWaveFormatNeedsKnownSignals() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         const QString file = d.dir.path() + "/x.do";
         QFile f(file);
@@ -904,7 +904,7 @@ private slots:
     void processesAndStepping() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy stopped(&w, &SimWindow::stopped);
         QVERIFY(w.startSimulation({"-do", "run 20 ns", "work.t"}));
@@ -956,7 +956,7 @@ private slots:
     void timeBreakpoints() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy stopped(&w, &SimWindow::stopped);
         QVERIFY(w.startSimulation({"-do", "add wave /cnt; run 10 ns", "work.t"}));
@@ -1009,7 +1009,7 @@ private slots:
     void breakpointsFromTheCommandLineAreListed() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "breakpoint add 30 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1022,7 +1022,7 @@ private slots:
     void unreadableRepliesAreShownNotFatal() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "proc step {args} {puts {{\"v\":2,\"now\":1}}}", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1097,7 +1097,7 @@ private slots:
     void theToolbarsUseIconsOnly() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         for (const char* name : {"run", "runAll", "restart", "stop", "stepDelta", "stepTime"}) {
             QAction* a = w.findChild<QAction*>(name);
             QVERIFY2(a != nullptr, name);
@@ -1279,7 +1279,7 @@ private slots:
     void libraryContextMenuSimulates() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QSignalSpy started(&w, &SimWindow::simulationStarted);
         QTreeWidget* tree = w.library()->tree();
@@ -1314,7 +1314,7 @@ private slots:
     void screenshotOfARunningSimulation() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         w.resize(1200, 700);
         QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 200 ns", "work.t"}));
@@ -1327,7 +1327,7 @@ private slots:
     void arrangedRowsKeepTheirOrderAcrossARestart() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1363,7 +1363,7 @@ private slots:
     void theWaveMenuArrangesRowsAndWaveOpsReportErrors() {
         Design d;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 40 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1395,7 +1395,7 @@ private slots:
         d.vhdl = kPorts;
         d.verilog = kPortsVerilog;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "run 10 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1452,7 +1452,7 @@ end;
         d.verilog = "module vl(input [3:0] p, input b); endmodule\n"
                     "module vt(input [7:0] a); vl k(.p(a[7:4]), .b(a[0])); endmodule\n";
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave -r /*; run 10 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
@@ -1484,7 +1484,7 @@ end;
         d.vhdl = kPorts;
         d.verilog = kPortsVerilog;
         PREPARE(d);
-        SimWindow w(d.environment());
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "add wave /i; run 100 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());

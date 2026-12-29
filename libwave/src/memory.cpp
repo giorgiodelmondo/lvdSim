@@ -312,31 +312,40 @@ std::optional<std::size_t> MemoryImage::findWord(const ValuePattern& pattern, Ti
     return std::nullopt;
 }
 
-std::string MemoryImage::memoryFileText(Time t, Radix radix, unsigned wordsPerLine,
-                                        std::string_view timeText) const {
-    if (radix != Radix::Binary)
-        radix = Radix::Hex;
-    if (wordsPerLine == 0)
-        wordsPerLine = 1;
-    std::string out = "// " + info_.path;
-    out += " [" + std::to_string(info_.low) + ":" + std::to_string(info_.high()) + "], " +
-           std::to_string(info_.width) + " bit words";
+std::string memoryFileHeader(std::string_view path, std::int64_t low, std::int64_t high, std::uint32_t width,
+                             Radix radix, std::string_view timeText, std::size_t notRecorded) {
+    std::string out = "// " + std::string(path);
+    out += " [" + std::to_string(low) + ":" + std::to_string(high) + "], " + std::to_string(width) +
+           " bit words";
     if (!timeText.empty())
         out += ", at " + std::string(timeText);
     out += "\n// written by lvdsim; read it with $readmem";
     out += radix == Radix::Binary ? "b\n" : "h\n";
-    if (const std::size_t n = notRecordedCount(t); n != 0)
-        out += "// " + std::to_string(n) + (n == 1 ? " word was" : " words were") +
+    if (notRecorded != 0)
+        out += "// " + std::to_string(notRecorded) + (notRecorded == 1 ? " word was" : " words were") +
                " not recorded at this time: x\n";
-    out += "@" + formatAddress(info_.low, Radix::Hex) + "\n";
-    const std::size_t digits = radix == Radix::Binary ? info_.width : (info_.width + 3) / 4;
+    return out + "@" + formatAddress(low, Radix::Hex) + "\n";
+}
+
+std::string memoryFileWord(std::string_view bits, std::uint32_t width, Radix radix) {
+    if (radix != Radix::Binary)
+        radix = Radix::Hex;
+    const std::size_t digits = radix == Radix::Binary ? width : (width + 3) / 4;
+    std::string text = bits.empty() ? std::string(digits, 'x') : lower(formatBits(bits, radix));
+    for (char& c : text)
+        if (c != 'z' && !std::isxdigit(static_cast<unsigned char>(c)))
+            c = 'x'; // u, w, -: $readmem knows x and z only
+    return text;
+}
+
+std::string MemoryImage::memoryFileText(Time t, Radix radix, unsigned wordsPerLine,
+                                        std::string_view timeText) const {
+    if (wordsPerLine == 0)
+        wordsPerLine = 1;
+    std::string out = memoryFileHeader(info_.path, info_.low, info_.high(), info_.width, radix, timeText,
+                                       notRecordedCount(t));
     for (std::size_t w = 0; w < depth(); ++w) {
-        const std::string b = bits(w, t);
-        std::string text = b.empty() ? std::string(digits, 'x') : lower(formatBits(b, radix));
-        for (char& c : text)
-            if (c != 'z' && !std::isxdigit(static_cast<unsigned char>(c)))
-                c = 'x'; // u, w, -: $readmem knows x and z only
-        out += text;
+        out += memoryFileWord(bits(w, t), info_.width, radix);
         out += (w + 1) % wordsPerLine == 0 || w + 1 == depth() ? '\n' : ' ';
     }
     return out;

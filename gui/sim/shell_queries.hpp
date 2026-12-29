@@ -42,6 +42,11 @@ struct NamePlace {
 /// The value of the first of these names that can be read; reply: parseExamineReply. The search ends at the
 /// first place that is a design unit (an entity or module): what is around an instance is not visible inside.
 QString firstValueQuery(const QVector<NamePlace>& places);
+/// The arrays of the design that may be memories, with what is needed to tell; reply: parseMemoryList. Works
+/// for memories that are not in the waveform.
+QString memoryListQuery();
+/// The present values of `count` words of a memory from index `first` on; reply: parseMemoryWords.
+QString memoryWordsQuery(const QString& memory, qint64 first, qint64 count);
 /// Does the command layer take this value for the signal? {"v":1,"ok":true} or the error it would give.
 /// Nothing is changed. Only the size and form of the value are checked, names of enumeration values are not.
 QString checkForceValueQuery(const QString& signal, const QString& value);

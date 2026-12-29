@@ -635,6 +635,8 @@ signals:
     /// The tree changed: rows were moved, grouped, renamed, removed or added. For marking a layout as
     /// modified.
     void structureChanged();
+    /// Rows were added by dropping these signals (`add wave` paths).
+    void signalsDropped(const QStringList& paths);
     /// An edit was refused (message for the status bar or transcript).
     void editRejected(const QString& message);
     void undoStateChanged();

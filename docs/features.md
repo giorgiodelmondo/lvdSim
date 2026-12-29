@@ -37,7 +37,7 @@ Everything lvdsim does, in detail, and what does not work yet. The short version
 - **Datasets and compare**: open saved FST files next to the live run (`ref:/tb/x`), compare signals or whole scopes with a time
   tolerance, difference rows and next/previous difference.
 - **List and Memory windows**: a time-by-signal table (1M rows, CSV export, `add list`); an address/data view of VHDL and Verilog
-  memories at the cursor time or live, with search and `$readmemh` export (`add mem`). The shell can `deposit` into array elements and
+  memories at the cursor time or as they are now (also of millions of words, without recording them), with search and `$readmemh` export (`add mem`). The shell can `deposit` into array elements and
   load a memory with `readmem`.
 - **Coverage**: Simulation > Collect coverage (or `vsim -coverage`) and a Coverage dock with per-instance statement, branch, toggle,
   expression and FSM figures, uncovered lines marked in Source, merge of databases and the HTML report.

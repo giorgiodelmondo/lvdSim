@@ -516,6 +516,10 @@ private:
     void deleteKernelBreakpoint(int id, bool forUser = true);
     /// A command the GUI sent for the user, in the form a script would use.
     void noteCommand(const QString& command);
+    /// `command name name ...`, over several lines when there are many names.
+    void noteNames(const QString& command, const QStringList& names);
+    /// Rows chosen with the mouse, with the command that does the same in the transcript.
+    void addToWaveByUser(const QStringList& names);
     void lineBreakpointAdded(const QString& file, int line, int serial, const QString& json);
     void lineBreakpointsChanged(); ///< show and store the list
     void loadLineBreakpoints(const QStringList& vsimArgs);

@@ -255,7 +255,7 @@ bool DesignFlow::simulateNow(const QString& unit) {
 
 bool DesignFlow::start(const QStringList& words) {
     window_->transcript_->appendNote(
-        "> " + QString::fromStdString(lvd::tools::text::tclCommand("vsim", toStdList(words))));
+        "% " + QString::fromStdString(lvd::tools::text::tclCommand("vsim", toStdList(words))));
     if (!window_->startChosenDesign(words))
         return false;
     const lvd::tools::SimChoices c = lvd::tools::simChoices(toStdList(words));
@@ -433,7 +433,7 @@ void DesignFlow::librariesChanged() {
 
 bool DesignFlow::runPlan(const QString& tool, const QStringList& words) {
     window_->transcript_->appendNote(
-        "> " + QString::fromStdString(lvd::tools::text::tclCommand(tool.toStdString(), toStdList(words))));
+        "% " + QString::fromStdString(lvd::tools::text::tclCommand(tool.toStdString(), toStdList(words))));
     lvd::tools::Context ctx = window_->planContext();
     if (tool == QLatin1String("vmap"))
         ctx = window_->env_.ctx; // only what is written in lvdsim.ini

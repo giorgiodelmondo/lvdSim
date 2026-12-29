@@ -261,7 +261,7 @@ private slots:
         emit in->forces()->releaseAllRequested();
         QVERIFY(settle(w));
         QVERIFY2(in->forces()->forces().isEmpty(), qPrintable(w.transcript()->text().right(600)));
-        QVERIFY(w.transcript()->text().contains("> noforce *"));
+        QVERIFY(w.transcript()->text().contains("% noforce *"));
         QCOMPARE(errorsIn(w), before);
         w.sendCommand("run 20 ns");
         QVERIFY(w.waitUntilIdle());
@@ -1177,7 +1177,7 @@ private slots:
         for (const char* user : {"add wave /clk; puts given\n", "% run 100 ns\n", "% step -over\n",
                                  "breakpoint add 200 ns\n", "% step -delta\n", "restart\n"})
             QVERIFY2(t.contains(user), qPrintable(QString(user) + "\n" + t));
-        QVERIFY2(t.contains(QRegularExpression("> breakpoint delete \\d+")), qPrintable(t));
+        QVERIFY2(t.contains(QRegularExpression("% breakpoint delete \\d+")), qPrintable(t));
     }
 
     void manyObjectsAndALongRun() {

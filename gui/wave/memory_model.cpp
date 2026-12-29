@@ -6,9 +6,11 @@
 #include <QBrush>
 #include <QColor>
 #include <QFontDatabase>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace lvd::gui {
 
@@ -20,6 +22,9 @@ MemoryModel::MemoryModel(QObject* parent)
 void MemoryModel::setStore(std::shared_ptr<const WaveStore> store) {
     beginResetModel();
     image_.reset();
+    live_.reset();
+    blocks_.clear();
+    wanted_.clear();
     store_ = std::move(store);
     highlightTime_.reset();
     highlighted_.clear();
@@ -29,10 +34,108 @@ void MemoryModel::setStore(std::shared_ptr<const WaveStore> store) {
 void MemoryModel::setMemory(std::optional<MemoryInfo> info) {
     beginResetModel();
     image_.reset();
+    live_.reset();
+    blocks_.clear();
+    wanted_.clear();
     if (info && store_)
         image_ = std::make_unique<MemoryImage>(*store_, std::move(*info));
     updateHighlight();
     endResetModel();
+}
+
+void MemoryModel::setLiveMemory(const LiveMemory& memory) {
+    beginResetModel();
+    image_.reset();
+    live_ = memory;
+    blocks_.clear();
+    wanted_.clear();
+    updateHighlight();
+    endResetModel();
+}
+
+QString MemoryModel::memoryPath() const {
+    return live_ ? live_->path : image_ ? QString::fromStdString(image_->info().path) : QString();
+}
+
+std::size_t MemoryModel::depth() const noexcept {
+    return live_ ? live_->depth() : image_ ? image_->depth() : 0;
+}
+
+std::int64_t MemoryModel::low() const noexcept {
+    return live_ ? live_->low() : image_ ? image_->info().low : 0;
+}
+
+std::uint32_t MemoryModel::wordWidth() const noexcept {
+    return live_ ? live_->width : image_ ? image_->info().width : 1;
+}
+
+const MemoryModel::Block* MemoryModel::liveBlock(std::size_t word) const {
+    const std::size_t number = word / kBlockWords;
+    Block& b = blocks_[number];
+    b.used = true;
+    if (!b.fresh && !b.asked && wanted_.insert(number).second && wanted_.size() == 1)
+        QTimer::singleShot(0, this, [self = const_cast<MemoryModel*>(this)] { self->askForWords(); });
+    return &b;
+}
+
+void MemoryModel::askForWords() {
+    const std::set<std::size_t> wanted = std::exchange(wanted_, {});
+    if (!live_)
+        return;
+    for (auto it = wanted.begin(); it != wanted.end();) {
+        const std::size_t first = *it;
+        std::size_t end = first;
+        while (it != wanted.end() && *it == end) {
+            blocks_[end].asked = true;
+            ++end;
+            ++it;
+        }
+        emit wordsWanted(first * kBlockWords, std::min(depth(), end * kBlockWords) - first * kBlockWords);
+    }
+}
+
+void MemoryModel::setLiveWords(std::size_t first, const std::vector<std::string>& words) {
+    if (!live_ || first % kBlockWords != 0 || words.empty())
+        return;
+    for (std::size_t at = 0; at < words.size(); at += kBlockWords) {
+        Block& b = blocks_[(first + at) / kBlockWords];
+        const std::vector<std::string> now(
+            words.begin() + static_cast<std::ptrdiff_t>(at),
+            words.begin() + static_cast<std::ptrdiff_t>(std::min(words.size(), at + kBlockWords)));
+        if (b.words.size() == now.size())
+            for (std::size_t i = 0; i < now.size(); ++i)
+                if (b.words[i] != now[i])
+                    highlighted_.push_back(first + at + i);
+        b.words = now;
+        b.fresh = true;
+        b.asked = false;
+    }
+    std::sort(highlighted_.begin(), highlighted_.end());
+    highlighted_.erase(std::unique(highlighted_.begin(), highlighted_.end()), highlighted_.end());
+    allChanged();
+}
+
+void MemoryModel::liveOutdated() {
+    if (!live_)
+        return;
+    // What was read stays for comparing; after a long way through a large memory only what is still in use.
+    constexpr std::size_t kKeep = 64;
+    const bool many = blocks_.size() > kKeep;
+    std::erase_if(blocks_,
+                  [many](const auto& b) { return b.second.words.empty() || (many && !b.second.used); });
+    for (auto& [number, b] : blocks_)
+        b.fresh = b.asked = b.used = false;
+    highlighted_.clear();
+    allChanged();
+}
+
+std::optional<std::string> MemoryModel::liveBits(std::size_t word) const {
+    if (!live_ || word >= depth())
+        return std::nullopt;
+    const Block* b = liveBlock(word);
+    if (b->words.size() <= word % kBlockWords)
+        return std::nullopt;
+    return b->words[word % kBlockWords];
 }
 
 void MemoryModel::refresh() {
@@ -47,6 +150,8 @@ void MemoryModel::setTime(Time t) {
     if (t == time_)
         return;
     time_ = t;
+    if (live_)
+        return; // its words and marks come with setLiveWords()
     updateHighlight();
     allChanged();
 }
@@ -94,44 +199,53 @@ void MemoryModel::allChanged() {
 }
 
 int MemoryModel::rowCount(const QModelIndex& parent) const {
-    if (parent.isValid() || !image_)
+    if (parent.isValid() || !hasMemory())
         return 0;
-    return static_cast<int>((image_->depth() + static_cast<std::size_t>(wordsPerLine_) - 1) /
+    return static_cast<int>((depth() + static_cast<std::size_t>(wordsPerLine_) - 1) /
                             static_cast<std::size_t>(wordsPerLine_));
 }
 
 int MemoryModel::columnCount(const QModelIndex& parent) const {
-    if (parent.isValid() || !image_)
+    if (parent.isValid() || !hasMemory())
         return 0;
-    return static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(wordsPerLine_), image_->depth()));
+    return static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(wordsPerLine_), depth()));
 }
 
 int MemoryModel::wordAt(const QModelIndex& index) const {
-    if (!index.isValid() || !image_)
+    if (!index.isValid() || !hasMemory())
         return -1;
     const std::size_t w = static_cast<std::size_t>(index.row()) * static_cast<std::size_t>(wordsPerLine_) +
                           static_cast<std::size_t>(index.column());
-    return w < image_->depth() ? static_cast<int>(w) : -1;
+    return w < depth() ? static_cast<int>(w) : -1;
 }
 
 QModelIndex MemoryModel::indexOfWord(std::size_t word) const {
-    if (!image_ || word >= image_->depth())
+    if (!hasMemory() || word >= depth())
         return {};
     const auto per = static_cast<std::size_t>(wordsPerLine_);
     return index(static_cast<int>(word / per), static_cast<int>(word % per));
 }
 
 QString MemoryModel::addressText(std::size_t word) const {
-    if (!image_)
+    if (!hasMemory())
         return {};
-    const MemoryInfo& m = image_->info();
-    const std::int64_t widest = std::max(std::abs(m.low), std::abs(m.high()));
+    const std::int64_t widest = std::max(std::abs(low()), std::abs(high()));
     const int digits = static_cast<int>(formatAddress(widest, addressRadix_).size());
     return QString::fromStdString(
-        formatAddress(m.low + static_cast<std::int64_t>(word), addressRadix_, digits));
+        formatAddress(low() + static_cast<std::int64_t>(word), addressRadix_, digits));
 }
 
 QString MemoryModel::valueText(std::size_t word) const {
+    if (live_) {
+        if (word >= depth())
+            return {};
+        const std::optional<std::string> bits = liveBits(word);
+        if (!bits) // as wide as a value, so that the columns do not jump
+            return QString(
+                static_cast<qsizetype>(formatBits(std::string(live_->width, '0'), dataRadix_).size()),
+                QLatin1Char('.'));
+        return bits->empty() ? QStringLiteral("-") : QString::fromStdString(formatBits(*bits, dataRadix_));
+    }
     if (!image_ || word >= image_->depth())
         return {};
     if (image_->wordSignal(word) == nullptr)
@@ -139,11 +253,41 @@ QString MemoryModel::valueText(std::size_t word) const {
     return QString::fromStdString(image_->format(word, time_, dataRadix_));
 }
 
+QVariant MemoryModel::liveData(std::size_t word, int role) const {
+    const bool changed = std::binary_search(highlighted_.begin(), highlighted_.end(), word);
+    switch (role) {
+    case Qt::DisplayRole:
+        return valueText(word);
+    case Qt::TextAlignmentRole:
+        return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
+    case Qt::FontRole:
+        return QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    case Qt::BackgroundRole:
+        return changed ? QVariant(QBrush(QColor(255, 214, 102))) : QVariant();
+    case Qt::ForegroundRole:
+        return changed ? QVariant(QBrush(QColor(20, 20, 20))) : QVariant();
+    case kWordRole:
+        return static_cast<int>(word);
+    case kWrittenRole:
+        return changed;
+    case Qt::ToolTipRole:
+        return QStringLiteral("%1(%2) = %3")
+                   .arg(live_->shellPath)
+                   .arg(low() + static_cast<std::int64_t>(word))
+                   .arg(valueText(word)) +
+               (changed ? tr("\nchanged since the pause before") : QString());
+    default:
+        return {};
+    }
+}
+
 QVariant MemoryModel::data(const QModelIndex& index, int role) const {
     const int w = wordAt(index);
     if (w < 0)
         return role == kWordRole ? QVariant(-1) : QVariant();
     const auto word = static_cast<std::size_t>(w);
+    if (live_)
+        return liveData(word, role);
     const bool written = std::binary_search(highlighted_.begin(), highlighted_.end(), word);
     switch (role) {
     case Qt::DisplayRole:
@@ -192,7 +336,7 @@ QVariant MemoryModel::data(const QModelIndex& index, int role) const {
 }
 
 QVariant MemoryModel::headerData(int section, Qt::Orientation orientation, int role) const {
-    if (!image_)
+    if (!hasMemory())
         return {};
     if (role == Qt::FontRole)
         return QFontDatabase::systemFont(QFontDatabase::FixedFont);

@@ -3,6 +3,8 @@
 #include "app/objects_pane.hpp"
 #include "app/sim_window.hpp"
 #include "app/transcript_widget.hpp"
+#include "nvc_test_design.hpp"
+#include "sim/parsers/memory_replies.hpp"
 #include "wave/memory_model.hpp"
 #include "wave/memory_window.hpp"
 #include "wave/wave_widget.hpp"
@@ -19,6 +21,7 @@
 #include <QSpinBox>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -449,7 +452,226 @@ private slots:
         w.stopSimulation();
     }
 
-    void withoutRecordingTheWindowExplainsWhy() {
+    // ---- memories that are not in the waveform --------------------------------------------------------
+
+    void theListOfMemoriesIsUnderstood() {
+        const auto entry = [](const char* path, const char* type, int width, const char* ranges,
+                              const char* more = "") {
+            return QStringLiteral(
+                       R"({"object":{"name":"x","path":"%1","kind":"signal","type":"%2","width":%3,"ranges":[%4]}%5})")
+                .arg(path, type, QString::number(width), ranges, more);
+        };
+        const QStringList all = {
+            entry("/v/a", "logic [7:0] [0:15]", 128, R"("0:15","7:0")"),
+            entry("/v/packed", "logic [3:0] [7:0]", 32, R"("3:0","7:0")"),
+            entry("/v/pm", "logic [3:0] [7:0] [0:3]", 128, R"("0:3","3:0","7:0")"),
+            entry("/v/im", "int [0:3]", 128, R"("0:3")"),
+            entry("/v/two", "logic [7:0] [0:1] [5:2]", 64, R"("0:1","5:2","7:0")"),
+            entry("/v/big", "logic [7:0] [0:999] [0:1]", 16000, R"("0:999","0:1","7:0")"),
+            entry("/v/r", "real [0:2]", 192, R"("0:2")"),
+            entry("/h/r", "RAM_T", 64, R"("7 downto 0","7 downto 0")", R"(,"depth":1,"integer":false)"),
+            entry("/h/i", "INT_T", 4, R"("2 to 5")", R"(,"depth":1,"integer":true)"),
+            entry("/pkg/m", "RAM_T", 32, R"("0 to 3","7 downto 0")", R"(,"depth":1,"integer":false)"),
+        };
+        const auto r = parseMemoryList(R"({"v":1,"memories":[)" + all.join(',') + "]}", {"tb", "pkg"});
+        QVERIFY(r.ok());
+        QStringList got;
+        for (const LiveMemory& m : r.value())
+            got << QStringLiteral("%1 %2 %3:%4 %5")
+                       .arg(m.path, m.shellPath)
+                       .arg(m.left)
+                       .arg(m.right)
+                       .arg(m.width);
+        const QStringList wanted = {
+            "pkg.m /pkg/m 0:3 8",   "tb.h.i /h/i 2:5 32",          "tb.h.r /h/r 7:0 8",
+            "tb.v.a /v/a 0:15 8",   "tb.v.big /v/big 0:999 16",    "tb.v.im /v/im 0:3 32",
+            "tb.v.pm /v/pm 0:3 32", "tb.v.two(0) /v/two(0) 5:2 8", "tb.v.two(1) /v/two(1) 5:2 8"};
+        QCOMPARE(got, wanted);
+        QVERIFY(!parseMemoryList(R"({"v":1,"error":"no"})", {}).ok());
+
+        const auto w = parseMemoryWords(R"({"v":1,"words":["0101","-2","","01x1"]})", 4);
+        QVERIFY(w.ok());
+        QCOMPARE(w.value(), (std::vector<std::string>{"0101", "1110", "", "01X1"}));
+    }
+
+    void wordsOfALiveMemoryAreReadWhenTheyAreSeen() {
+        Ram r;
+        MemoryWindow w;
+        w.resize(700, 500);
+        // A memory of 1 M words that answers later, as the simulator does.
+        unsigned add = 0;
+        bool running = false;
+        std::size_t most = 0;
+        std::vector<std::size_t> asked;
+        w.setLiveReader([&](const LiveMemory& m, std::size_t first, std::size_t count,
+                            std::function<void(const LiveWords&)> done) {
+            if (running)
+                return false;
+            asked.push_back(first);
+            most = std::max(most, count);
+            std::vector<std::string> words;
+            for (std::size_t i = first; i < first + count; ++i)
+                words.push_back(i == 900000
+                                    ? std::string(8, '1')
+                                    : bitsOf(static_cast<unsigned>(i % 100) + (i == 3 ? add : 0), m.width));
+            QTimer::singleShot(0, &w, [done, words] { done(words); });
+            return true;
+        });
+        w.clearLiveMemories(MemoryWindow::LiveState::Waiting);
+        w.setStore(r.st);
+        w.show();
+        AddMemRequest request;
+        request.paths = {"/big"};
+        QString error;
+        QVERIFY(w.applyRequest(request, &error)); // waits for the list
+        QVERIFY(w.requestWaiting());
+        LiveMemory big{"t.big", "/big", 0, (1 << 20) - 1, 8};
+        LiveMemory known{"t.mem", "/mem", 0, 15, 8}; // recorded: not listed twice
+        w.setLiveMemories({big, known});
+        QCOMPARE(w.memoryPaths(), QStringList({"t.big", "t.imem", "t.mem"}));
+        QCOMPARE(w.currentMemory(), QString("t.big"));
+        QVERIFY(!w.requestWaiting());
+        MemoryModel* m = w.model();
+        QCOMPARE(m->rowCount(), (1 << 20) / 8);
+        QCOMPARE(m->valueText(17), QString("..")); // not there yet
+        QTRY_COMPARE(m->valueText(17), QString("11"));
+        QTest::qWait(50);
+        QVERIFY2(most * asked.size() < 4096, "only what is on view is read");
+        QVERIFY(!w.findChild<QComboBox*>("timeBox")->isEnabled());
+        QVERIFY(!w.stepWrite(1));
+        QVERIFY(w.goToAddress("FFFFF"));
+        QTRY_COMPARE(m->valueText((1 << 20) - 1), QString::number(((1 << 20) - 1) % 100, 16).toUpper());
+
+        // The simulation went on: what is on view is read again, changes are marked.
+        QVERIFY(w.goToAddress("0"));
+        QTRY_COMPARE(m->valueText(3), QString("03"));
+        QVERIFY(m->highlightedWords().empty());
+        add = 7;
+        w.liveValuesOutdated();
+        QTRY_COMPARE(m->valueText(3), QString("0A"));
+        QCOMPARE(m->highlightedWords(), std::vector<std::size_t>{3});
+
+        // Find goes through the memory piece by piece, in both directions and around the end.
+        QVERIFY(w.findValue("FF", 1));
+        QTRY_VERIFY(!w.scanning());
+        QVERIFY2(w.statusText().contains("Found FF at address DBBA0"), qPrintable(w.statusText()));
+        QCOMPARE(w.selectedWords(), std::vector<std::size_t>{900000});
+        QVERIFY(w.findValue("05", -1));
+        QTRY_VERIFY(!w.scanning());
+        QCOMPARE(w.selectedWords(), std::vector<std::size_t>{899905});
+        QVERIFY(w.goToAddress("FFFFF"));
+        QVERIFY(w.findValue("05", 1));
+        QTRY_VERIFY(!w.scanning());
+        QVERIFY(w.statusText().contains("wrapped"));
+        QCOMPARE(w.selectedWords(), std::vector<std::size_t>{5});
+        QVERIFY(w.findValue("FE", 1));
+        QTRY_VERIFY(!w.scanning());
+        QVERIFY(w.statusText().contains("no word is FE"));
+
+        // A run in the middle ends the search; another memory, too.
+        QVERIFY(w.findValue("FE", 1));
+        running = true;
+        QTRY_VERIFY(!w.scanning());
+        QVERIFY(w.statusText().contains("Not while the simulation runs"));
+        running = false;
+        QVERIFY(w.findValue("FE", 1));
+        QVERIFY(w.showMemory("t.mem"));
+        QVERIFY(!w.scanning());
+        QVERIFY(w.findChild<QComboBox*>("timeBox")->isEnabled());
+
+        // The simulation ends: only the recorded ones stay.
+        w.clearLiveMemories(MemoryWindow::LiveState::None);
+        QCOMPARE(w.memoryPaths(), QStringList({"t.imem", "t.mem"}));
+        QCOMPARE(w.currentMemory(), QString("t.mem"));
+    }
+
+    void aLiveMemoryIsSavedLikeARecordedOne() {
+        Ram r;
+        MemoryWindow recorded, live;
+        recorded.setStore(r.st);
+        QVERIFY(recorded.showMemory("t.mem"));
+        live.setStore(std::make_shared<WaveStore>());
+        live.setLiveReader([&](const LiveMemory&, std::size_t first, std::size_t count,
+                               std::function<void(const LiveWords&)> done) {
+            std::vector<std::string> words;
+            for (std::size_t i = first; i < first + count; ++i)
+                words.push_back(bitsOf(r.values[i], 8));
+            QTimer::singleShot(0, &live, [done, words] { done(words); });
+            return true;
+        });
+        live.setLiveMemories({{"t.mem", "/mem", 0, 15, 8}});
+        QTemporaryDir dir;
+        const auto linesOf = [](const QString& path) {
+            QFile f(path);
+            QStringList lines = f.open(QIODevice::ReadOnly | QIODevice::Text)
+                                    ? QString::fromUtf8(f.readAll()).split('\n')
+                                    : QStringList();
+            lines.removeIf([](const QString& l) { return l.startsWith("// t.mem"); }); // the times differ
+            return lines;
+        };
+        for (const char* name : {"a.mem", "a.memb"}) {
+            QVERIFY(recorded.saveMemoryFile(dir.filePath(QString("r_") + name)));
+            QVERIFY(live.saveMemoryFile(dir.filePath(QString("l_") + name)));
+            QTRY_VERIFY(!live.scanning());
+            QVERIFY(live.statusText().contains("Saved"));
+            const QStringList lines = linesOf(dir.filePath(QString("l_") + name));
+            QVERIFY(lines.size() > 3);
+            QCOMPARE(lines, linesOf(dir.filePath(QString("r_") + name)));
+        }
+    }
+
+    void aMemoryThatIsNotRecordedIsShown() {
+        Design d;
+        if (!d.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY2(d.prepare(), "could not analyse the test design");
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
+        w.setDialogsEnabled(false);
+        QVERIFY(w.startSimulation(
+            {"-do", "add mem -dataradix unsigned -wordsperline 4 /t/mem; run 100 ns", "work.t"}));
+        QVERIFY(w.waitUntilIdle());
+        MemoryWindow* mw = w.memory();
+        QTRY_COMPARE(mw->memoryPaths(), QStringList({"t.imem", "t.mem"}));
+        QCOMPARE(mw->currentMemory(), QString("t.mem"));
+        MemoryModel* m = mw->model();
+        QVERIFY(m->liveMemory() != nullptr);
+        QCOMPARE(m->wordsPerLine(), 4);
+        m->valueText(9);
+        QTRY_COMPARE(m->valueText(9), QString("28"));
+        QCOMPARE(m->valueText(10), QString("0"));
+
+        // Read again at the next pause.
+        w.sendCommand("run 50 ns");
+        QVERIFY(w.waitUntilIdle());
+        QTRY_COMPARE(m->valueText(14), QString("43"));
+        QCOMPARE(m->highlightedWords(), (std::vector<std::size_t>{10, 11, 12, 13, 14}));
+
+        // Integers, also by the path the simulator uses.
+        w.sendCommand("add mem -dataradix signed /imem");
+        QVERIFY(w.waitUntilIdle());
+        QCOMPARE(mw->currentMemory(), QString("t.imem"));
+        m->valueText(7);
+        QTRY_COMPARE(m->valueText(7), QString("7"));
+        QVERIFY(mw->findValue("14", 1));
+        QTRY_VERIFY(!mw->scanning());
+        QCOMPARE(mw->selectedWords(), std::vector<std::size_t>{6});
+
+        w.sendCommand("add mem /t/clk");
+        QVERIFY(w.waitUntilIdle());
+        QVERIFY(w.transcript()->text().contains("** add mem: no memory /t/clk"));
+        QVERIFY(!w.transcript()->text().contains("lvdsim_quiet"));
+
+        // Back at time zero after a restart.
+        QVERIFY(mw->showMemory("/mem"));
+        w.restartSimulation();
+        QVERIFY(w.waitUntilIdle());
+        m->valueText(9);
+        QTRY_COMPARE(m->valueText(9), QString("0"));
+        w.stopSimulation();
+        QVERIFY(mw->memoryPaths().isEmpty());
+    }
+
+    void whatTheMouseDoesIsInTheTranscriptAsACommand() {
         Design d;
         if (!d.found)
             QSKIP("nvc not found (set LVDSIM_NVC)");
@@ -458,12 +680,87 @@ private slots:
         w.setDialogsEnabled(false);
         QVERIFY(w.startSimulation({"-do", "run 20 ns", "work.t"}));
         QVERIFY(w.waitUntilIdle());
-        QVERIFY(w.memory()->memoryPaths().isEmpty());
-        w.showMemoryDock();
-        QVERIFY(!w.memory()->findChild<QLabel*>("memoryHint")->isHidden());
-        w.sendCommand("add mem /t/mem");
+        emit w.objects()->addToWave({"t.clk"});
+        emit w.objects()->addToList({"t.clk"});
+        emit w.objects()->openMemory("/mem");
+        emit w.wave()->signalsDropped({"/t/clk"});
+        w.restartSimulation();
         QVERIFY(w.waitUntilIdle());
-        QVERIFY(w.transcript()->text().contains("no memories are recorded"));
+        const QStringList lines = w.transcript()->text().split('\n');
+        QCOMPARE(lines.count("% add wave /t/clk"), 2);
+        QCOMPARE(lines.count("% add list /t/clk"), 1);
+        QCOMPARE(lines.count("% add mem /mem"), 1);
+        QCOMPARE(lines.count("% restart"), 1);
+        QCOMPARE(w.memory()->currentMemory(), QString("t.mem"));
+
+        // The same commands typed do the same, and stand there once.
+        const auto rows = w.wave()->rowCount();
+        w.sendCommand("add wave /t/clk");
+        QVERIFY(w.waitUntilIdle());
+        QCOMPARE(w.wave()->rowCount(), rows + 1);
+        QCOMPARE(w.transcript()->text().split('\n').count("% add wave /t/clk"), 3);
+
+        // Many signals: several lines, and not without end.
+        QStringList many;
+        for (int i = 0; i < 250; ++i)
+            many << QStringLiteral("t.mem[%1]").arg(i);
+        emit w.wave()->signalsDropped(many);
+        const QStringList after = w.transcript()->text().split('\n');
+        QCOMPARE(after.filter("% add wave {t.mem[").size(), 10);
+        QVERIFY(w.transcript()->text().contains("and 150 more signal(s)"));
+        w.stopSimulation();
+    }
+
+    void verilogMemoriesOfEveryForm() {
+        lvd::gui::testing::AnalysedDesign d;
+        if (!d.nvc.found)
+            QSKIP("nvc not found (set LVDSIM_NVC)");
+        QVERIFY2(d.prepare(R"(
+module sub; reg [7:0] deep [0:2000000]; initial deep[1999999] = 8'ha5; endmodule
+module t;
+  reg [15:0] a [7:0]; integer im [0:3]; reg [7:0] two [0:1][0:3]; reg [7:0] plain; reg [3:0] tiny [1:4];
+  sub u();
+  initial begin a[5] = 16'h1234; im[2] = -5; two[1][2] = 8'h77; tiny[4] = 4'bx01z; plain = 1; end
+endmodule
+)",
+                           "t.v"),
+                 "could not analyse the test design");
+        SimWindow w(d.environment(), d.dir.path() + "/s.ini");
+        w.setDialogsEnabled(false);
+        QVERIFY(w.startSimulation({"-lvdarrays", "-do", "run 1 ns", "work.t"}));
+        QVERIFY(w.waitUntilIdle());
+        MemoryWindow* mw = w.memory();
+        // Recorded: all but the large one, so that the window stays quick.
+        QVERIFY(!mw->memoryPaths().isEmpty());
+        QVERIFY(mw->memoryPaths().filter("deep").isEmpty());
+        w.showMemoryDock("/u/deep");
+        QVERIFY(w.waitUntilIdle());
+        QTRY_VERIFY(mw->currentMemory().endsWith("u.deep"));
+        QVERIFY(mw->model()->liveMemory() != nullptr);
+        mw->model()->valueText(1999999);
+        QTRY_COMPARE(mw->model()->valueText(1999999), QString("A5"));
+        w.stopSimulation();
+
+        // Not recorded at all
+        QVERIFY(w.startSimulation({"-do", "run 1 ns", "work.t"}));
+        QVERIFY(w.waitUntilIdle());
+        w.showMemoryDock();
+        QTRY_COMPARE(mw->memoryPaths().size(), 6);
+        const auto word = [&](const char* path, int number) {
+            if (!mw->showMemory(path) || mw->model()->liveMemory() == nullptr)
+                return QStringLiteral("not there");
+            mw->model()->valueText(static_cast<std::size_t>(number));
+            w.waitUntilIdle();
+            QTest::qWait(20);
+            w.waitUntilIdle();
+            return mw->model()->valueText(static_cast<std::size_t>(number));
+        };
+        QCOMPARE(word("/a", 5), QString("1234"));
+        QCOMPARE(word("/im", 2), QString("FFFFFFFB"));
+        QCOMPARE(word("/two(1)", 2), QString("77"));
+        QCOMPARE(word("/tiny", 3), QString("X"));
+        mw->setDataRadix(Radix::Binary);
+        QCOMPARE(word("/tiny", 3), QString("X01Z"));
         w.stopSimulation();
     }
 };

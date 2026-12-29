@@ -421,28 +421,35 @@ signals from the Objects pane opens the **List** dock (a tab next to Source, hid
 ![The Memory dock: a 256 x 16 RAM at 300 ns, the word written last (295 ns) marked, words never written in grey](images/memory_window.png)
 
 Memories are arrays of words: `type ram_t is array (0 to 1023) of std_logic_vector(7 downto 0)`, arrays of integers, the rows of an
-array of arrays. They are **not recorded by default**, because the simulator writes every word of an array each time one word changes.
-Turn on **Simulation > Record memories (arrays)** (kept in the settings; it takes effect at the next start or restart), or give
-`-lvdarrays` to `vsim` / `lvdsim-gui`. Then:
+array of arrays, Verilog memories (`reg [7:0] mem [0:1023]`).
+
+The window shows **what a memory holds now** without any preparation: whenever the simulation waits, the words on view are read from the
+simulator, also from memories of millions of words. Words that changed since the pause before are marked. While a run is going the grid
+keeps the values of the last pause.
+
+The **history** of a memory needs a recording, which is off by default because the simulator writes every word of an array each time one
+word changes. Turn on **Simulation > Record memories (arrays)** (kept in the settings; it takes effect at the next start or restart), or
+give `-lvdarrays` to `vsim` / `lvdsim-gui`. Memories of more than 65536 words are left out (`-lvdarraylimit N` changes that); the window
+reads those from the simulator as before.
 
 - `add mem /tb/dut/mem` (options `-wordsperline N`, `-addressradix r`, `-dataradix r`), **View > Memory**, `view memory`, or right
-  click the memory in the Objects pane > **Open in Memory window** shows the **Memory** dock (a tab next to Source). In the Objects
+  click the memory in the Objects pane > **Add to Memory** shows the **Memory** dock (a tab next to Source). In the Objects
   pane the words of a memory are grouped under one collapsed item of type `memory` (`256 x 16`).
 - The list at the top has every memory of the design; the grid shows the selected one, a line per *Words/line* words, the address in
   the *Address* radix on the left, the values in the *Data* radix.
-- The memory shown in the dock is recorded from the moment it is opened (all its words); `log /tb/dut/mem` or `add mem` in the script before
+- With recording on, the memory shown in the dock is recorded from the moment it is opened (all its words); `log /tb/dut/mem` or `add mem` in the script before
   `run` gives it from time 0. Before that the words show `-` at the wave cursor.
-- **Time travel**: *latest* shows the end of the recorded data and follows the run; *at wave cursor* shows the memory at the active
+- **Time travel** (recorded memories): *latest* shows the end of the recorded data and follows the run; *at wave cursor* shows the memory at the active
   wave cursor, so moving the cursor (or clicking a row in the List window) goes back through everything recorded. The two arrow buttons
   jump the cursor to the previous or next write to the memory.
-- The words written at the last write at or before the shown time are marked; words never written up to then are grey. The tooltip of a
+- In a recorded memory the words written at the last write at or before the shown time are marked; words never written up to then are grey. The tooltip of a
   word gives its last write time and the number of writes.
 - **Go to address** takes an address in the address radix or with a prefix (`0x1F`, `16#1F#`, `x"1F"`, `0b101`); **Find value** looks
-  for a value in the data radix (`?` matches any digit), from the selected word, wrapping at the end.
+  for a value in the data radix (`?` matches any digit), from the selected word, wrapping at the end. In a
+  memory that is read from the simulator the status line shows how far the search is (about half a minute for 8 million words); a run ends it.
 - **Save...** writes the memory as shown to a file that `$readmemh` reads (`$readmemb` for names ending in `.bin` or `.memb`); unknown
   digits are written as `x`. The context menu adds the selected words to the wave window or copies them.
-- Verilog memories (`reg [7:0] mem [0:1023]`) are not in the waveform yet, and loading or changing memory contents from the GUI needs
-  simulator support that does not exist yet.
+- Memory contents cannot be changed in the window; the shell has `deposit` and `readmem`.
 
 ### A waveform file without a simulation
 

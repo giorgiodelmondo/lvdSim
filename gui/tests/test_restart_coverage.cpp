@@ -103,7 +103,7 @@ private slots:
         w.restartSimulation();
         QVERIFY(w.waitUntilIdle());
         QCOMPARE(started.count(), 2);
-        QVERIFY(w.transcript()->text().contains("new simulator process"));
+        QVERIFY(w.transcript()->text().contains("% restart\n# New simulator process"));
     }
 
     void refreshCoverageDuringTheSession() {

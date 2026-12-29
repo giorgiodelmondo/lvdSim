@@ -315,8 +315,8 @@ TEST_CASE("vsim batch run with a command string") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.calls.size() == 1);
-    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "/x/lvdcompat.tcl",
-                                    "/tmp/t/lvdsim_vsim_do.tcl"});
+    REQUIRE(p.calls[0].args ==
+            Args{"--work=work:work", "-e", "top", "--do", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     // The commands go into a script of their own, run through `do` (results printed as at the prompt).
     REQUIRE(p.files.size() == 2);
     REQUIRE(p.files[0].path == "/tmp/t/lvdsim_vsim_cmds.do");
@@ -397,8 +397,8 @@ TEST_CASE("vsim generic overrides joined to the option") {
         auto p = e({"-gBUG=1", "-GMODE=fast"});
         REQUIRE(p.ok());
         REQUIRE(p.warnings.empty()); // not an unsupported option any more
-        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--generic-default=*.BUG=1",
-                                        "-g*.MODE=fast", "tb", "-i"});
+        REQUIRE(p.calls[0].args ==
+                Args{"--work=work:work", "-e", "--generic-default=*.BUG=1", "-g*.MODE=fast", "tb", "-i"});
     }
     SECTION("-gui is still the GUI option, not a generic") {
         auto p = planVsim({"-gui", "tb"}, c);
@@ -513,8 +513,8 @@ TEST_CASE("vsim switches timing checks off and writes a log") {
     REQUIRE(p.ok());
     REQUIRE(p.warnings.empty());
     REQUIRE(p.logFile == "run.log");
-    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--no-timing-checks",
-                                    "--generic-default=*.W=1", "top", "-i"});
+    REQUIRE(p.calls[0].args ==
+            Args{"--work=work:work", "-e", "--no-timing-checks", "--generic-default=*.W=1", "top", "-i"});
 
     auto gui = planVsim({"-l", "run.log", "top"}, makeCtx()); // the GUI has its own transcript
     REQUIRE(gui.ok());
@@ -602,8 +602,8 @@ TEST_CASE("vsim without -c is a GUI session") {
         REQUIRE(p.ok());
         REQUIRE(p.gui);
         REQUIRE(p.calls.size() == 1);
-        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--generic-default=*.N=4",
-                                        "top", "-i", "--format=live", "--wave=/tmp/s/live.lvw"});
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--generic-default=*.N=4", "top", "-i",
+                                        "--format=live", "--wave=/tmp/s/live.lvw"});
         REQUIRE(p.startupScripts == Args{"/x/lvdcompat.tcl"});
         REQUIRE(p.startupDo == "/tmp/t/lvdsim_vsim_cmds.do"); // run with `do` by the GUI
         REQUIRE(p.files.size() == 1);                         // the GUI writes the temporary script
@@ -633,9 +633,8 @@ TEST_CASE("the lvdlive option writes the live stream in batch mode") {
 TEST_CASE("the lvdarrays option puts memories into the waveform") {
     auto p = planVsim({"-c", "-lvdlive", "run.lvw", "-lvdarrays", "-do", "run 1 ns", "top"}, makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--dump-arrays",
-                                    "--format=live", "--wave=run.lvw", "/x/lvdcompat.tcl",
-                                    "/tmp/t/lvdsim_vsim_do.tcl"});
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--dump-arrays", "--format=live",
+                                    "--wave=run.lvw", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     REQUIRE(p.warnings.empty());
 
     SECTION("in GUI mode it goes with the live stream") {
@@ -643,8 +642,21 @@ TEST_CASE("the lvdarrays option puts memories into the waveform") {
         c.guiWaveFile = "live.lvw";
         auto g = planVsim({"-lvdarrays", "top"}, c);
         REQUIRE(g.ok());
-        REQUIRE(g.calls[0].args == Args{"--work=work:work", "-e", "top", "-i", "--dump-arrays",
+        REQUIRE(g.calls[0].args == Args{"--work=work:work", "-e", "top", "-i", "--dump-arrays=65536",
                                         "--format=live", "--wave=live.lvw"});
+    }
+    SECTION("the limit can be chosen") {
+        Context c = makeCtx();
+        c.guiWaveFile = "live.lvw";
+        auto g = planVsim({"-lvdarrays", "-lvdarraylimit", "1000000", "top"}, c);
+        REQUIRE(g.ok());
+        REQUIRE(g.calls[0].args[4] == "--dump-arrays=1000000");
+        auto b =
+            planVsim({"-c", "-lvdlive", "r.lvw", "-lvdarrays", "-lvdarraylimit", "16", "top"}, makeCtx());
+        REQUIRE(b.ok());
+        REQUIRE(std::count(b.calls[0].args.begin(), b.calls[0].args.end(), "--dump-arrays=16") == 1);
+        for (const char* wrong : {"0", "-3", "many", "12345678901"})
+            REQUIRE_FALSE(planVsim({"-lvdarrays", "-lvdarraylimit", wrong, "top"}, c).ok());
     }
     SECTION("without a waveform it only warns") {
         auto b = planVsim({"-c", "-lvdarrays", "top"}, makeCtx());
@@ -658,8 +670,8 @@ TEST_CASE("the lvdarrays option puts memories into the waveform") {
 TEST_CASE("the lvdlog option chooses what is recorded from the start") {
     auto p = planVsim({"-c", "-lvdwave", "run.fst", "-lvdlog", "none", "-do", "run 1 ns", "top"}, makeCtx());
     REQUIRE(p.ok());
-    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--log=none",
-                                    "--wave=run.fst", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
+    REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "top", "--do", "--log=none", "--wave=run.fst",
+                                    "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     REQUIRE(p.warnings.empty());
 
     const auto hasLog = [](const Plan& plan) {
@@ -688,8 +700,8 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
         REQUIRE(p.ok());
         REQUIRE(p.warnings.empty());
         REQUIRE(p.coverageFile == "top_tb.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top_tb.ncdb",
-                                        "Top_TB", "--do", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top_tb.ncdb", "Top_TB",
+                                        "--do", "/x/lvdcompat.tcl", "/tmp/t/lvdsim_vsim_do.tcl"});
     }
     SECTION("-lvdcover selects kinds by word or letter, -lvdcoverfile names the database") {
         auto p = planVsim(
@@ -697,9 +709,9 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
             makeCtx());
         REQUIRE(p.ok());
         REQUIRE(p.coverageFile == "out/run1.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e",
-                                        "--cover=statement,branch,toggle", "--cover-file=out/run1.ncdb",
-                                        "--generic-default=*.N=1", "top", "-i"});
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", "--cover=statement,branch,toggle",
+                                        "--cover-file=out/run1.ncdb", "--generic-default=*.N=1", "top",
+                                        "-i"});
         auto w = planVsim({"-c", "-coverage", "-lvdcover=fsm,expression", "top"}, makeCtx());
         REQUIRE(w.calls[0].args[2] == "--cover=expression,fsm-state");
         auto ce = planVsim({"-c", "-coverage", "-lvdcover", "cf", "top"}, makeCtx());
@@ -724,8 +736,8 @@ TEST_CASE("vsim coverage options enable collection at the elaboration") {
         auto p = planVsim({"-coverage", "top", "glbl"}, c);
         REQUIRE(p.ok());
         REQUIRE(p.coverageFile == "top.ncdb");
-        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top.ncdb",
-                                        "top", "glbl", "-i", "--format=live", "--wave=live.lvw"});
+        REQUIRE(p.calls[0].args == Args{"--work=work:work", "-e", all, "--cover-file=top.ncdb", "top", "glbl",
+                                        "-i", "--format=live", "--wave=live.lvw"});
         auto cli =
             planVsim({"-coverage", "-lvdcover", "s", "top"}, makeCtx()); // handed on to the GUI unchanged
         REQUIRE(cli.guiArgs == Args{"-coverage", "-lvdcover", "s", "top"});

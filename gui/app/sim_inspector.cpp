@@ -15,8 +15,10 @@
 #include "app/source_pane.hpp"
 #include "app/transcript_widget.hpp"
 #include "app/watch_pane.hpp"
+#include "sim/parsers/memory_replies.hpp"
 #include "sim/shell_queries.hpp"
 #include "wave/icons.hpp"
+#include "wave/memory_window.hpp"
 #include "wave/wave_widget.hpp"
 
 #include <lvdwave/wave_space.hpp>
@@ -101,6 +103,12 @@ void SimInspector::askObjects(const QString& region) {
 }
 
 void SimInspector::connectPanes() {
+    w_.memory_->setLiveReader([this](const LiveMemory& m, std::size_t first, std::size_t count,
+                                     std::function<void(const LiveWords&)> done) {
+        return readMemory(m, first, count, std::move(done));
+    });
+    connect(w_.memory_, &MemoryWindow::requestFailed, this,
+            [this](const QString& error) { w_.transcript_->appendNote(tr("** add mem: %1").arg(error)); });
     ObjectsPane* objects = w_.objects_;
     {
         auto s = openGuiSettings(w_.settingsFile_);
@@ -237,6 +245,8 @@ void SimInspector::addStartCommands(QStringList& commands, bool again) {
     w_.objects_->setLiveObjects(false);
     w_.objects_->setPaused(true);
     watch_->clearValues(tr("the design is starting"));
+    memoriesAsked_ = false;
+    w_.memory_->clearLiveMemories(MemoryWindow::LiveState::Waiting);
     forces_->setForces({});
 }
 
@@ -257,6 +267,8 @@ void SimInspector::firstPrompt() {
         ready_ = true;
         dirty_ = true;
         w_.objects_->setLiveObjects(features_.objects);
+        if (!features_.objects)
+            w_.memory_->clearLiveMemories(MemoryWindow::LiveState::None);
     });
 }
 
@@ -286,9 +298,11 @@ void SimInspector::idle() {
     if (std::exchange(dirty_, false)) {
         w_.objects_->valuesOutdated();
         watch_->valuesOutdated();
+        w_.memory_->liveValuesOutdated();
         askWatch();
         askForces();
     }
+    askMemories();
     w_.objects_->setPaused(false);
 }
 
@@ -300,6 +314,7 @@ void SimInspector::ended() {
         forceDialog_->giveUp(tr("The simulation ended before the answer came"));
     w_.objects_->setLiveObjects(false);
     watch_->clearValues(tr("no simulation"));
+    w_.memory_->clearLiveMemories(MemoryWindow::LiveState::None);
     forces_->setForces({});
     conditions_.resetKernelState();
     conditionsChanged();
@@ -339,6 +354,38 @@ void SimInspector::askWatch() {
         if (const auto r = parseNamedValues(json); r.ok())
             watch_->setValues(paths, r.value());
     });
+}
+
+bool SimInspector::canAsk() const {
+    return ready_ && w_.session_.running() && !(w_.session_.busy() && dirty_);
+}
+
+void SimInspector::askMemories() {
+    const auto* dock = w_.findChild<QDockWidget*>("memoryDock");
+    if (memoriesAsked_ || !canAsk() || !features_.objects ||
+        !(w_.memory_->requestWaiting() || (dock != nullptr && !dock->isHidden())))
+        return;
+    memoriesAsked_ =
+        quiet(memoryListQuery(), [this](const QString& json) {
+            QStringList tops;
+            if (w_.store_)
+                for (const lvd::wave::ScopeId id : w_.store_->scope(lvd::wave::kRootScope).children)
+                    tops << QString::fromStdString(w_.store_->scope(id).name);
+            const auto r = parseMemoryList(json, tops);
+            w_.memory_->setLiveMemories(r.ok() ? r.value() : QVector<LiveMemory>{});
+        }) >= 0;
+}
+
+bool SimInspector::readMemory(const LiveMemory& memory, std::size_t first, std::size_t count,
+                              std::function<void(const LiveWords&)> done) {
+    if (!canAsk())
+        return false;
+    const auto index = static_cast<qint64>(memory.low() + static_cast<std::int64_t>(first));
+    return quiet(memoryWordsQuery(memory.shellPath, index, static_cast<qint64>(count)),
+                 [width = memory.width, done = std::move(done)](const QString& json) {
+                     auto r = parseMemoryWords(json, width);
+                     done(r.ok() ? LiveWords(std::move(r.value())) : LiveWords());
+                 }) >= 0;
 }
 
 void SimInspector::addToWatch(const QStringList& shellPaths) {

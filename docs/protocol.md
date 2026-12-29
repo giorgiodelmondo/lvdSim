@@ -631,6 +631,9 @@ transcript, not even when they fail. They have this form (`gui/sim/shell_queries
   the waveform has, as in 0.2.
 - Objects and values are asked for per instance: `find objects -json -value <region>` once, then `examine -all -json <region>`, whose values come in
   the same order; a different number of values makes the GUI ask for the objects again. Nothing is asked for while a run is going.
+- Memory window: the arrays of the design are listed once per session (`find objects -r`, filtered in Tcl; one element of a VHDL array is read to
+  see whether its elements are vectors or integers), when the dock is open or `add mem` asks for one that is not in the waveform. The words are read with
+  `examine` in one Tcl loop per request: blocks of 256 words for the cells on view, 4096 words at a time for Find and Save.
 - Vectors come in binary whatever the radix, so the GUI converts them and a change of the radix needs no command.
 
 ## Open items

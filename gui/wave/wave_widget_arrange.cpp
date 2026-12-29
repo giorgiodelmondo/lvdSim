@@ -810,6 +810,7 @@ void WaveWidget::dropEvent(QDropEvent* e) {
     }
     e->setDropAction(Qt::CopyAction);
     e->accept();
+    emit signalsDropped(paths);
 }
 
 std::size_t WaveWidget::dropSignals(const QStringList& addWavePaths, ItemId parent, std::size_t index) {

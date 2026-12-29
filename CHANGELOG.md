@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [Unreleased]
+
+### Added
+- **The Memory window shows every memory of the design, also those that are not recorded.** When the simulation waits, the words on view are read from the simulator, so memories of
+  millions of words open at once; words that changed since the pause before are marked. Go to address, Find value and Save work too: a large memory is searched and written piece by
+  piece while the window stays usable. The history of a memory (*at wave cursor*, previous and next write) still needs Simulation > Record memories.
+- `add mem` and **Add to Memory** take memories that are not in the waveform, and paths without the name of the top level (`/ram/mem`).
+- **What you do with the mouse appears in the transcript as the command that does the same**: `add wave`, `add list` and `add mem` join `force`, `noforce`, `when` and the breakpoints,
+  which stood there as notes. They look like typed commands, and "Copy without prompts" gives lines for a script.
+- `vsim -lvdarraylimit <n>`: with `-lvdarrays`, arrays of more than n elements are not recorded.
+
+### Changed
+- In the window, Simulation > Record memories leaves out memories of more than 65536 words (`-lvdarraylimit` changes that). Each word is a signal of its own, and a memory of 8 MB
+  blocked the window for minutes.
+
+### Fixed
+- The window stopped for many seconds when a large memory was chosen while the Memory dock was not on view.
+- The message for a memory that is not recorded sent the user to Record memories even when that did not help.
+
 ## [0.5.1] - 2026-12-29
 
 ### Fixed

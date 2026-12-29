@@ -128,7 +128,8 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-lvdwave file` | extension: waveform file written exactly as named; needs the fork |
 | `-gui` or no `-c` | wrapped: opens the GUI; `-do` becomes a startup script, waveform file options are ignored (the GUI records a live stream) |
 | `-lvdlive file` | extension: write the live waveform stream (`--format=live`) in batch mode; needs the fork |
-| `-lvdarrays` | extension: put arrays of composite elements (memories, arrays of integers) into the waveform (`nvc --dump-arrays`), for the Memory window; the GUI adds it when Simulation > Record memories is on. Warning without a waveform option in batch mode |
+| `-lvdarrays` | extension: put arrays of composite elements (memories, arrays of integers) into the waveform (`nvc --dump-arrays`), for the history in the Memory window; the GUI adds it when Simulation > Record memories is on, and then leaves out arrays of more than 65536 elements (see `-lvdarraylimit`). Warning without a waveform option in batch mode |
+| `-lvdarraylimit <n>` | extension: with `-lvdarrays`, arrays of more than n elements stay out of the waveform (`nvc --dump-arrays=n`). Default: no limit in batch mode, 65536 in the GUI, where every word is a signal of its own |
 | `-lvdlog all\|none` | extension: which signals are recorded when the simulation starts. `none`: nothing until `log`, `add log`, `add wave`, `add list` or `add mem` ask for it (`nvc --log=none`, needs a kernel with the `log` command; an older nvc ends with an error on the option). `all`: every signal, the default in batch mode. The GUI decides by Simulation > Record all signals unless this option is given; see "Which signals are recorded" below. Warning for `none` without a waveform option in batch mode |
 | `-coverage` | wrapped: `nvc -e --cover=statement,branch,expression,toggle,fsm-state,functional --cover-file=<top>.ncdb ...`; the database is named after the first top level in lower case and written in the working directory. Also in the GUI: Simulation > Collect coverage adds `-coverage` and the GUI shares this translation. Read, merge and report databases with the GUI (File > Open coverage) or `nvc --cover-export`/`--cover-report`. The shell (`-do`, `-c`, the GUI) writes the run-time counts when it ends and on `coverage save`. The GUI gives nvc the absolute name, and uses its data folder when the working directory is not writable. nvc instruments VHDL only: Verilog modules have no coverage |
 | `-lvdcover kinds` | extension: with `-coverage`, the kinds to collect: words `statement branch expression toggle fsm-state functional` (also `fsm`, `all`), comma separated, or letters `s b c`/`e f t` as in `sbt`. Unknown words are ignored; nothing known left gives a warning and every kind. Warning without `-coverage` |
@@ -270,7 +271,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `add wave -expr {EXPR} [-label l] [-radix r]` | lvdsim | GUI: an expression signal row computed from other signals (VHDL-style operators, slices, comparisons; see expressions.md); errors are reported with their column; no effect in batch mode |
 | `add wave -compare [-label l] [-tolerance T] REF TEST` | lvdsim | GUI: compare rows (high where REF and TEST differ) for the signal pairs of the two patterns, which must match the same number of signals; `T` like `2 ns` ignores shorter differences |
 | `delete list [pattern...]` | wrapped | GUI: removes the matching List columns, all with `*` or no pattern; batch: no effect |
-| `add mem [-wordsperline n] [-addressradix r] [-dataradix r] path...` | wrapped | GUI: shows the memory in the Memory dock with these settings (radix names as for `add wave`); the memory must be in the waveform (`-lvdarrays`); in batch mode it only logs |
+| `add mem [-wordsperline n] [-addressradix r] [-dataradix r] path...` | wrapped | GUI: shows the memory in the Memory dock with these settings (radix names as for `add wave`); a memory that is not in the waveform is read from the simulator when it waits; the name of the top level may be left out; in batch mode it only logs |
 | `view memory`, `view list`, `view objects` ... | wrapped | GUI: shows the named docks (memory, list, objects or signals, transcript, source, processes, breakpoints, structure, library); `view wave` is accepted; no effect in batch mode |
 | `wave zoom full\|in [f]\|out [f]\|range T1 T2\|previous\|next\|cursors` | wrapped | GUI: the zoom of the wave window. `previous` and `next` (also `last`) go through the zooms before, `cursors` shows the span between the active cursor and its neighbour. Times like `100ns`, `{1.5 us}`; a number without a unit is in ns |
 | `wave cursor add\|configure\|active\|see\|delete` | wrapped | GUI: cursors by number (from 1) or name: `add [-time T] [-name N] [-lock 0\|1]`, `configure [C]` with the same options, `active C`, `see [C]`, `delete [C]`, `delete -all`; at most 8 cursors |
@@ -503,7 +504,7 @@ passes them over and names them at its end.
   read as a whole. Its Watch row is marked as changed only for a change in that first part; watch an element (`/dut/mem(3)`, Verilog `/dut/mem[3]`) or use the Memory window for the rest.
 - **Force...**, **Clock...** and **Release** (context menus of Objects and of wave rows) send `force -freeze`, `force -deposit`,
   `force ... -repeat` and `noforce` of the command layer, which also checks the value; an error stays in the dialog. The command is
-  written to the transcript as `> force ...`.
+  written to the transcript as `% force ...`, as if it had been typed. So are `add wave`, `add list` and `add mem` for signals added with the mouse (at most 100 names).
 - Line breakpoints with properties are sent as `breakpoint add -condition c -hits n -command s file:line`, conditions as
   `when {condition} {script}`. They are kept per design under `debug/lineBreakpoints/<hash>` and `debug/conditions/<hash>`, the Watch list under
   `debug/watch/<hash>`, and sent before the startup script. `when` and `nowhen` typed in the transcript are merged into the list. What a
@@ -520,7 +521,7 @@ passes them over and names them at its end.
   breakpoints are kept in the settings per design (working directory and top unit, key `debug/lineBreakpoints/<hash>`) and sent before
   the startup script at every start and restart. Disabled ones are deleted in the kernel and added again when enabled. Typed
   `breakpoint add|delete` is merged into the list after the command (`breakpoint list -json`). Breakpoints set in the GUI appear in the transcript as
-  `> breakpoint add <file>:<line>`, those kept from an earlier session are sent without a line there.
+  `% breakpoint add <file>:<line>`, those kept from an earlier session are sent without a line there.
 - A `run` or `step` reply with status `stopped` (or, after a script, a quiet `stack -json` probe) puts the GUI in the stopped state:
   Source marker on the line, `Stopped at file:line in /process` in the status bar, `stack -json` into Call Stack and
   `locals -frame n -json` into Locals for the selected frame.

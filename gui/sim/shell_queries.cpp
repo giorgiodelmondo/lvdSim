@@ -66,6 +66,23 @@ QString firstValueQuery(const QVector<NamePlace>& places) {
     return quietCommand(search + QLatin1Char('{') + list.join(QLatin1Char(' ')) + QLatin1Char('}'));
 }
 
+QString memoryListQuery() {
+    // Everything with two dimensions or more. Of VHDL arrays the simulator does not say whether the innermost
+    // dimension is the one of a vector, and an array of integers looks like a vector: reading the first
+    // element tells ("depth": how many indexes lead to a word). One look per type is enough for those with
+    // one dimension.
+    return quietCommand(QStringLiteral(
+        R"tcl(apply {{} {set out {}; foreach m [regexp -all -inline {\{"name":[^\{\}]*"ranges":\[[^\]]*\][^\{\}]*\}} [find objects -r -json -kind signal,variable /]] {if {![regexp {"path":"((?:[^"\\]|\\.)*)"} $m - path] || ![regexp {"type":"([^"]*)"} $m - type] || ![regexp {"ranges":\["([^\]]*)"\]} $m - ranges]} {continue}; set dims [split [string map [list {","} |] $ranges] |]; if {[string first : [lindex $dims 0]] >= 0} {if {[llength $dims] > 1 || [regexp {^(int|integer|shortint|longint|byte|time|enum)\M} $type]} {lappend out "{\"object\":$m}"}; continue}; set one [expr {[llength $dims] == 1}]; if {$one && [info exists plain($type)]} {continue}; set at [string map [list {\\} \\] $path]; set depth 0; set int false; foreach d [lrange $dims 0 2] {append at "([lindex $d 0])"; incr depth; if {[catch {examine -limit 100 -json $at} r] || ![regexp {"value":"(.*)"\}\]} $r - v]} {set depth 0; break}; if {[regexp {^-?[0-9]+$} $v]} {set int true; break}; if {[string index $v 0] eq "\\"} {break}; if {[string index $v 0] ne "("} {set depth 0; break}}; if {$depth == 0} {if {$one} {set plain($type) 1}; continue}; lappend out "{\"object\":$m,\"depth\":$depth,\"integer\":$int}"}; return "{\"v\":1,\"memories\":\[[join $out ,]\]}"}})tcl"));
+}
+
+QString memoryWordsQuery(const QString& memory, qint64 first, qint64 count) {
+    // A word that cannot be read does not spoil the others. An array of vectors as word: its bits in a row.
+    return quietCommand(
+        QStringLiteral(
+            R"tcl(apply {{p i n} {set out {}; for {set e [expr {$i + $n}]} {$i < $e} {incr i} {if {[catch {examine -radix binary "${p}($i)"} v]} {set v {}}; lappend out "\"[string map [list \" {} ( {} ) {} , {} { } {}] $v]\""}; return "{\"v\":1,\"words\":\[[join $out ,]\]}"}} )tcl") +
+        tclWord(memory) + QStringLiteral(" %1 %2").arg(first).arg(count));
+}
+
 QString checkForceValueQuery(const QString& signal, const QString& value) {
     return quietCommand(
         QStringLiteral("::lvd::signalValues [::lvd::signalName %1] %2").arg(tclWord(signal), tclWord(value)));

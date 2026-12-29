@@ -26,6 +26,7 @@
 #include "wave/list_window.hpp"
 #include "wave/memory_window.hpp"
 #include "wave/render_policy.hpp"
+#include "wave/signal_mime.hpp"
 #include "wave/view_state.hpp"
 #include "wave/wave_toolbar.hpp"
 #include "wave/wave_widget.hpp"
@@ -215,15 +216,18 @@ SimWindow::SimWindow(lvd::tools::Environment environment, QString settingsFile, 
             [this](const QString& file, int line) { showSource(resolveSourceFile(file), line); });
     connect(transcript_, &TranscriptWidget::doFileDropped, this, [this](const QString& f) { runDoFile(f); });
     connect(objects_, &ObjectsPane::addToWave, this, [this](const QStringList& paths) {
-        AddWaveRequest req;
-        for (const QString& p : paths) {
-            QString pattern = p;
-            pattern.replace('.', '/');
-            req.patterns.push_back(("/" + pattern).toStdString());
-        }
-        wave_->addWaveSignals(req);
+        QStringList names;
+        for (const QString& p : paths)
+            names << addWavePathFromStorePath(p);
+        addToWaveByUser(names);
     });
-    connect(objects_, &ObjectsPane::openMemory, this, [this](const QString& path) { showMemoryDock(path); });
+    connect(wave_, &WaveWidget::signalsDropped, this,
+            [this](const QStringList& names) { noteNames(QStringLiteral("add wave"), names); });
+    connect(objects_, &ObjectsPane::openMemory, this, [this](const QString& path) {
+        noteNames(QStringLiteral("add mem"),
+                  {path.startsWith(QLatin1Char('/')) ? path : addWavePathFromStorePath(path)});
+        showMemoryDock(path);
+    });
     connectSourceNavigation();
     inspector_->connectPanes();
     updateStatus();
@@ -312,12 +316,8 @@ void SimWindow::buildUi() {
     connect(memory_, &MemoryWindow::timeSelected, wave_, &WaveWidget::moveActiveCursorTo);
     connect(wave_, &WaveWidget::cursorsChanged, memory_,
             [this] { memory_->showCursorTime(wave_->cursorTime(wave_->activeCursor())); });
-    connect(memory_, &MemoryWindow::addToWave, this, [this](const QStringList& paths) {
-        AddWaveRequest req;
-        for (const QString& p : paths)
-            req.patterns.push_back(p.toStdString());
-        wave_->addWaveSignals(req);
-    });
+    connect(memory_, &MemoryWindow::addToWave, this,
+            [this](const QStringList& paths) { addToWaveByUser(paths); });
 
     createCoverageDock();
     createProjectDocks();
@@ -494,10 +494,10 @@ void SimWindow::buildUi() {
     recordArraysAction_ = simMenu->addAction(tr("Record &memories (arrays)"));
     recordArraysAction_->setObjectName("recordMemories");
     recordArraysAction_->setCheckable(true);
-    recordArraysAction_->setToolTip(
-        tr("Put arrays of words (memories) into the waveform, for the Memory window; applies from the next "
-           "start or "
-           "restart. Large memories that are written often make the waveform big."));
+    recordArraysAction_->setToolTip(tr(
+        "Put arrays of words (memories) into the waveform, for the Memory window; applies from the next "
+        "start or restart. The Memory window shows the present contents of a memory without it; this keeps "
+        "the history. Memories of more than 65536 words are left out (vsim option -lvdarraylimit)."));
     connect(recordArraysAction_, &QAction::toggled, this, [this](bool on) { setRecordMemories(on); });
     addCoverageSimulationActions(simMenu);
 
@@ -844,7 +844,6 @@ void SimWindow::restartSimulation() {
     // In the running process when nothing was analysed since the start: much faster than a new process, and
     // the shell keeps its Tcl state, breakpoints and forces.
     if (session_.running() && !restartUnsupported_ && !librariesChangedSinceStart()) {
-        transcript_->appendNote(tr("---- restart ----"));
         dirty_ = true;
         inspector_->commandSent(QStringLiteral("restart"));
         request(
@@ -925,7 +924,8 @@ void SimWindow::onRestartReply(const QString& json) {
 }
 
 void SimWindow::relaunchSimulation() {
-    transcript_->appendNote(tr("---- restart (new simulator process) ----"));
+    noteCommand(QStringLiteral("restart"));
+    transcript_->appendNote(tr("# New simulator process"));
     // As in the classic flow, a restart starts over from time zero and keeps the wave rows. The startup
     // script is not run again: it would add every row a second time.
     QStringList args;
@@ -1481,7 +1481,29 @@ QString SimWindow::addBreakpointCommand(const LineBreakpoint& b) const {
 }
 
 void SimWindow::noteCommand(const QString& command) {
-    transcript_->appendNote(QStringLiteral("> ") + command);
+    // As if it had been typed; "Copy without prompts" gives the lines of a script.
+    transcript_->appendNote(QStringLiteral("% ") + command);
+}
+
+void SimWindow::noteNames(const QString& command, const QStringList& names) {
+    constexpr qsizetype kPerLine = 10, kMost = 100;
+    for (qsizetype at = 0; at < std::min(names.size(), kMost); at += kPerLine) {
+        QString line = command;
+        for (const QString& n : names.mid(at, std::min(kPerLine, kMost - at)))
+            line += QLatin1Char(' ') + tclWord(n);
+        noteCommand(line);
+    }
+    if (names.size() > kMost)
+        transcript_->appendNote(
+            tr("# ... and %n more signal(s)", "", static_cast<int>(names.size() - kMost)));
+}
+
+void SimWindow::addToWaveByUser(const QStringList& names) {
+    AddWaveRequest req;
+    for (const QString& n : names)
+        req.patterns.push_back(n.toStdString());
+    if (wave_->addWaveSignals(req) != 0)
+        noteNames(QStringLiteral("add wave"), names);
 }
 
 void SimWindow::setLineBreakpointProperties(const QString& file, int line, const QString& condition,
@@ -1904,7 +1926,7 @@ void SimWindow::onCommandEntered(const QString& command) {
     } else if (first == "quit" && words.contains(QStringLiteral("-sim"))) {
         // Ends the simulation, not the program. The shell cannot do it (its process is the simulation), so it
         // is Simulation > Stop here; inside a script the command layer refuses it.
-        transcript_->appendNote("> " + trimmed);
+        noteCommand(trimmed);
         if (session_.running())
             stopSimulation();
         else
@@ -1913,7 +1935,7 @@ void SimWindow::onCommandEntered(const QString& command) {
         close();
     } else if (first == "vlib" || first == "vmap" || first == "vdir" || first == "vdel" || first == "vcom" ||
                first == "vlog" || first == "vopt") {
-        transcript_->appendNote("> " + trimmed);
+        noteCommand(trimmed);
         runExternalTool(first, words.mid(1));
     } else {
         sendTypedCommand(command);
@@ -2379,7 +2401,17 @@ bool SimWindow::showMemoryDock(const QString& path) {
     memoryDock->show();
     memoryDock->raise();
     pollNow(); // the definitions may have arrived since the last tick
-    return path.isEmpty() || memory_->showMemory(path);
+    bool shown = true;
+    if (!path.isEmpty()) {
+        lvd::wave::AddMemRequest request;
+        request.paths = {path.toStdString()};
+        QString error;
+        shown = memory_->applyRequest(request, &error);
+        if (!shown)
+            transcript_->appendNote(tr("** add mem: %1").arg(error));
+    }
+    inspector_->askMemories();
+    return shown;
 }
 
 void SimWindow::setRecordMemories(bool on) {

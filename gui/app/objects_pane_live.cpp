@@ -5,6 +5,7 @@
 #include "app/objects_pane.hpp"
 #include "app/objects_rows.hpp"
 #include "app/port_icons.hpp"
+#include "sim/parsers/memory_replies.hpp"
 #include "sim/value_text.hpp"
 #include "wave/signal_mime.hpp"
 
@@ -406,6 +407,7 @@ void ObjectsPane::attachRegion(const QString& region) {
             item->setText(kWidthColumn, o.width > 0 ? QString::number(o.width) : QString());
             item->setData(0, kObjectRole, static_cast<int>(o.kind));
             item->setData(0, kShellRole, o.path);
+            item->setData(0, kArrayRole, mayBeMemory(o));
             item->setData(0, kModeRole, static_cast<int>(o.mode));
             item->setData(0, kOrderRole, nextOrder_++);
             item->setIcon(0, o.isSignal() ? portModeIcon(o.mode) : objectKindIcon(o.kind));
@@ -678,12 +680,13 @@ QMenu* ObjectsPane::createContextMenu() {
 
     const QVariant kind = current != nullptr ? current->data(0, kObjectRole) : QVariant();
     const bool unrecorded = kind.isValid() && kind.toInt() == static_cast<int>(SimObject::Kind::Signal);
-    const QString noWave = !selected.isEmpty() ? QString()
-                           : unrecorded        ? tr("This signal is not in the waveform (Simulation > Record "
-                                                           "memories records arrays)")
-                           : kind.isValid()
-                               ? tr("Only signals are recorded in the waveform; add this to Watch")
-                               : tr("Select a signal");
+    const QString noWave =
+        !selected.isEmpty() ? QString()
+        : unrecorded        ? tr("This signal is not in the waveform. Add to Memory shows what an "
+                                        "array of words holds now; Simulation > Record memories "
+                                        "records those that are not too large")
+        : kind.isValid()    ? tr("Only signals are recorded in the waveform; add this to Watch")
+                            : tr("Select a signal");
     connect(add(tr("Add to Wave"), "addToWave", noWave), &QAction::triggered, this,
             [this] { activate(selectedSignalPaths()); });
     connect(add(tr("Add to List"), "addToList", noWave), &QAction::triggered, this, [this] {
@@ -691,7 +694,9 @@ QMenu* ObjectsPane::createContextMenu() {
         if (!paths.isEmpty())
             emit addToList(paths);
     });
-    const QString mem = currentMemoryPath();
+    QString mem = currentMemoryPath();
+    if (mem.isEmpty() && current != nullptr && current->data(0, kArrayRole).toBool())
+        mem = objectPath; // not in the waveform: the Memory window reads it from the simulator
     if (logGate_) {
         bool on = false, off = false;
         for (const QString& p : selected) {

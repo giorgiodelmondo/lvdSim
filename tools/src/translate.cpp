@@ -337,8 +337,7 @@ const std::vector<OptSpec>& vlogOptions() {
         {"-sv", 0, Use::Handled, "--keywords=1800-2017", "SystemVerilog"},
         {"-mfcu", 0, Use::Handled, "--single-unit", "all files are one compilation unit (macros carry over)"},
         {"-permissive", 0, Use::Handled, "--relaxed", "warnings for some violations of the standard"},
-        {"-nosva", 0, Use::Handled, "--no-assertions",
-         "leave the concurrent assertions out"},
+        {"-nosva", 0, Use::Handled, "--no-assertions", "leave the concurrent assertions out"},
         {"+cover", 0, Use::Handled, nullptr, "accepted with a note: coverage is chosen with vsim -coverage"},
         {"+cover=*", kJoined, Use::Handled},
         {"+notimingchecks", 0, Use::Handled, nullptr, "accepted with a note: give it to vsim"},
@@ -416,6 +415,9 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-lvdwave", 1, Use::Handled, nullptr, "<file>  record the waveform in exactly this FST file"},
         {"-lvdlive", 1, Use::Handled, nullptr, "<file>  record a live waveform stream"},
         {"-lvdarrays", 0, Use::Handled, nullptr, "record memories too"},
+        {"-lvdarraylimit", 1, Use::Handled, nullptr,
+         "<n>  with -lvdarrays: not the arrays of more than n elements (default: no limit; in the GUI "
+         "65536)"},
         {"-lvdlog", 1, Use::Handled, nullptr,
          "<all|none>  signals that are recorded from the start; none: only those of log and add wave "
          "(default "
@@ -430,8 +432,7 @@ const std::vector<OptSpec>& vsimOptions() {
         {"+notimingchecks", 0, Use::Handled, "--no-timing-checks", "switch the timing checks off"},
         {"+nospecify", 0, Use::Handled, "--no-specify",
          "ignore the delays and timing checks of specify blocks"},
-        {"-nosva", 0, Use::Handled, "--no-assertions",
-         "do not check the concurrent assertions"},
+        {"-nosva", 0, Use::Handled, "--no-assertions", "do not check the concurrent assertions"},
         {"-lvdnounique", 0, Use::Handled, "--no-unique-checks",
          "no reports about violations of unique, unique0 and priority"},
         {"-sv_lib", 1, Use::Handled, nullptr,
@@ -1406,12 +1407,21 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         plan.error = "vsim: -lvdlog takes all or none, not '" + p.value("-lvdlog") + "'";
         return plan;
     }
+    // Every word is a signal of its own: the GUI would not cope with the millions of a large memory. It reads
+    // those from the simulator instead.
+    const std::string arrayLimit = p.value("-lvdarraylimit", gui ? "65536" : "");
+    if (p.has("-lvdarraylimit") &&
+        (arrayLimit.empty() || arrayLimit.size() > 9 || arrayLimit.front() == '0' ||
+         arrayLimit.find_first_not_of("0123456789") != std::string::npos)) {
+        plan.error = "vsim: -lvdarraylimit takes a number of elements, not '" + arrayLimit + "'";
+        return plan;
+    }
     auto addWave = [&] {
         if (recorded == "none" && !wave.empty())
             call.args.push_back("--log=none");
         // Arrays of composite elements (memories) are only in the waveform when asked for.
         if (p.has("-lvdarrays") && !wave.empty())
-            call.args.push_back("--dump-arrays");
+            call.args.push_back("--dump-arrays" + (arrayLimit.empty() ? "" : "=" + arrayLimit));
         if (live)
             call.args.push_back("--format=live");
         if (!wave.empty())

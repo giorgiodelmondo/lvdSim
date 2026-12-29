@@ -196,8 +196,7 @@ void SimWindow::logSignals(const QStringList& storePaths, bool on) {
         rememberLog(c);
     const QString start = recordingStart();
     sendLogCommands(commands);
-    noteCommand(command + QLatin1Char(' ') + names.mid(0, 5).join(QLatin1Char(' ')) +
-                (names.size() > 5 ? QStringLiteral(" ...") : QString()));
+    noteNames(command, names);
     noteRecording(on ? tr("%n signal(s) recorded %1", "", static_cast<int>(names.size())).arg(start)
                      : tr("%n signal(s) not recorded %1", "", static_cast<int>(names.size())).arg(start));
 }

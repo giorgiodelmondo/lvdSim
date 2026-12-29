@@ -50,6 +50,7 @@ add_library(lvdgui_app STATIC
     sim/parsers/json_replies.cpp
     sim/parsers/report_lines.cpp
     sim/parsers/object_replies.cpp
+    sim/parsers/memory_replies.cpp
     sim/shell_queries.cpp
     sim/value_text.cpp
     sim/parsers/vhdl_aggregate.cpp
