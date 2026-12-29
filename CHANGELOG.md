@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-29
 
 ### Added
 - **Choose which signals are recorded.** `log`, `nolog` and `add log` take the usual options (`log -r /*`), also in the middle of a run; `vsim -lvdlog all|none` sets what is recorded
@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - **A constant function that calls another one could give a wrong value without a message** when the other one uses a parameter of the module (`localparam Z = h(0)`, widths of vectors).
 - Constant functions with the same name in several generate blocks, or in instances with different type parameters, gave the value of the first or ended the simulator.
+- The name of a function without parentheses (`x = f`) ended the simulator, or gave 0 without a message for a function of another instance (`x = u.f`). It is an error now, and so is
+  the name of a task used as a value.
 - Initial values of the members of a structure were ignored.
 - A dynamic array was empty after an assignment, and arrays of different sizes were equal.
 - Functions called from the initial value of a variable that change or read other variables did not work.

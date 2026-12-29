@@ -7,7 +7,7 @@ on that same running session. (Live means the viewer follows the kernel; the sim
 as the kernel can.)
 
 > **The simulator is our own fork of NVC.** lvdsim runs on [`giorgiodelmondo/nvc`, branch `lvdsim`](https://github.com/giorgiodelmondo/nvc/tree/lvdsim),
-> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 340 sets of changes. **An unmodified NVC does not work in its place**: the live
+> a fork of [NVC](https://github.com/nickg/nvc) by Nick Gasson with 341 sets of changes. **An unmodified NVC does not work in its place**: the live
 > waveform, the debugger and most of the Verilog support are in the fork. The packages contain it. See [The kernel: a fork of NVC](#the-kernel-a-fork-of-nvc).
 
 The kernel always runs as a **child process** (`nvc -i`, never linked into the GUI). On top of it sit a Qt 6 Widgets application with a waveform viewer written from
@@ -100,7 +100,7 @@ also happen with an unmodified NVC.
 
 Download `lvdsim-<version>-linux-x86_64.run` and run it with sh (no root needed, nothing is downloaded):
 
-    sh lvdsim-0.4.1-linux-x86_64.run
+    sh lvdsim-0.5.0-linux-x86_64.run
 
 It verifies its SHA-256 checksum, installs into `~/.local/opt/lvdsim`, adds symlinks `lvdsim-gui lvdsim-cli vlib vmap vdir vdel vcom vlog vopt vsim` to
 `~/.local/bin`, and a menu entry with an icon. It does **not** edit your `PATH` or shell startup files unless asked: if `~/.local/bin`
@@ -113,11 +113,11 @@ notices: [docs/packaging.md](docs/packaging.md#linux).
 
 ### From the package
 
-Unzip `lvdsim-0.4.1-win64-portable.zip` (a portable copy: settings and compiled libraries stay in its `data` folder), or run the installer (its "Add lvdsim to the PATH" box is ticked by default). Nothing else is needed:
+Unzip `lvdsim-0.5.0-win64-portable.zip` (a portable copy: settings and compiled libraries stay in its `data` folder), or run the installer (its "Add lvdsim to the PATH" box is ticked by default). Nothing else is needed:
 nvc, its libraries and the Tcl package are inside. In a terminal, for this session:
 
 ```bat
-set PATH=C:\tools\lvdsim-0.4.1-win64-portable;%PATH%
+set PATH=C:\tools\lvdsim-0.5.0-win64-portable;%PATH%
 cd examples\mixed_language
 vlib work
 vlog -work work src\avg_filter.v
@@ -217,14 +217,15 @@ Thanks also to the authors of Qt, fstapi (libfst) and Catch2.
 
 ## Status and limitations
 
-lvdsim is at version 0.4.1. What does not work yet:
+lvdsim is at version 0.5.0. What does not work yet:
 
 - **Platforms**: Windows and Linux
 - **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
   `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks, unpacked arrays and structs, interfaces and modports,
-  `string`, events and `fork`/`join`. Variables in packages, dynamic arrays, queues, classes, virtual interfaces, concurrent assertions, covergroups and DPI
-  do not work; most of them give a clear error. Details: [docs/verilog-coverage.md](docs/verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the
-  testbench language.
+  `string`, events and `fork`/`join`, dynamic and associative arrays, queues, variables in packages, C functions (`import "DPI-C"`) and the common
+  concurrent assertions. Assertions with other operators (`throughout`, `within`, local variables) are skipped with a warning. Classes have members but no
+  methods, constructors or inheritance; virtual interfaces, covergroups and `export "DPI-C"` do not work. Most of what is missing gives a clear error.
+  Details: [docs/verilog-coverage.md](docs/verilog-coverage.md). UVM is a non-goal, VHDL-2008 is the testbench language.
 - **Xilinx models**: all 428 Verilog unisim files compile and 318 models run; about 110 are wrappers of encrypted secureip modules
   (transceivers, PCIe, hard IP) that cannot be simulated. `xpm_memory_*` and `xpm_fifo_*` with block memory work; MMCM/PLL output
   frequency is open ([docs/verilog-coverage.md](docs/verilog-coverage.md)). Tested with Vivado 2022.2 only.

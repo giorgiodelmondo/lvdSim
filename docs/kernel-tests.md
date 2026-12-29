@@ -69,6 +69,18 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `eff392ce5` (2026-12-29, change set 341, version 0.5.0)
+
+Error for the name of a function or task without a call; 1935 entries in `testlist.txt`. The unit tests ran at `474169cb7`, which only corrects one of them.
+
+| | Windows (MSYS2 MINGW64, LLVM 23.1.5) | Linux (WSL Debian 13, GCC 14.2, LLVM 19.1.7) |
+|---|---|---|
+| regress | 1797 ok, 138 skipped (`disabled on windows`), 0 failed | 1935 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1797 ok, 138 skipped, 0 failed | not run |
+| unit tests | not run (no fork support) | 1250 checks, 0 failures |
+
+lvdsim against this kernel: 506 tests on Windows and 507 on Linux, 0 failed, 1 skipped on each (it needs an nvc without `log`).
+
 ### Commit `1acf9e70a` (2026-12-28, change sets 323 to 340, last part of version 0.5)
 
 C functions (DPI), associative arrays, concurrent assertions that are checked, wide vectors on the stack, constant functions; 1933 entries in `testlist.txt`.
