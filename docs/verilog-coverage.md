@@ -471,6 +471,8 @@ What does not work:
 - An integer is assigned to an enum without a cast and without a message.
 - `$dumpvars` does not write memories.
 - `extern`, `config` and the delay `1step`: a message says so.
+- The operators `->` and `<->` in expressions, `$root`, `alias`, `uwire`, `wait_order` and ports with an expression in the list (`.b(c)`, `{d, e}`, an empty one): a syntax error.
+- Variables of a named block through a hierarchical name (`block.x`): an error, not always a clear one.
 
 **Module paths.** The delay of a path in a `specify` block is the delay of all the drivers of the output: assignments, gates, primitives, instances and, for an output variable, procedures.
 Among the paths to a bit those with the latest change of the input count, and the shortest delay of these. A driver with its own delay (`assign #5 y = a;`) uses the longer

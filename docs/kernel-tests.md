@@ -69,6 +69,21 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `58abfa572` (2026-12-29, change sets 353 to 358)
+
+58 more tests (22 Verilog, 24 SystemVerilog, 11 VHDL and one shell script) and the corrections of what they found; 2010 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
+|---|---|---|---|
+| regress | 1866 ok, 144 skipped (`disabled on windows`), 0 failed | 2010 ok, 0 failed | 2010 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1866 ok, 144 skipped, 0 failed | not run | not run |
+| unit tests | not run (no fork support) | 1254 checks, 0 failures | run with the same command, 0 failures |
+
+`--enable-debug` turns on the internal checks of the simulator. 63 tests stopped at a check at
+version 2.0-lvdsim. Run it before a release.
+
+lvdsim against this kernel: 510 tests on Windows and 511 on Linux, 0 failed, 1 skipped on each.
+
 ### Commit `bfd1ad8b4` (2026-12-29, change sets 349 to 351)
 
 SystemVerilog classes; 1952 entries in `testlist.txt`.

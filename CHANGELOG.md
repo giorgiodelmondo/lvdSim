@@ -36,6 +36,12 @@ Libraries compiled with an older version must be compiled again.
   instead of 32.
 
 ### Fixed
+- **Verilog: a negated integer assigned to a `real` gave 0** (`r = -1;`, `r = -i;`, also with `~`). Integers of more than 64 bits gave a meaningless `real`, unsigned integers of 64 bits with the
+  highest bit set became negative, and a `real` above 9.2e18 did not fit in a wider vector.
+- `$clog2` and `$itor` looked only at the lowest 32 bits: `$clog2(64'h1_0000_0000)` was 0 instead of 32.
+- Verilog: `generate if` and `case` could take the wrong branch, without a message, when the condition uses a `localparam` that calls a function declared further down.
+- `pulsestyle_onevent`, `pulsestyle_ondetect`, `showcancelled` and `noshowcancelled` in a `specify` block were a syntax error; they are accepted and have no effect.
+- Several crashes of the compiler with errors in the source code now give the error message.
 - The window stopped for many seconds when a large memory was chosen while the Memory dock was not on view.
 - The message for a memory that is not recorded sent the user to Record memories even when that did not help.
 
