@@ -69,6 +69,18 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `bf2737f0d` (2026-12-30, change sets 370 to 388)
+
+Defects found by a review of the VHDL editions, and PSL; 2045 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
+|---|---|---|---|
+| regress | 1901 ok, 144 skipped (`disabled on windows`), 0 failed | 2045 ok, 0 failed | 2045 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1901 ok, 144 skipped, 0 failed | not run | not run |
+| unit tests | not run (no fork support) | 1263 checks, 0 failures | run with the same command, 0 failures |
+
+lvdsim against this kernel: 515 tests on Windows and 516 on Linux, 0 failed, 1 skipped on each.
+
 ### Commit `37f11cb9d` (2026-12-30, change set 369)
 
 Parameters of procedures that wait (`proc14`); 2020 entries in `testlist.txt`.

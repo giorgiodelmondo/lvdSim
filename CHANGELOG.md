@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [0.7.0] - 2026-12-30
+
+Libraries compiled with an older version must be compiled again.
+
+### Added
+- VHDL: ranges as choices of `case ... generate`.
+- **PSL assertions** (`vcom -lvdpsl`): named properties and sequences, `next_event`, `and` of two properties, and the sequence operators `|`, `&` and `within`.
+
+### Changed
+- **VHDL binary files of vectors and strings (`file of bit_vector`) now store the length of each value**, so `read` gives back what `write` wrote. Files of this kind written by an
+  older version cannot be read; text files (`std.textio`) are not affected.
+- `vcom` takes the VHDL editions in more spellings: `-1987`, `-1993`, `-00`, `-02`, `-08` and `-19`, and the edition 2000 with `-2000`. The last one still wins.
+  `LVDSIM_STD` takes the same names without the dash.
+
+### Fixed
+- **VHDL: wrong results without a message** in these cases: `process(all)` did not see signals read inside functions and procedures; `for g(1)` in a configuration applied to every
+  instance of the `generate`; `sla` and `sra` with a negative count; `read` of a file of arrays, and any `read` past the end of the file; reflection of arrays with several dimensions;
+  `'image` of names such as `\Bb\`.
+- **VHDL: `force` on an input port of an instance also changed the signal outside and all other instances connected to it.**
+- **PSL: `until`, `before`, `next_e`, `next_a`, `eventually!` and repetitions gave wrong results.** The strong operators (with `!`) now fail when they are still open at the end of the
+  simulation. What is not supported gives an error with its position.
+- VHDL: packages with a body inside a package, an architecture or a block did not work or crashed.
+- VHDL: crashes with an alias of a method of a protected object and with attributes of groups; `case ... generate` reports duplicate choices and a value that no choice covers; libraries compiled with
+  different editions give a message that says which file to compile again.
+- `vcom` with a number that is not a VHDL edition (`-1995`) stopped with an unclear message. It now ignores the option with a warning that lists the editions; with `-strict` it is an error.
+- `LVDSIM_STD=87` works like `vcom -87`: a warning, and the files are compiled as VHDL-93. A value that is not an edition gives a message that names the variable, in `vcom` and `vsim`.
+
 ## [0.6.0] - 2026-12-29
 
 Libraries compiled with an older version must be compiled again.
