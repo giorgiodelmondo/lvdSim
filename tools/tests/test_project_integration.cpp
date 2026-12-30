@@ -304,3 +304,107 @@ TEST_CASE("project import: a compile script gives a project that compiles", "[pr
     // Refuses to overwrite.
     CHECK(s.cli({"project", "import", "compile.do", "-o", "imported.lvdproj"}).exitCode == 2);
 }
+
+TEST_CASE("project compile: a changed include file and the options of the command", "[project-it]") {
+    Sandbox s("include");
+    if (!s.found)
+        SKIP("nvc not found at " + s.nvc);
+    s.write("rtl/top.v", "`include \"width.vh\"\nmodule top; reg [`W-1:0] r; endmodule\n");
+    s.write("rtl/other.v", "module other; endmodule\n");
+    s.write("inc/width.vh", "`include \"deep.vh\"\n`define W `DEEP\n");
+    s.write("inc/deep.vh", "`define DEEP 4\n");
+    s.write("p.lvdproj", "[project]\nname = p\n[library work]\nfile = rtl/top.v incdir=inc\nfile = "
+                         "rtl/other.v\n");
+    ProcessResult r = s.cli({"compile", "p.lvdproj", "--dry-run"});
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    CHECK(countLines(r.output, "-- Would analyse work: rtl/") == 2);
+    r = s.cli({"compile", "p.lvdproj"});
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    CHECK(countLines(r.output, "-- Analysing") == 2);
+    CHECK(s.cli({"compile", "p.lvdproj"}).output.find("All 2 files are up to date") != std::string::npos);
+
+    // The file that the include file includes changes: only top.v is analysed again.
+    s.write("inc/deep.vh", "`define DEEP 5\n");
+    r = s.cli({"project", "status", "p.lvdproj"});
+    INFO(r.output);
+    CHECK(countLines(r.output, "stale") == 1);
+    r = s.cli({"compile", "p.lvdproj"});
+    INFO(r.output);
+    CHECK(countLines(r.output, "-- Analysing") == 1);
+    CHECK(r.output.find("rtl/top.v (") != std::string::npos);
+
+    // Files by name, everything, and a name that is not in the project.
+    CHECK(countLines(s.cli({"compile", "p.lvdproj", "rtl/other.v"}).output,
+                     "-- Analysing work: rtl/other.v") == 1);
+    CHECK(countLines(s.cli({"compile", "p.lvdproj", "--all"}).output, "-- Analysing") == 2);
+    r = s.cli({"compile", "p.lvdproj", "rtl/none.v"});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("'rtl/none.v' is not a file of the project") != std::string::npos);
+}
+
+TEST_CASE("project commands: wrong calls end with status 2 and say why", "[project-it]") {
+    Sandbox s("wrong");
+    if (!s.found)
+        SKIP("nvc not found at " + s.nvc);
+    s.write("empty.lvdproj", "[project]\nname = empty\n");
+    s.write("bad.lvdproj", "nonsense\n");
+    s.write("broken.vhd", "entity broken is\n");
+    s.write("broken.lvdproj",
+            "[project]\nname = b\n[library work]\nfile = broken.vhd\n[test t]\ntop = broken\n");
+    const std::vector<std::pair<std::vector<std::string>, const char*>> calls = {
+        {{"compile"}, "usage: lvdsim-cli compile"},
+        {{"compile", "none.lvdproj"}, "none.lvdproj"},
+        {{"compile", "bad.lvdproj"}, "** Error"},
+        {{"compile", "--nonsense", "empty.lvdproj"}, "unknown option '--nonsense'"},
+        {{"regress"}, "usage: lvdsim-cli regress"},
+        {{"regress", "empty.lvdproj"}, "has no tests"},
+        {{"regress", "empty.lvdproj", "-j"}, "option -j needs a value"},
+        {{"regress", "empty.lvdproj", "-j", "0"}, "bad value '0' for -j"},
+        {{"regress", "empty.lvdproj", "--timeout", "soon"}, "bad value 'soon'"},
+        {{"regress", "broken.lvdproj"}, "did not analyse; no test was run"},
+        {{"regress", "broken.lvdproj", "--no-compile", "--test", "none"}, "none"},
+        {{"project"}, "usage: lvdsim-cli project"},
+        {{"project", "nonsense"}, "usage: lvdsim-cli project"},
+        {{"project", "status"}, "usage: lvdsim-cli project status"},
+        {{"project", "status", "none.lvdproj"}, "none.lvdproj"},
+        {{"project", "import"}, "usage: lvdsim-cli project import"},
+        {{"project", "import", "none.do"}, "cannot read 'none.do'"},
+    };
+    for (const auto& [args, message] : calls) {
+        const ProcessResult r = s.cli(args);
+        INFO(args.back() << ": " << r.output);
+        CHECK(r.exitCode == 2);
+        CHECK(r.output.find(message) != std::string::npos);
+    }
+}
+
+TEST_CASE("project regress: chosen tests, only the failed ones, and options for all", "[project-it]") {
+    Sandbox s("choose");
+    if (!s.found)
+        SKIP("nvc not found at " + s.nvc);
+    writeDesign(s);
+    ProcessResult r = s.cli({"regress", "demo.lvdproj", "--test", "pass", "--test", "fail", "--jobs", "2",
+                             "--wave", "--coverage", "--timeout", "30", "--out", "res"});
+    INFO(r.output);
+    CHECK(r.exitCode == 1);
+    CHECK(fs::exists(s.dir / "res" / "results.txt"));
+    CHECK(r.output.find("hang") == std::string::npos);
+    r = s.cli({"regress", "demo.lvdproj", "--rerun-failed", "--out", "res"});
+    INFO(r.output);
+    CHECK(r.exitCode == 1);
+    CHECK(countLines(r.output, "pass") <= countLines(r.output, "passed"));
+    s.write("src/tb.vhd", [&] {
+        std::string text = s.read("src/tb.vhd");
+        text.replace(text.find("y = 43"), 6, "y = 42");
+        return text;
+    }());
+    r = s.cli({"regress", "demo.lvdproj", "--rerun-failed", "--out", "res"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    r = s.cli({"regress", "demo.lvdproj", "--rerun-failed", "--out", "res"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("No failed test in the last regression") != std::string::npos);
+}

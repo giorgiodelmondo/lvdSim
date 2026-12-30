@@ -4,7 +4,7 @@
 //
 // What was analysed last time is kept in a small text file in the library root (`.lvdsim-compile-state`): per
 // file its time stamp, size, a content hash (also over its `include files) and a hash of its compile options.
-// A file whose time stamp and size are unchanged is not read again.
+// The contents decide: time stamps can be as coarse as a second, and a change may keep the size.
 //
 // Everything here is pure except the functions marked as reading the disk (stampFile, scanFiles).
 #pragma once
@@ -110,10 +110,8 @@ Plan planCompile(const proj::Project& p, Graph& g, const State& state,
 /// Absolute path of a project path (relative to the project directory unless absolute), forward slashes.
 std::string absolutePath(const std::string& projectDir, const std::string& path);
 
-/// The stamp of a file now. When `previous` has the same time stamp and size its hash is reused without
-/// reading the file. Include files are looked up next to the file and in its include directories.
-std::optional<FileStamp> stampFile(const proj::Project& p, const std::string& projectDir, FileRef f,
-                                   const FileStamp* previous);
+/// The stamp of a file now. Include files are looked up next to the file and in its include directories.
+std::optional<FileStamp> stampFile(const proj::Project& p, const std::string& projectDir, FileRef f);
 
 /// Reads and scans every file (unreadable files give an empty scan).
 std::vector<scan::ScanResult> scanFiles(const proj::Project& p, const std::string& projectDir,

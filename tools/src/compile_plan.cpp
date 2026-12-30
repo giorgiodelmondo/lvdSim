@@ -347,8 +347,7 @@ std::uint64_t includeHash(const std::string& text, const std::vector<std::string
 
 } // namespace
 
-std::optional<FileStamp> stampFile(const proj::Project& p, const std::string& projectDir, FileRef f,
-                                   const FileStamp* previous) {
+std::optional<FileStamp> stampFile(const proj::Project& p, const std::string& projectDir, FileRef f) {
     const proj::SourceFile& sf = fileOf(p, f);
     const std::string path = absolutePath(projectDir, sf.path);
     std::error_code ec;
@@ -362,12 +361,6 @@ std::optional<FileStamp> stampFile(const proj::Project& p, const std::string& pr
     st.size = static_cast<std::uint64_t>(size);
     st.mtime = static_cast<std::int64_t>(time.time_since_epoch().count());
     st.optionsHash = optionsHash(p, f);
-    // VHDL files have no include files: same time stamp and size means same contents. Verilog files are read
-    // every time, as an include file may have changed.
-    if (previous != nullptr && previous->mtime == st.mtime && previous->size == st.size && !sf.isVerilog()) {
-        st.hash = previous->hash;
-        return st;
-    }
     const auto body = readTextFile(path);
     if (!body)
         return std::nullopt;

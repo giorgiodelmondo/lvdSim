@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
   `integer` and `string` with fixed values were accepted.
 - SystemVerilog: a warning when an integer is assigned to a variable of an enumerated type without a cast, and errors for unknown values in two-state enumerations and for real
   values used as an index or with `posedge`/`negedge`.
+- `examine`, `force`, `noforce`, `deposit`, `describe`, `when` and `find` take names with the top level in front (`examine /tb/dut/x`), as `add wave` and `log` do and as the
+  window shows them, and names without the first slash. They accepted only `/dut/x`.
 
 ### Fixed
 - GUI: after 9 s of simulated time every `run` or pause ended with "Unreadable reply from the simulator" and the window did not show that the simulation had stopped.
@@ -27,6 +29,12 @@ All notable changes to this project are documented here. The format follows
 - Verilog macros: arguments whose name starts with an underscore were not replaced after an operator (`!__rst_n`); strings with escaped quotes or on several lines as arguments.
 - Verilog: two `assign` or `always` in one macro were reported as several sources of a variable.
 - `vlog` can compile a set of files again after a change in a package when a module is used before the file that contains it; it stopped with "needs to be reanalysed".
+- `vcom` and `vlog` report an error for many damaged or incomplete sources that made them crash or run for ever, for example parameters or macros that depend on themselves.
+- VHDL: an alias of a package inside another package and an overloaded function without arguments named with its package (`work.pack.f`) crashed `vcom`.
+- VHDL-2019: `'value` of records and arrays with quoted strings, and arrays of arrays; values that are too long or out of range are an error.
+- Windows, projects: a source saved within the same second as before and with the same length was not analysed again, so the old design was simulated.
+- Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
+- `lvdsim-gui --screenshot` with `--transcript` writes the transcript also when a step fails, so the reason can be read.
 - Vectors whose width is an unsigned parameter with the value zero no longer give wrong errors about variables with several drivers.
 
 ## [0.7.0] - 2026-12-30

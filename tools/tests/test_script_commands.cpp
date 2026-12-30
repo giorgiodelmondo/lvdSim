@@ -821,3 +821,52 @@ TEST_CASE("no simulator goes on when vsim is ended from outside") {
     CHECK_FALSE(isRunning(outer));
     CHECK_FALSE(isRunning(inner));
 }
+
+TEST_CASE("names with the top level in front and names without the first slash") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", R"(
+entity sub is port (i : in bit); end;
+architecture a of sub is signal s : integer := 4; begin end;
+entity tb is end;
+architecture a of tb is
+  type rec is record a, b : integer; end record;
+  signal cnt : integer := 7;
+  signal bits : bit_vector(3 downto 0) := "1010";
+  signal r : rec := (1, 2);
+  signal go : bit;
+begin
+  u : entity work.sub port map (go);
+end;
+)");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"-2008", "t.vhd"}).exitCode == 0);
+    sb.write("n.do", R"(
+run 1 ns
+foreach n {/tb/cnt tb/cnt cnt /cnt /TB/CNT /tb/u/s u/s /tb/bits(3) /tb/r.b} { puts "$n=[examine $n]" }
+puts "slice=[examine /tb/bits(3 downto 2)] hex=[examine -hex /tb/bits]"
+foreach n {/tb/nothing /other/cnt tb.cnt} { puts "$n:[catch {examine $n} m] $m" }
+force -deposit /tb/cnt 9; run 1 ns; puts "forced=[examine /cnt]"
+force -freeze u/s 5; run 1 ns; puts "sub=[examine /u/s]"; noforce /tb/u/s
+puts "path=[dict get [describe /tb/u/s] path]"
+puts "find=[find signals /tb/c*] [find signals cnt] [find instances /tb/*] [find signals -in /tb/u/*]"
+puts "level=[lsort [find signals /tb/*]]"
+quit -f
+)");
+    auto r = sb.run("vsim", {"-c", "-do", "n.do", "work.tb"});
+    std::erase(r.output, '\r');
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    if (r.output.find("cannot find name '/tb/cnt'") != std::string::npos)
+        SKIP("this nvc knows names below the top level only");
+    for (const char* line :
+         {"/tb/cnt=7\n", "tb/cnt=7\n", "\ncnt=7\n", "/TB/CNT=7\n", "/tb/u/s=4\n", "\nu/s=4\n",
+          "/tb/bits(3)='1'\n", "/tb/r.b=2\n", "slice=\"10\" hex=A\n",
+          "/tb/nothing:1 cannot find name '/tb/nothing'\n", "/other/cnt:1 cannot find name '/other/cnt'\n",
+          "tb.cnt:1 cannot find name", "forced=9\n", "sub=5\n", "path=/u/s\n", "find=/cnt /cnt /u /u/i\n"}) {
+        INFO(line);
+        CHECK(r.output.find(line) != std::string::npos);
+    }
+    CHECK(r.output.find("level=/bits /cnt /go /r") != std::string::npos);
+    CHECK(r.output.find("/u/s", r.output.find("level=")) == std::string::npos);
+}

@@ -209,3 +209,64 @@ mystery 1 2
         warned = warned || w.find("mystery") != std::string::npos;
     CHECK(warned);
 }
+
+TEST_CASE("Tcl splitting: escapes, nested braces and brackets, unknown and changed variables", "[import]") {
+    const auto cmds =
+        splitTclCommands("set A one; set A two\n"
+                         "x $A ${A}b $B \"$A [f \"q\" [g]] \\\"q\\\"\" a\\ b \\$A $ \"tab\\tnl\\n\"\n"
+                         "y {a {b $A} c} [f [g x] y]z ;; ; \n"
+                         "# comment \\\n goes on\nz ${open",
+                         {});
+    REQUIRE(cmds.size() == 5);
+    CHECK(cmds[2] == std::vector<std::string>{"x", "two", "twob", "$B", "two [f \"q\" [g]] \"q\"", "a b",
+                                              "$A", "$", "tab\tnl\n"});
+    CHECK(cmds[3] == std::vector<std::string>{"y", "a {b $A} c", "[f [g x] y]z"});
+    CHECK(cmds[4].front() == "z");
+    CHECK(splitTclCommands("", {}).empty());
+    CHECK(splitTclCommands("a {unclosed", {}).size() == 1);
+    CHECK(splitTclCommands("a \"unclosed", {}).size() == 1);
+    CHECK(splitTclCommands("a [unclosed", {}).size() == 1);
+    CHECK(splitTclCommands("a \\", {}).size() == 1);
+}
+
+TEST_CASE("import: less usual scripts", "[import]") {
+    ImportOptions o;
+    o.scriptDir = "/p";
+    o.projectDir = "/p";
+    o.readFile = [](const std::string& f) -> std::optional<std::string> {
+        if (f == "/p/loop.do")
+            return std::string("do loop.do\nvcom again.vhd\n");
+        return std::nullopt;
+    };
+    const ImportResult r =
+        importDoScript("vlib empty\nvcom -work ghost\n"
+                       "vcom -work lib source.txt odd.v\n"
+                       "vlog -work lib source.inc more.vhd\n"
+                       "do missing.do\ndo loop.do\n"
+                       "vsim -c\n"
+                       "vsim -g N=4 -sv_seed 12 -sv_seed random -lib lib -t ps top!x other.y\n",
+                       o);
+    const Project& p = r.project;
+    const auto warned = [&](const char* text) {
+        for (const std::string& w : r.warnings)
+            if (w.find(text) != std::string::npos)
+                return true;
+        return false;
+    };
+    CHECK(warned("library 'ghost' has no source files"));
+    REQUIRE(p.settings.mappings.size() == 1); // a library without sources is a mapping
+    CHECK(p.settings.mappings[0] == std::pair<std::string, std::string>("empty", "empty"));
+    CHECK(warned("cannot read 'missing.do'"));
+    CHECK(warned("nested too deeply"));
+    CHECK(warned("vsim without a design unit"));
+    REQUIRE_FALSE(p.libraries.empty());
+    const auto& files = p.libraries[0].files;
+    REQUIRE(files.size() == 4);
+    CHECK(files[1].effectiveLanguage() == Language::Vhdl);    // vcom decides, not the name of the file
+    CHECK(files[3].effectiveLanguage() == Language::Verilog); // vlog decides
+    REQUIRE(p.tests.size() == 1);
+    CHECK(p.tests[0].generics == std::vector<std::string>{"N=4"});
+    CHECK(p.tests[0].seeds == std::vector<std::uint64_t>{12});
+    CHECK(p.tests[0].top == "lib.top!x other.y");
+    CHECK(p.tests[0].name == "top_x");
+}

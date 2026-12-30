@@ -34,6 +34,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QStringList>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -63,6 +64,12 @@ int main(int argc, char** argv) {
     gui::SimWindow w(tools::discoverEnvironment(), o.settingsFile);
     const bool headless = o.headless();
     w.setDialogsEnabled(!headless);
+    // Also when a step fails: the transcript tells why.
+    const auto saveTranscript = qScopeGuard([&] {
+        if (QFile f(o.transcriptFile);
+            headless && !o.transcriptFile.isEmpty() && f.open(QIODevice::WriteOnly))
+            f.write(w.transcript()->text().toUtf8());
+    });
     if (o.windowSize.isValid())
         w.resize(o.windowSize);
     for (const QString& d : o.hideDocks)
@@ -233,8 +240,7 @@ int main(int argc, char** argv) {
                 ok = o.coverageSelect.isEmpty() || w.coverage()->selectInstance(o.coverageSelect);
             }
             if (!ok) {
-                if (QFile f(o.transcriptFile); !o.transcriptFile.isEmpty() && f.open(QIODevice::WriteOnly))
-                    f.write((w.transcript()->text() + "\n" + w.lastError()).toUtf8());
+                w.transcript()->appendNote(w.lastError());
                 return 9;
             }
         }
@@ -261,11 +267,6 @@ int main(int argc, char** argv) {
                 w.processes()->table()->selectRow(i);
                 w.showSource(p.file, p.line);
             }
-        }
-        if (!o.transcriptFile.isEmpty()) {
-            QFile f(o.transcriptFile);
-            if (f.open(QIODevice::WriteOnly))
-                f.write(w.transcript()->text().toUtf8());
         }
         if (auto* d = w.findChild<QDockWidget*>(o.heightDock + "Dock"); d && o.dockHeight > 0)
             w.resizeDocks({d}, {o.dockHeight}, Qt::Vertical);

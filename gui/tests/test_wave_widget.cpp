@@ -3,12 +3,19 @@
 #include "rhi/rhi_wave_canvas.hpp"
 #include "wave/wave_widget.hpp"
 
+#include <QtMath>
 #include <QtTest>
 
 using namespace lvd::gui;
 using namespace lvd::wave;
 
 namespace {
+
+/// The colour at a point of the widget; the picture has more pixels when the screen is scaled.
+QColor pixelAt(const QImage& img, int x, int y) {
+    const qreal f = img.devicePixelRatio();
+    return img.pixelColor(static_cast<int>((x + 0.5) * f), static_cast<int>((y + 0.5) * f));
+}
 
 std::shared_ptr<WaveStore> makeStore() {
     auto st = std::make_shared<WaveStore>();
@@ -39,7 +46,7 @@ DisplayModel makeModel() {
     return m;
 }
 
-}  // namespace
+} // namespace
 
 class TestWaveWidget : public QObject {
     Q_OBJECT
@@ -113,28 +120,34 @@ private slots:
     void gpuFrameMatchesQPainterWaveArea() {
         QString err;
         auto gpu = GpuOffscreen::create(&err);
-        if (!gpu) QSKIP(qPrintable("no headless GPU: " + err));
+        if (!gpu)
+            QSKIP(qPrintable("no headless GPU: " + err));
         WaveWidget w;
+        if (w.devicePixelRatioF() != 1.0)
+            QSKIP("compares pixel by pixel: the screen must not be scaled");
         w.resize(900, 200);
         DisplayModel m;
         m.root().children.push_back(DisplayModel::makeSignal("top.clk"));
         DisplayItem volt = DisplayModel::makeSignal("top.volt");
-        volt.analog.enabled = true;  // labels belong to the overlay, so compare rows without any
+        volt.analog.enabled = true; // labels belong to the overlay, so compare rows without any
         m.root().children.push_back(volt);
         w.setDisplayModel(m);
         w.setStore(makeStore());
         w.setView(0.0, 1.5);
         const QSize size(w.waveWidth(), w.rowsBottom() - w.rowsTop());
         gpu->renderer().clearCache();
-        const QImage g = gpu->render(w.buildGpuFrame(size)).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const QImage g =
+            gpu->render(w.buildGpuFrame(size)).convertToFormat(QImage::Format_ARGB32_Premultiplied);
         const QImage c = w.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
         const QRect area(w.waveLeft(), w.rowsTop(), size.width(), size.height());
         long differing = 0, total = 0;
         for (int y = 0; y < area.height(); ++y) {
-            for (int x = 1; x < area.width(); ++x) {  // x = 0 is the border line, painted by the parent
+            for (int x = 1; x < area.width(); ++x) { // x = 0 is the border line, painted by the parent
                 const QRgb a = g.pixel(x, y), b = c.pixel(area.left() + x, area.top() + y);
                 ++total;
-                if (qAbs(qRed(a) - qRed(b)) > 2 || qAbs(qGreen(a) - qGreen(b)) > 2 || qAbs(qBlue(a) - qBlue(b)) > 2) ++differing;
+                if (qAbs(qRed(a) - qRed(b)) > 2 || qAbs(qGreen(a) - qGreen(b)) > 2 ||
+                    qAbs(qBlue(a) - qBlue(b)) > 2)
+                    ++differing;
             }
         }
         qInfo() << "differing pixels:" << differing << "of" << total;
@@ -143,12 +156,14 @@ private slots:
             d.fill(Qt::black);
             for (int y = 0; y < area.height(); ++y)
                 for (int x = 0; x < area.width(); ++x)
-                    if (g.pixel(x, y) != c.pixel(area.left() + x, area.top() + y)) d.setPixel(x, y, qRgb(255, 0, 0));
+                    if (g.pixel(x, y) != c.pixel(area.left() + x, area.top() + y))
+                        d.setPixel(x, y, qRgb(255, 0, 0));
             d.save("diff.png");
             g.save("gpu.png");
             c.copy(area).save("cpu.png");
         }
-        QVERIFY2(differing * 1000 < total, qPrintable(QString("%1 of %2 pixels differ").arg(differing).arg(total)));
+        QVERIFY2(differing * 1000 < total,
+                 qPrintable(QString("%1 of %2 pixels differ").arg(differing).arg(total)));
     }
 
     void rowsAndNames() {
@@ -156,7 +171,7 @@ private slots:
         QCOMPARE(w->rowCount(), 4);
         QCOMPARE(QString::fromStdString(w->rowName(0)), QString("top.clk"));
         QVERIFY(w->rowHasSource(0));
-        QVERIFY(!w->rowHasSource(3));  // unknown path has no data
+        QVERIFY(!w->rowHasSource(3)); // unknown path has no data
         QCOMPARE(w->rowClass(0), WaveClass::Scalar);
         QCOMPARE(w->rowClass(1), WaveClass::Bus);
     }
@@ -170,14 +185,14 @@ private slots:
     void clickPlacesCursorAndShowsValue() {
         auto w = make();
         w->resize(900, 320);
-        w->setView(0.0, 1.0);  // one time unit per pixel
+        w->setView(0.0, 1.0); // one time unit per pixel
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 400, 1));
         QVERIFY(w->cursorTime(0).has_value());
         QVERIFY(qAbs(*w->cursorTime(0) - 400.0) <= 1.0);
         QCOMPARE(QString::fromStdString(w->rowValueText(1)), QString("A5"));
-        QCOMPARE(QString::fromStdString(w->rowValueText(0)), QString("0"));  // clk at 400: (400/50)%2 == 0
-        QCOMPARE(w->selectedCount(), 1);                                      // the click selected the row
-        QCOMPARE(QString::fromStdString(w->rowValueText(3)), QString(""));   // no data
+        QCOMPARE(QString::fromStdString(w->rowValueText(0)), QString("0")); // clk at 400: (400/50)%2 == 0
+        QCOMPARE(w->selectedCount(), 1);                                    // the click selected the row
+        QCOMPARE(QString::fromStdString(w->rowValueText(3)), QString(""));  // no data
     }
 
     void secondCursorWithShift() {
@@ -216,7 +231,7 @@ private slots:
         w->setDisplayModel(m);
         w->setStore(st);
         w->setCursorTime(0, 100.0);
-        QCOMPARE(QString::fromStdString(w->rowValueText(0)), QString("-"));  // nothing has happened yet
+        QCOMPARE(QString::fromStdString(w->rowValueText(0)), QString("-")); // nothing has happened yet
         w->setCursorTime(0, 500.0);
         QCOMPARE(QString::fromStdString(w->rowValueText(0)), QString("F"));
     }
@@ -233,12 +248,12 @@ private slots:
         QVERIFY(w->jumpToEdge(-1));
         QCOMPARE(*w->cursorTime(0), 50.0);
         w->setCursorTime(0, 1000.0);
-        QVERIFY(!w->jumpToEdge(+1));  // nothing after the last change
+        QVERIFY(!w->jumpToEdge(+1)); // nothing after the last change
         w->setCursorTime(0, 0.0);
-        QVERIFY(!w->jumpToEdge(-1));  // nothing before the first
+        QVERIFY(!w->jumpToEdge(-1)); // nothing before the first
         w->clearSelection();
-        QVERIFY(w->jumpToEdge(+1));  // without a selection every row is considered
-        QCOMPARE(*w->cursorTime(0), 50.0);  // clk and volt change at 50
+        QVERIFY(w->jumpToEdge(+1));        // without a selection every row is considered
+        QCOMPARE(*w->cursorTime(0), 50.0); // clk and volt change at 50
     }
 
     void wheelZoomKeepsTimeUnderPointer() {
@@ -268,10 +283,10 @@ private slots:
         w->selectRow(1, true);
         QCOMPARE(w->selectedCount(), 2);
         QVERIFY(w->groupSelection("Pair"));
-        QCOMPARE(w->rowCount(), 2 + 1 + 2);  // group row, its two children, volt, missing
+        QCOMPARE(w->rowCount(), 2 + 1 + 2); // group row, its two children, volt, missing
         QCOMPARE(QString::fromStdString(w->rowName(0)), QString("Pair"));
 
-        w->toggleGroup(0);  // collapse
+        w->toggleGroup(0); // collapse
         QCOMPARE(w->rowCount(), 3);
         w->toggleGroup(0);
         QCOMPARE(w->rowCount(), 5);
@@ -287,7 +302,8 @@ private slots:
         w->setCursorTime(0, 400.0);
         w->selectRow(3);
         w->setRadixForSelection(Radix::Binary);
-        QCOMPARE(QString::fromStdString(w->rowValueText(3)), QString("010100101"));  // clk(1 bit) + cnt(8 bits)
+        QCOMPARE(QString::fromStdString(w->rowValueText(3)),
+                 QString("010100101")); // clk(1 bit) + cnt(8 bits)
 
         w->selectRow(3);
         w->removeSelection();
@@ -301,7 +317,7 @@ private slots:
         QCOMPARE(w->rowClass(2), WaveClass::Analog);
         QCOMPARE(w->rowTop(3) - w->rowTop(2), 4 * w->rowHeight());
         w->toggleAnalogForSelection();
-        QCOMPARE(w->rowClass(2), WaveClass::Bus);  // a real signal without analog view is a value row
+        QCOMPARE(w->rowClass(2), WaveClass::Bus); // a real signal without analog view is a value row
         QCOMPARE(w->rowTop(3) - w->rowTop(2), w->rowHeight());
     }
 
@@ -312,7 +328,7 @@ private slots:
         QVERIFY(w->tileCache().size() > 0);
         const std::size_t misses = w->tileCache().misses();
         const QImage second = w->grab().toImage();
-        QCOMPARE(w->tileCache().misses(), misses);  // second paint is served from the cache
+        QCOMPARE(w->tileCache().misses(), misses); // second paint is served from the cache
         QVERIFY(w->tileCache().hits() > 0);
         QCOMPARE(first, second);
 
@@ -321,7 +337,10 @@ private slots:
         const QRgb bg = first.pixel(w->waveLeft() + 3, w->rowTop(0) + 10);
         for (int x = w->waveLeft() + 3; x < first.width() - 30 && !nonBackground; ++x)
             for (int y = w->rowTop(0); y < w->rowTop(0) + 22; ++y)
-                if (first.pixel(x, y) != bg) { nonBackground = true; break; }
+                if (first.pixel(x, y) != bg) {
+                    nonBackground = true;
+                    break;
+                }
         QVERIFY(nonBackground);
     }
 
@@ -332,8 +351,8 @@ private slots:
         const QImage img = w->grab().toImage();
         const Palette defaults;
         // clk is low at t = 0..49: the low level line must be the palette colour, not black.
-        const int y = w->rowTop(0) + 18;  // low level line of a 22 pixel row
-        const QColor c = img.pixelColor(w->waveLeft() + 20, y);
+        const int y = w->rowTop(0) + 18; // low level line of a 22 pixel row
+        const QColor c = pixelAt(img, w->waveLeft() + 20, y);
         QCOMPARE(c.red(), defaults.low.red());
         QCOMPARE(c.green(), defaults.low.green());
         QCOMPARE(c.blue(), defaults.low.blue());
@@ -361,18 +380,18 @@ private slots:
         QTest::mousePress(w.get(), Qt::MiddleButton, Qt::NoModifier, QPoint(w->waveLeft() + 200, 100));
         QTest::mouseMove(w.get(), QPoint(w->waveLeft() + 150, 100));
         QTest::mouseRelease(w.get(), Qt::MiddleButton, Qt::NoModifier, QPoint(w->waveLeft() + 150, 100));
-        QVERIFY(w->view().startTime > 100.0);  // dragging left moves the view to later times
+        QVERIFY(w->view().startTime > 100.0); // dragging left moves the view to later times
     }
 
     // ---- single bits of a vector ----------------------------------------------------------------
     void vectorExpandsIntoBitRows() {
         auto w = make();
-        QVERIFY(w->rowExpandable(1));   // cnt: 8 bit vector
-        QVERIFY(!w->rowExpandable(0));  // clk: one bit
-        QVERIFY(!w->rowExpandable(2));  // volt: real
+        QVERIFY(w->rowExpandable(1));  // cnt: 8 bit vector
+        QVERIFY(!w->rowExpandable(0)); // clk: one bit
+        QVERIFY(!w->rowExpandable(2)); // volt: real
         QCOMPARE(w->rowBit(1), -1);
 
-        w->setCursorTime(0, 400.0);  // cnt = 10100101
+        w->setCursorTime(0, 400.0); // cnt = 10100101
         w->toggleBits(1);
         QCOMPARE(w->rowCount(), 4 + 8);
         QCOMPARE(QString::fromStdString(w->rowName(2)), QString("top.cnt[7]"));
@@ -383,18 +402,18 @@ private slots:
         QVERIFY(!w->rowExpandable(2));
         QVERIFY(w->displayModel().root().children[1].showBits);
 
-        const char* expected = "10100101";  // bit 7 first
+        const char* expected = "10100101"; // bit 7 first
         for (int i = 0; i < 8; ++i)
             QCOMPARE(QString::fromStdString(w->rowValueText(2 + i)), QString(expected[i]));
 
-        w->setCursorTime(0, 800.0);  // cnt = 1111XXXX
+        w->setCursorTime(0, 800.0); // cnt = 1111XXXX
         QCOMPARE(QString::fromStdString(w->rowValueText(2)), QString("1"));
         QCOMPARE(QString::fromStdString(w->rowValueText(9)), QString("X"));
 
-        w->toggleBits(1);  // collapse again
+        w->toggleBits(1); // collapse again
         QCOMPARE(w->rowCount(), 4);
         QVERIFY(!w->displayModel().root().children[1].showBits);
-        w->toggleBits(0);  // not expandable: ignored
+        w->toggleBits(0); // not expandable: ignored
         QCOMPARE(w->rowCount(), 4);
     }
 
@@ -403,7 +422,7 @@ private slots:
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, QPoint(6 + 6, w->rowTop(1) + 8));
         QCOMPARE(w->rowCount(), 12);
         QTest::mouseDClick(w.get(), Qt::LeftButton, Qt::NoModifier, QPoint(60, w->rowTop(1) + 8));
-        QCOMPARE(w->rowCount(), 4);  // double click on the name toggles too
+        QCOMPARE(w->rowCount(), 4); // double click on the name toggles too
     }
 
     void bitRowsPaintFlatForConstantBits() {
@@ -416,18 +435,19 @@ private slots:
         const int x = w->waveLeft() + 100;
         bool lowLine = false;
         for (int y = top; y < top + 22; ++y)
-            if (img.pixelColor(x, y).green() > 150) lowLine = true;
+            if (pixelAt(img, x, y).green() > 150)
+                lowLine = true;
         QVERIFY(lowLine);
     }
 
     // ---- sparse virtual bus ---------------------------------------------------------------------
     void sparseBitsMakeAVirtualBus() {
         auto w = make();
-        w->toggleBits(1);                       // rows: clk, cnt, cnt[7..0], volt, missing
-        w->selectRow(0);                        // clk
-        w->selectRow(2, true);                  // cnt[7]
-        w->selectRow(4, true);                  // cnt[5]
-        w->selectRow(9, true);                  // cnt[0]
+        w->toggleBits(1);      // rows: clk, cnt, cnt[7..0], volt, missing
+        w->selectRow(0);       // clk
+        w->selectRow(2, true); // cnt[7]
+        w->selectRow(4, true); // cnt[5]
+        w->selectRow(9, true); // cnt[0]
         QCOMPARE(w->selectedCount(), 4);
         QVERIFY(w->busFromSelection("sparse"));
 
@@ -439,9 +459,9 @@ private slots:
 
         w->selectRow(10);
         w->setRadixForSelection(Radix::Binary);
-        w->setCursorTime(0, 400.0);  // clk = 0, cnt = 10100101: bits 7, 5, 0 are all 1
+        w->setCursorTime(0, 400.0); // clk = 0, cnt = 10100101: bits 7, 5, 0 are all 1
         QCOMPARE(QString::fromStdString(w->rowValueText(10)), QString("0111"));
-        w->setCursorTime(0, 50.0);   // clk = 1, cnt = 00000000
+        w->setCursorTime(0, 50.0); // clk = 1, cnt = 00000000
         QCOMPARE(QString::fromStdString(w->rowValueText(10)), QString("1000"));
 
         const std::string text = w->displayModel().serialize();
@@ -454,11 +474,11 @@ private slots:
         auto w = make();
         w->toggleBits(1);
         w->selectRow(2);
-        QVERIFY(!w->busFromSelection("x"));  // one bit only
+        QVERIFY(!w->busFromSelection("x")); // one bit only
         w->selectRow(2);
         w->selectRow(3, true);
         QVERIFY(w->busFromSelection("pair"));
-        QVERIFY(!w->busFromSelection("again"));  // selection was cleared
+        QVERIFY(!w->busFromSelection("again")); // selection was cleared
     }
 
     void shiftClickSelectsARange() {
@@ -466,9 +486,9 @@ private slots:
         w->toggleBits(1);
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, QPoint(100, w->rowTop(2) + 8));
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::ShiftModifier, QPoint(100, w->rowTop(5) + 8));
-        QCOMPARE(w->selectedCount(), 4);  // rows 2..5
+        QCOMPARE(w->selectedCount(), 4); // rows 2..5
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::ControlModifier, QPoint(100, w->rowTop(3) + 8));
-        QCOMPARE(w->selectedCount(), 3);  // ctrl-click removes one
+        QCOMPARE(w->selectedCount(), 3); // ctrl-click removes one
     }
 
     // ---- cursors --------------------------------------------------------------------------------
@@ -481,11 +501,12 @@ private slots:
         QCOMPARE(c, 1);
         QCOMPARE(w->cursorCount(), 2);
         QCOMPARE(w->activeCursor(), 1);
-        QCOMPARE(QString::fromStdString(w->rowValueText(1)), QString("A5"));  // value column follows the active cursor
+        QCOMPARE(QString::fromStdString(w->rowValueText(1)),
+                 QString("A5")); // value column follows the active cursor
         w->setActiveCursor(0);
         QCOMPARE(QString::fromStdString(w->rowValueText(1)), QString("00"));
 
-        const int on = w->addCursor();  // default: exactly on the active cursor (cursor 0, at 100)
+        const int on = w->addCursor(); // default: exactly on the active cursor (cursor 0, at 100)
         QCOMPARE(on, 2);
         QCOMPARE(*w->cursorTime(on), 100.0);
         QCOMPARE(w->activeCursor(), 2);
@@ -495,7 +516,7 @@ private slots:
         w->removeCursor(0);
         w->removeCursor(0);
         QCOMPARE(w->cursorCount(), 0);
-        w->removeCursor(0);  // harmless
+        w->removeCursor(0); // harmless
         QVERIFY(!w->cursorTime(0).has_value());
     }
 
@@ -512,7 +533,7 @@ private slots:
         w->setView(0.0, 1.0);
         w->setCursorTime(0, 123.0);
         QCOMPARE(w->addCursor(), 1);
-        QCOMPARE(*w->cursorTime(1), 123.0);  // on top of the yellow cursor, not somewhere in the view
+        QCOMPARE(*w->cursorTime(1), 123.0); // on top of the yellow cursor, not somewhere in the view
         // Both are under the pointer: the drag takes the new (active) one and leaves cursor 1 where it was.
         QTest::mousePress(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 123, 3));
         QTest::mouseMove(w.get(), waveClickPoint(*w, 400, 3));
@@ -524,13 +545,13 @@ private slots:
     // ---- cursor magnet: snaps to the transitions of the selected rows ---------------------------
     void clickSnapsToEdgeOfTheClickedRow() {
         auto w = make();
-        w->setView(0.0, 1.0);  // one time unit per pixel; clk changes every 50
+        w->setView(0.0, 1.0); // one time unit per pixel; clk changes every 50
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 104, 0));
         QCOMPARE(*w->cursorTime(0), 100.0);
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 144, 0));
         QCOMPARE(*w->cursorTime(0), 150.0);
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 125, 0));
-        QVERIFY(qAbs(*w->cursorTime(0) - 125.0) <= 1.0);  // farther than kSnapPixels from both edges
+        QVERIFY(qAbs(*w->cursorTime(0) - 125.0) <= 1.0); // farther than kSnapPixels from both edges
         // cnt changes at 0, 300 and 700 only: near 300 it snaps, near 250 (a clk edge) it does not.
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 295, 1));
         QCOMPARE(*w->cursorTime(0), 300.0);
@@ -540,8 +561,8 @@ private slots:
 
     void snapDistanceIsInPixels() {
         auto w = make();
-        w->setView(0.0, 10.0);  // 10 time units per pixel: 8 px are 80 units
-        QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 13, 0));  // t = 130
+        w->setView(0.0, 10.0); // 10 time units per pixel: 8 px are 80 units
+        QTest::mouseClick(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 13, 0)); // t = 130
         QCOMPARE(*w->cursorTime(0), 150.0);
     }
 
@@ -554,7 +575,7 @@ private slots:
         QVERIFY(qAbs(*w->cursorTime(0) - 104.0) <= 1.0);
         w->selectRow(0);
         QTest::mouseClick(w.get(), Qt::LeftButton, Qt::ShiftModifier, waveClickPoint(*w, 196, 2));
-        QCOMPARE(*w->cursorTime(1), 200.0);  // shift-click snaps to the selected clk row
+        QCOMPARE(*w->cursorTime(1), 200.0); // shift-click snaps to the selected clk row
     }
 
     void dragSnapsToEdges() {
@@ -567,12 +588,13 @@ private slots:
         QTest::mouseMove(w.get(), waveClickPoint(*w, 275, 0));
         QVERIFY(qAbs(*w->cursorTime(0) - 275.0) <= 1.0);
         QTest::mouseRelease(w.get(), Qt::LeftButton, Qt::NoModifier, waveClickPoint(*w, 297, 0));
-        QVERIFY(qAbs(*w->cursorTime(0) - 275.0) <= 1.0);  // the release itself does not move it
+        QVERIFY(qAbs(*w->cursorTime(0) - 275.0) <= 1.0); // the release itself does not move it
     }
 
     void cursorLimit() {
         auto w = make();
-        for (int i = 0; i < WaveWidget::kMaxCursors; ++i) QVERIFY(w->addCursor(i * 10.0) >= 0);
+        for (int i = 0; i < WaveWidget::kMaxCursors; ++i)
+            QVERIFY(w->addCursor(i * 10.0) >= 0);
         QCOMPARE(w->addCursor(1.0), -1);
         QCOMPARE(w->cursorCount(), WaveWidget::kMaxCursors);
     }
@@ -609,7 +631,9 @@ private slots:
         const int y = w->rulerHeight() + 12;
         bool arrow = false;
         for (int x = w->waveLeft() + 250; x < w->waveLeft() + 450; ++x)
-            if (after.pixelColor(x, y).red() > 180) arrow = true;
+            for (int dy = -1; dy <= 1; ++dy) // on a scaled screen the thin line can round to the next pixel
+                if (pixelAt(after, x, y + dy).red() > 180 && pixelAt(before, x, y + dy).red() <= 180)
+                    arrow = true;
         QVERIFY(arrow);
     }
 
@@ -627,17 +651,17 @@ private slots:
 
         w->setView(0.0, 1.0);
         w->goToTime(700.0);
-        QCOMPARE(w->cursorCount(), 1);  // moves the active cursor, does not add one
+        QCOMPARE(w->cursorCount(), 1); // moves the active cursor, does not add one
         QCOMPARE(*w->cursorTime(0), 700.0);
-        QVERIFY(qAbs(w->view().timeAt(w->view().widthPx / 2.0) - 700.0) < 1.0);  // centred
+        QVERIFY(qAbs(w->view().timeAt(w->view().widthPx / 2.0) - 700.0) < 1.0); // centred
         w->goToTime(10.0);
-        QCOMPARE(w->view().startTime, 0.0);  // clamped, never before time zero
+        QCOMPARE(w->view().startTime, 0.0); // clamped, never before time zero
     }
 
     void edgeNavigationUsesSelectedRowsOnly() {
         auto w = make();
         w->setView(0.0, 1.0);
-        w->selectRow(1);  // cnt changes at 0, 300, 700 only
+        w->selectRow(1); // cnt changes at 0, 300, 700 only
         w->setCursorTime(0, 0.0);
         QVERIFY(w->jumpToEdge(+1));
         QCOMPARE(*w->cursorTime(0), 300.0);
@@ -650,10 +674,10 @@ private slots:
 
     void jumpScrollsTheViewToTheTarget() {
         auto w = make();
-        w->setView(0.0, 0.1);  // sees only the first ~100 time units
+        w->setView(0.0, 0.1); // sees only the first ~100 time units
         w->selectRow(1);
         w->setCursorTime(0, 0.0);
-        QVERIFY(w->jumpToEdge(+1));  // 300 is outside the view
+        QVERIFY(w->jumpToEdge(+1)); // 300 is outside the view
         QVERIFY(w->view().startTime <= 300.0 && w->view().endTime() >= 300.0);
     }
 
@@ -668,12 +692,12 @@ private slots:
         QCOMPARE(*w->rowColor(0), QColor(0xff, 0x40, 0xc0));
 
         const QImage img = w->grab().toImage();
-        const QColor c = img.pixelColor(w->waveLeft() + 20, w->rowTop(0) + 18);  // clk low level line
+        const QColor c = pixelAt(img, w->waveLeft() + 20, w->rowTop(0) + 18); // clk low level line
         QCOMPARE(c.red(), 0xff);
         QCOMPARE(c.green(), 0x40);
         QCOMPARE(c.blue(), 0xc0);
         // other rows keep the default palette
-        const QColor other = img.pixelColor(w->waveLeft() + 20, w->rowTop(1) + 3);
+        const QColor other = pixelAt(img, w->waveLeft() + 20, w->rowTop(1) + 3);
         QVERIFY(other.red() != 0xff);
 
         QVERIFY(w->displayModel().serialize().find("color=#ff40c0") != std::string::npos);
@@ -681,7 +705,7 @@ private slots:
         w->setColorForSelection(std::nullopt);
         QVERIFY(!w->rowColor(0).has_value());
         const QImage again = w->grab().toImage();
-        QCOMPARE(again.pixelColor(w->waveLeft() + 20, w->rowTop(0) + 18).red(), Palette{}.low.red());
+        QCOMPARE(pixelAt(again, w->waveLeft() + 20, w->rowTop(0) + 18).red(), Palette{}.low.red());
     }
 
     void colourAppliesToBusesAndBitRows() {
@@ -689,7 +713,7 @@ private slots:
         w->toggleBits(1);
         w->selectRow(1);
         w->setColorForSelection(QColor(0x20, 0x80, 0xff));
-        QVERIFY(w->rowColor(2).has_value());  // a bit row shows its vector's colour
+        QVERIFY(w->rowColor(2).has_value()); // a bit row shows its vector's colour
         QCOMPARE(*w->rowColor(2), QColor(0x20, 0x80, 0xff));
     }
 
@@ -704,11 +728,11 @@ private slots:
         QCOMPARE(w->displayModel().root().children[2].kind, ItemKind::Divider);
 
         w->clearSelection();
-        w->insertDivider("end");  // nothing selected: appended
+        w->insertDivider("end"); // nothing selected: appended
         QCOMPARE(w->rowCount(), 6);
         QCOMPARE(QString::fromStdString(w->rowName(5)), QString("end"));
 
-        w->insertDivider("");  // a blank separator is allowed
+        w->insertDivider(""); // a blank separator is allowed
         QCOMPARE(w->rowCount(), 7);
         const QImage img = w->grab().toImage();
         QVERIFY(!img.isNull());
@@ -727,12 +751,16 @@ private slots:
         const QImage img = w->grab().toImage();
         const int top = w->rowTop(row);
         const int mid = top + w->rowHeight() / 2;
-        auto colourAt = [&](int x, int y) { return img.pixelColor(x, y).rgb(); };
+        auto colourAt = [&](int x, int y) { return pixelAt(img, x, y).rgb(); };
         // Name column right of the text, value column, wave area: all the band colour.
         for (int x : {150, w->waveLeft() - 60, w->waveLeft() + 20, w->waveLeft() + 400})
             QVERIFY2(colourAt(x, mid) == defaults.divider.rgb(),
-                     qPrintable(QString("x %1: %2").arg(x).arg(img.pixelColor(x, mid).name())));
-        QCOMPARE(colourAt(w->waveLeft() + 400, top), defaults.dense.rgb());
+                     qPrintable(QString("x %1: %2").arg(x).arg(pixelAt(img, x, mid).name())));
+        // The line is one pixel of the screen high; its position is rounded on a scaled screen.
+        const qreal scale = img.devicePixelRatio();
+        const int lineX = static_cast<int>((w->waveLeft() + 400) * scale);
+        QVERIFY(img.pixelColor(lineX, qFloor(top * scale)).rgb() == defaults.dense.rgb() ||
+                img.pixelColor(lineX, qCeil(top * scale)).rgb() == defaults.dense.rgb());
         // The signal row next to it keeps the plain background.
         QVERIFY(colourAt(w->waveLeft() - 60, w->rowTop(row + 1) + 3) != defaults.divider.rgb());
 
@@ -751,7 +779,6 @@ private slots:
         QVERIFY(band);
         QVERIFY(line);
     }
-
 };
 
 QTEST_MAIN(TestWaveWidget)

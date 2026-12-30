@@ -320,6 +320,8 @@ private slots:
         if (!gpu)
             QSKIP(qPrintable("no headless GPU: " + err));
         WaveWidget w;
+        if (w.devicePixelRatioF() != 1.0)
+            QSKIP("compares pixel by pixel: the screen must not be scaled");
         w.resize(900, 400);
         DisplayModel m;
         DisplayItem clk = DisplayModel::makeSignal("top.clk");

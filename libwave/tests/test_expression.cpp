@@ -373,3 +373,104 @@ TEST_CASE("expression: the result ends with the shortest waveform and goes on wi
         }
     }
 }
+
+TEST_CASE("expression: every way to write a number") {
+    Fixture f;
+    f.sig(f.bus).appendLogic(0, "00011010"); // 26
+    f.sig(f.cnt).appendLogic(0, "0000000000011010");
+    f.sig(f.v).appendReal(0, 1500.0);
+    f.sig(f.a).appendLogic(0, "1");
+    for (const char* text :
+         {"bus = 26",      "bus = 2_6",    "bus = 3#222#",  "bus = 5#101",   "bus = 12#2_2#",   "bus = 8#32#",
+          "bus = 0b11010", "bus = 0o32",   "bus = o\"32\"", "bus = X\"1A\"", "bus = 'h1A",      "bus = 'd26",
+          "bus = 8'd2_6",  "bus = 8'sh1a", "bus = 8'o32",   "bus = 10'h1A",  "bus = 4'hA + 16", "v = 1500.0",
+          "v = 1.5e3",     "v = 15E2",     "v = 1_500.0",   "v = 15000e-1",  "v = 1.5e+3",      "a = '1'",
+          "cnt = bus",     "bus >= 26",    "bus < 27",      "bus + 1 = 27"}) {
+        INFO(text);
+        CHECK(changes(f.make(text)->signal()) == C{{0, "1"}});
+    }
+    // A width in front cuts the value or fills it, with the unknown bit when that is the first one.
+    CHECK(changes(f.make("bus & 4'hFA")->signal()) == C{{0, "000110101010"}});
+    CHECK(changes(f.make("a & 6'bx1")->signal()) == C{{0, "1XXXXX1"}});
+    CHECK(changes(f.make("a & 6'b1")->signal()) == C{{0, "1000001"}});
+    CHECK(changes(f.make("a & 'd5")->signal()) == C{{0, "1101"}});
+}
+
+TEST_CASE("expression: wrong numbers and wrong syntax are errors") {
+    Fixture f;
+    const std::vector<std::pair<const char*, const char*>> wrong = {
+        {"bus = 5#17", "bad digit '7'"},
+        {"bus = 5#", "digits expected"},
+        {"bus = 16##", "digits expected"},
+        {"bus = 1#0#", "base must be 2 to 16"},
+        {"bus = 17#0#", "base must be 2 to 16"},
+        {"bus = 0'h1", "bad width"},
+        {"bus = 5000'h1", "bad width"},
+        {"bus = 8'q1", "expected h, b, o or d"},
+        {"bus = 8'd", "bad decimal digits"},
+        {"bus = 8'd99999999999999999999", "bad decimal digits"},
+        {"bus = 99999999999999999999", "too large"},
+        {"bus = 12#99999999999999999999999#", "too large"},
+        {"a = '7'", "bad bit '7'"},
+        {"state = \"idle", "unterminated string"},
+        {"bus = x\"1A", "unterminated bit string"},
+        {"bus = \"\"", "empty bit string"},
+        {"bus(", "bit index expected"},
+        {"bus(a)", "bit index expected"},
+        {"bus(99999999999)", "too large"},
+        {"bus(3", "')' expected"},
+        {"bus[3", "']' expected"},
+        {"bus(3 downto", "bit index expected"},
+        {"signed(bus", "')' expected"},
+        {"signed(v)", "needs a bit vector"},
+        {"signed(nosuch)", "unknown signal"},
+        {"{a, b", "'}' or ',' expected"},
+        {"{a, v}", "only bit vectors can be concatenated"},
+        {"{a, nosuch}", "unknown signal"},
+        {"a & v", "only bit vectors can be concatenated"},
+        {"v(1)", "only bit vectors can be indexed"},
+        {"-state", "cannot negate text"},
+        {"~v", "needs a bit vector"},
+        {"!state", "needs a bit vector or a number"},
+        {"not nosuch", "unknown signal"},
+        {"nosuch and a", "unknown signal"},
+        {"state < \"run\"", "text can only be compared for equality"},
+        {"state && a", "needs bit vectors or numbers"},
+        {"a and 12", "a and 12"},
+        {"a = 12 34", "unexpected '34'"},
+        {"a 1.5", "unexpected"},
+        {"a \"x\"", "unexpected '\"x\"'"},
+    };
+    for (const auto& [text, message] : wrong) {
+        INFO(text);
+        const auto r = Expression::compile(text, f.space.resolver());
+        if (std::string(message) == text)
+            continue; // either answer will do, but no crash
+        CHECK_FALSE(r.ok());
+        if (!r.ok()) {
+            INFO(r.error());
+            CHECK(r.error().find(message) != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("expression: nor, xnor, signed comparisons and conversions of reals") {
+    Fixture f;
+    f.sig(f.a).appendLogic(0, "0");
+    f.sig(f.b).appendLogic(0, "0");
+    f.sig(f.a).appendLogic(10, "1");
+    f.sig(f.b).appendLogic(20, "1");
+    CHECK(changes(f.make("a nor b")->signal()) == C{{0, "1"}, {10, "0"}});
+    CHECK(changes(f.make("a xnor b")->signal()) == C{{0, "1"}, {10, "0"}, {20, "1"}});
+    f.sig(f.v).appendReal(0, -2.5);
+    f.sig(f.v).appendReal(10, 0.0);
+    CHECK(changes(f.make("!v")->signal()) == C{{0, "0"}, {10, "1"}});
+    CHECK(changes(f.make("v && a")->signal()) == C{{0, "0"}});
+    CHECK(changes(f.make("v < 0")->signal()) == C{{0, "1"}, {10, "0"}});
+    auto minus = f.make("-v");
+    REQUIRE(minus->signal().kind() == SignalKind::Real);
+    CHECK(minus->signal().real(0) == 2.5);
+    CHECK(minus->expression().describe() == "real");
+    f.sig(f.state).appendText(0, "x");
+    CHECK(f.make("state")->expression().describe() == "text");
+}

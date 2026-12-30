@@ -28,6 +28,12 @@ using namespace lvd::wave;
 
 namespace {
 
+/// The colour at a point of the widget; the picture has more pixels when the screen is scaled.
+QColor pixelAt(const QImage& img, int x, int y) {
+    const qreal f = img.devicePixelRatio();
+    return img.pixelColor(static_cast<int>((x + 0.5) * f), static_cast<int>((y + 0.5) * f));
+}
+
 std::shared_ptr<WaveStore> makeStore() {
     auto st = std::make_shared<WaveStore>();
     const ScopeId top = st->addScope(kRootScope, "top");
@@ -470,7 +476,7 @@ private slots:
         QVERIFY(plain != during);
         const int lineY = w->rowDropIndicator().lineY;
         QVERIFY(lineY >= 0);
-        QColor c = during.pixelColor(w->rowDropIndicator().lineX + 20, lineY);
+        QColor c = pixelAt(during, w->rowDropIndicator().lineX + 20, lineY);
         QVERIFY2(c.blue() > 200 && c.red() < 120, qPrintable(c.name())); // the blue of the row drag
         QDragLeaveEvent leave;
         QApplication::sendEvent(w.get(), &leave);

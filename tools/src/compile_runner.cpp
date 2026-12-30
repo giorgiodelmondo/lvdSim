@@ -101,10 +101,8 @@ std::vector<FileStatus> assess(const proj::Project& p, const std::string& projec
     Graph g = buildGraph(p, scanFiles(p, projectDir, files));
     const State state = parseState(readTextFile(absolutePath(projectDir, statePath(p))).value_or(""));
     std::vector<std::optional<FileStamp>> stamps;
-    for (const FileRef f : files) {
-        const auto it = state.files.find(fileKey(p, f));
-        stamps.push_back(stampFile(p, projectDir, f, it == state.files.end() ? nullptr : &it->second));
-    }
+    for (const FileRef f : files)
+        stamps.push_back(stampFile(p, projectDir, f));
     const Plan plan = planCompile(p, g, state, stamps, librariesPresent(p, projectDir), Mode::OutOfDate);
     std::vector<FileStatus> out(files.size());
     for (std::size_t i = 0; i < files.size(); ++i)
@@ -160,11 +158,8 @@ bool Runner::prepare(const proj::Project& p, Mode mode, const std::set<int>& sel
     graph_ = buildGraph(p, scanFiles(p, setup_.projectDir, files));
     state_ = parseState(readTextFile(absolutePath(setup_.projectDir, statePath(p))).value_or(""));
     stamps_.clear();
-    for (const FileRef f : files) {
-        const auto it = state_.files.find(fileKey(p, f));
-        stamps_.push_back(
-            stampFile(p, setup_.projectDir, f, it == state_.files.end() ? nullptr : &it->second));
-    }
+    for (const FileRef f : files)
+        stamps_.push_back(stampFile(p, setup_.projectDir, f));
     plan_ = planCompile(p, graph_, state_, stamps_, librariesPresent(p, setup_.projectDir), mode, selected);
     states_.assign(plan_.steps.size(), StepState::Pending);
     outputs_.assign(plan_.steps.size(), {});

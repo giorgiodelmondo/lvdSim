@@ -2009,6 +2009,16 @@ namespace eval ::lvd {
         return $instanceList
     }
 
+    # The pattern as native find wants it: it may come without the first slash or with the name of the top level
+    # in front, as for log and add wave. What finds something as it is written stays.
+    proc findPattern {what pattern} {
+        if {[string trim $pattern /] in [list {} [topLevel]]} { return $pattern }
+        foreach form [list $pattern {*}[kernelPatterns $pattern]] {
+            if {[llength [findNames $what $form]] > 0} { return $form }
+        }
+        return $pattern
+    }
+
     # The names a native find gives for the pattern, in lower case when there are none as written (VHDL).
     proc findNames {what pattern} {
         set names [nativeFind $what $pattern]
@@ -2065,6 +2075,7 @@ proc find {args} {
     set instances [::lvd::instances]
     set found {}
     foreach pattern $patterns {
+        set pattern [::lvd::findPattern $what $pattern]
         if {$modes ne {}} {
             set modeOf [::lvd::signalModes $pattern]
             if {$modeOf eq {}} { set modeOf [::lvd::signalModes [string tolower $pattern]] }

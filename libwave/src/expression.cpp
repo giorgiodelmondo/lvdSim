@@ -265,7 +265,13 @@ private:
                         err = std::string("bad digit '") + c + "'";
                         return false;
                     }
-                    v = v * static_cast<std::uint64_t>(base) + static_cast<std::uint64_t>(d);
+                    const auto digit = static_cast<std::uint64_t>(d);
+                    if (v >
+                        (std::numeric_limits<std::uint64_t>::max() - digit) / static_cast<unsigned>(base)) {
+                        err = "number too large";
+                        return false;
+                    }
+                    v = v * static_cast<std::uint64_t>(base) + digit;
                     any = true;
                 }
                 if (!any) {
