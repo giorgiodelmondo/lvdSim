@@ -4,6 +4,7 @@
 #include "app/compile_libs_dialog.hpp"
 #include "app/library_pane.hpp"
 #include "app/sim_window.hpp"
+#include "dialog_answers.hpp"
 
 #include <QAction>
 #include <QCheckBox>
@@ -403,6 +404,134 @@ private slots:
             w.removeLibraryFolder(libs);
             QVERIFY(w.libraryFolders().isEmpty());
         }
+    }
+
+    void foldersAreChosenInADialog() {
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QDir().mkpath(base() + "/chosen/out");
+        makeVivado(base() + "/chosen", "2030.1");
+        CompileLibsDialog d(config("browse", makeScript(base(), 0, false)));
+        d.setVendor(Vendor::Xilinx);
+        QList<QPushButton*> browse;
+        for (QPushButton* b : d.findChildren<QPushButton*>())
+            if (b->text().remove('&').startsWith("Browse"))
+                browse << b;
+        QCOMPARE(browse.size(), 2);
+        testing::Answers a({base() + "/chosen/2030.1", "", base() + "/chosen/out", ""});
+        for (QPushButton* b : browse) {
+            b->click();
+            const QString install = d.installDir(), out = d.outputDir();
+            b->click(); // cancelled: as it was
+            QCOMPARE(d.installDir(), install);
+            QCOMPARE(d.outputDir(), out);
+        }
+        QCOMPARE(d.installDir(), base() + "/chosen/2030.1");
+        QCOMPARE(d.outputDir(), base() + "/chosen/out");
+        QCOMPARE(a.seen, QStringList({"Vivado installation folder", "Vivado installation folder",
+                                      "Output folder for the compiled libraries",
+                                      "Output folder for the compiled libraries"}));
+
+        // the button that takes a folder out of the list
+        d.setLibraryFolders({"/one", "/two"});
+        QSignalSpy removed(&d, &CompileLibsDialog::libraryFolderRemoved);
+        d.folderList()->item(0)->setSelected(true);
+        for (QPushButton* b : d.findChildren<QPushButton*>())
+            if (b->text().remove('&').startsWith("Remove"))
+                b->click();
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(removed.at(0).at(0).toString(), QString("/one"));
+        QCOMPARE(d.folderList()->count(), 1);
+    }
+
+    void theScriptGetsTheSimulatorOfTheProgram() {
+        QByteArrayList saved;
+        const QByteArrayList names = {"LVDSIM_NVC", "LVDSIM_NVC_LIBDIR", "LVDSIM_NVC_DLLDIR"};
+        QList<bool> had;
+        for (const QByteArray& n : names) {
+            had << qEnvironmentVariableIsSet(n);
+            saved << qgetenv(n);
+            qunsetenv(n);
+        }
+        lvd::tools::Environment e;
+        e.nvc = "/opt/sim/bin/nvc";
+        e.nvcDllDir = "/opt/sim/dll";
+        e.ctx.nvcGlobalArgs = {"-L", "/opt/sim/lib"};
+        const auto c = CompileLibsDialog::configFor(e, base() + "/env.ini");
+        QStringList given = c.extraEnvironment;
+        auto own = config("environment", base() + "/tell" + (kWin ? ".bat" : ".sh"));
+        own.extraEnvironment = given;
+        QVERIFY(writeFile(own.scriptPath, kWin ? "@echo off\r\necho nvc is %LVDSIM_NVC%\r\n"
+                                               : "#!/bin/sh\nprintf 'nvc is %s\\r\\nno line end' "
+                                                 "\"$LVDSIM_NVC\"\n"));
+        CompileLibsDialog d(own);
+        d.setOutputDir(base() + "/env out");
+        makeQuartus(base() + "/env", "1.0");
+        d.setVendor(Vendor::Altera);
+        d.setInstallDir(base() + "/env/1.0");
+        const bool started = d.start();
+        const QString summary = d.summaryLabel()->text();
+        const bool ended = started && d.waitUntilFinished();
+        for (int i = 0; i < names.size(); ++i)
+            if (had[i])
+                qputenv(names[i], saved[i]);
+        QCOMPARE(given, QStringList({"LVDSIM_NVC=/opt/sim/bin/nvc", "LVDSIM_NVC_LIBDIR=/opt/sim/lib",
+                                     "LVDSIM_NVC_DLLDIR=/opt/sim/dll"}));
+        QVERIFY2(started, qPrintable(summary));
+        QVERIFY(ended);
+        const QStringList log = d.log()->toPlainText().split('\n');
+        QVERIFY2(log.contains("nvc is /opt/sim/bin/nvc"), qPrintable(d.log()->toPlainText())); // no \r
+        if (!kWin)
+            QVERIFY(log.contains("no line end"));
+    }
+
+    void scriptsThatDoNotEndWell() {
+        makeQuartus(base() + "/bad", "1.0");
+        const auto prepare = [&](CompileLibsDialog& d) {
+            d.setVendor(Vendor::Altera);
+            d.setInstallDir(base() + "/bad/1.0");
+            d.setOutputDir(base() + "/bad out");
+        };
+        // the output folder is below a file
+        QVERIFY(writeFile(base() + "/plain", "x"));
+        {
+            CompileLibsDialog d(config("bad1", makeScript(base() + "/s1", 0, false)));
+            prepare(d);
+            d.setOutputDir(base() + "/plain/out");
+            QVERIFY(!d.start());
+            QVERIFY2(d.summaryLabel()->text().startsWith("Cannot create the output folder"),
+                     qPrintable(d.summaryLabel()->text()));
+            d.cancel(); // nothing runs
+            QVERIFY(!d.running());
+        }
+#ifndef Q_OS_WIN
+        // ended by a signal
+        QVERIFY(writeFile(base() + "/crash.sh", "#!/bin/sh\necho lpm\nkill -SEGV $$\n"));
+        CompileLibsDialog d(config("bad2", base() + "/crash.sh"));
+        prepare(d);
+        QVERIFY2(d.start(), qPrintable(d.summaryLabel()->text()));
+        QVERIFY(d.waitUntilFinished());
+        QVERIFY2(d.summaryLabel()->text().startsWith("The script ended abnormally"),
+                 qPrintable(d.summaryLabel()->text()));
+#endif
+        // the program ends while the script runs: the script ends as well
+        auto running =
+            std::make_unique<CompileLibsDialog>(config("bad3", makeScript(base() + "/s3", 0, true)));
+        prepare(*running);
+        QVERIFY2(running->start(), qPrintable(running->summaryLabel()->text()));
+        QTRY_VERIFY(running->log()->toPlainText().contains("altera_mf"));
+        QElapsedTimer t;
+        t.start();
+        running.reset();
+        QVERIFY(t.elapsed() < 9000);
+        // closed while it runs: stays until the script is gone
+        CompileLibsDialog closing(config("bad4", makeScript(base() + "/s4", 0, true)));
+        prepare(closing);
+        closing.show();
+        QVERIFY(closing.start());
+        QVERIFY(!closing.close());
+        QVERIFY(closing.waitUntilFinished());
+        QVERIFY(closing.lastRunCancelled());
+        QTRY_VERIFY(!closing.isVisible());
     }
 
     void toolsMenuOpensTheDialogAndFolderListFollows() {

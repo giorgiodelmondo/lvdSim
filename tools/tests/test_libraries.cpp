@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "test_support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
 #include <libraries.hpp>
+#include <plan_files.hpp>
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -250,4 +253,42 @@ TEST_CASE("the kinds of the units of a library are read from nvc --list") {
     const std::string hash = "9ee2de32c41dacfe6c0d97f3ad7ba91328e07630";
     REQUIRE(parseUnitList("WORK." + hash + "$1  : Verilog\nWORK." + hash + "$BIND$1  : Verilog\n").empty());
     REQUIRE(parseUnitList("WORK." + hash + "  : Verilog\n").size() == 1);
+}
+
+TEST_CASE("a plan that cannot be carried out says at which file it stopped") {
+    const TempDir d;
+    d.write("blocked", "a file");
+    std::string printed;
+    const auto print = [&](const std::string& s) { printed += s; };
+    Plan wrong;
+    wrong.error = "bad";
+    wrong.directories = {d.file("never")};
+    CHECK(applyPlanFiles(wrong, d.file("x.ini"), print) == "bad");
+    CHECK_FALSE(fs::exists(d.file("never")));
+
+    Plan dir;
+    dir.directories = {d.file("blocked/lib")};
+    dir.message = "not said";
+    CHECK(applyPlanFiles(dir, d.file("x.ini"), print)
+              .find("cannot create directory '" + d.file("blocked/lib")) == 0);
+    Plan map;
+    map.mappings = {{"unisim", "/v"}};
+    CHECK(applyPlanFiles(map, d.file("no/such/x.ini"), print) ==
+          "cannot write '" + d.file("no/such/x.ini") + "'");
+    CHECK(printed.empty());
+
+    Plan good;
+    good.directories = {d.file("lib")};
+    good.keepFiles = {{d.file("lib/_NVC_LIB"), "lvdsim\n"}};
+    good.mappings = {{"lib", "lib"}};
+    good.message = "done\n";
+    CHECK(applyPlanFiles(good, d.file("x.ini"), print).empty());
+    CHECK(d.read("lib/_NVC_LIB") == "lvdsim\n");
+    CHECK(d.read("x.ini").find("lib = lib") != std::string::npos);
+    CHECK(printed == "done\n");
+    Plan gone;
+    gone.deleteLibrary = d.file("lib");
+    CHECK(applyPlanFiles(gone, d.file("x.ini"), print).empty());
+    CHECK_FALSE(fs::exists(d.file("lib")));
+    CHECK(applyPlanFiles(gone, d.file("x.ini"), print).find("not a directory") != std::string::npos);
 }

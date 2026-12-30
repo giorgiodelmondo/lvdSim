@@ -91,6 +91,8 @@ void SimWindow::createProjectDocks() {
         if (!project_->runRegression(tests))
             report(project_->lastError());
     });
+    connect(projectPane_, &ProjectPane::problem, this, [this](const QString& text) { report(text); });
+    connect(regressionPane_, &RegressionPane::problem, this, [this](const QString& text) { report(text); });
     connect(problems_, &ProblemsPane::sourceRequested, this,
             [this](const QString& f, int line) { showSource(f, line); });
     connect(regressionPane_, &RegressionPane::logRequested, this,

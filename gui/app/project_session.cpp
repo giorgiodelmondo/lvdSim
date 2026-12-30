@@ -90,7 +90,13 @@ bool ProjectSession::open(const QString& path) {
         setError(q(lp.error));
         return false;
     }
+    std::unique_ptr<regress::Runner> results;
+    if (open_ && path_ == q(lp.path)) { // read again: its results stay
+        cancelRegression();
+        results = std::move(regression_);
+    }
     close();
+    regression_ = std::move(results);
     text_ = lp.text;
     project_ = lp.project;
     path_ = q(lp.path);
@@ -227,6 +233,7 @@ bool ProjectSession::saveAs(const QString& path) {
 void ProjectSession::close() {
     cancelCompile();
     cancelRegression();
+    regression_.reset(); // the runs of another project cannot be run again from the next one
     project_ = {};
     open_ = false;
     modified_ = false;
@@ -557,8 +564,11 @@ void ProjectSession::cancelCompile() {
     compiler_.reset(); // ends the running nvc
     compilingFile_ = -1;
     lastFailures_ = 1;
+    const bool queued = std::exchange(regressionQueued_, false); // it waited for this analysis
     refreshStatus();
     emit compileFinished(lastFailures_);
+    if (queued)
+        emit regressionFinished(0, 0);
 }
 
 bool ProjectSession::waitForCompile(int timeoutMs) {
@@ -718,7 +728,9 @@ void ProjectSession::regressionDone() {
     const QString merged = QDir(outDir_).filePath("merged.ncdb");
     QFile::remove(merged);
     tool_->start(qtList(lvd::tools::cov::mergeArgs(dbs, merged.toStdString())),
-                 [this, merged](int code, const QString& out) {
+                 [this, merged, project = path_](int code, const QString& out) {
+                     if (path_ != project)
+                         return; // another one was opened meanwhile
                      if (code != 0 || !QFileInfo::exists(merged)) {
                          emit message(tr("** Warning: merging coverage failed\n%1").arg(out));
                          return;

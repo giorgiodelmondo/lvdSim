@@ -214,7 +214,8 @@ private:
                 ++i_;
                 continue;
             }
-            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-')
+            // '-' is the don't care of std_logic in a bit string, and a minus after 0x5 or 8'h5
+            if (!std::isalnum(static_cast<unsigned char>(c)) && (c != '-' || terminator != '"'))
                 break;
             if (!appendDigit(bits, c, bitsPerDigit)) {
                 err = std::string("bad digit '") + c + "'";

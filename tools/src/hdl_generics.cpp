@@ -25,10 +25,12 @@ bool wordChar(char c) {
 struct Clean {
     std::string text;
     std::vector<bool> literal;
+    bool verilog = false;
 };
 
 Clean clean(std::string_view s, bool verilog) {
     Clean c;
+    c.verilog = verilog;
     c.text.assign(s);
     c.literal.assign(s.size(), false);
     const auto blank = [&](std::size_t i) {
@@ -100,8 +102,8 @@ public:
         }
         if (c_.text[pos] == '\\') { // extended or escaped identifier
             ++pos;
-            while (!atEnd() && c_.text[pos] != '\\' &&
-                   std::isspace(static_cast<unsigned char>(c_.text[pos])) == 0)
+            while (!atEnd() && c_.text[pos] != '\\' && c_.text[pos] != '\n' &&
+                   (!c_.verilog || std::isspace(static_cast<unsigned char>(c_.text[pos])) == 0))
                 ++pos;
             if (!atEnd() && c_.text[pos] == '\\')
                 ++pos;
@@ -125,6 +127,21 @@ public:
 private:
     const Clean& c_;
 };
+
+/// Whether a word of the source is the name asked for. Extended and escaped identifiers keep their capitals;
+/// the unit scanner gives them without the backslashes, so both forms are taken.
+bool isUnit(std::string_view word, std::string_view unit) {
+    if (word.empty() || word.front() != '\\')
+        return word == lower(unit);
+    const auto plain = [](std::string_view s) {
+        if (!s.empty() && s.front() == '\\')
+            s.remove_prefix(1);
+        if (!s.empty() && s.back() == '\\')
+            s.remove_suffix(1);
+        return s;
+    };
+    return plain(word) == plain(unit);
+}
 
 /// The pieces of [from, to) between separators outside of brackets and literals.
 std::vector<std::pair<std::size_t, std::size_t>> split(const Clean& c, std::size_t from, std::size_t to,
@@ -219,14 +236,13 @@ ValueKind vhdlValueKind(std::string_view type) {
 
 std::vector<GenericDecl> vhdlGenerics(std::string_view source, std::string_view unit) {
     const Clean c = clean(source, false);
-    const std::string wanted = lower(unit);
     std::vector<GenericDecl> out;
     Cursor at(c);
     std::string before = ";";
     while (!at.atEnd()) {
         const std::string w = at.next();
         const bool declaration =
-            w == "entity" && before != "end" && before != ":" && before != "use" && at.peek() == wanted;
+            w == "entity" && before != "end" && before != ":" && before != "use" && isUnit(at.peek(), unit);
         before = w;
         if (!declaration)
             continue;
@@ -249,7 +265,7 @@ std::vector<GenericDecl> vhdlGenerics(std::string_view source, std::string_view 
                 type.erase(0, 3);
             const std::string value = assign == to ? std::string() : oneLine(slice(c, assign + 2, to));
             for (const auto& [nf, nt] : split(c, from, colon, ',')) {
-                std::string name(trim(slice(c, nf, nt)));
+                std::string name = oneLine(slice(c, nf, nt));
                 if (lower(name).rfind("constant ", 0) == 0)
                     name = trim(std::string_view(name).substr(9));
                 if (name.empty())
@@ -313,7 +329,6 @@ void addParameter(const Clean& c, std::size_t from, std::size_t to, std::string&
 
 std::vector<GenericDecl> verilogParameters(std::string_view source, std::string_view unit) {
     const Clean c = clean(source, true);
-    const std::string wanted = lower(unit);
     std::vector<GenericDecl> out;
     Cursor at(c);
     std::string w;
@@ -324,7 +339,7 @@ std::vector<GenericDecl> verilogParameters(std::string_view source, std::string_
         std::string name = at.next();
         if (name == "automatic" || name == "static")
             name = at.next();
-        if (name == wanted)
+        if (isUnit(name, unit))
             break;
         w.clear();
     }

@@ -125,9 +125,9 @@ ProjectPane::ProjectPane(ProjectSession* session, QWidget* parent)
     };
     add("compileOutOfDate", tr("Compile"),
         tr("Analyse the files that changed and the files that depend on them"),
-        [this] { session_->compile(build::Mode::OutOfDate); });
+        [this] { compile(build::Mode::OutOfDate); });
     add("compileAll", tr("All"), tr("Analyse every file of the project"),
-        [this] { session_->compile(build::Mode::All); });
+        [this] { compile(build::Mode::All); });
     add("compileSelected", tr("Selected"), tr("Analyse the selected files and the files that depend on them"),
         [this] { compileSelected(); });
     toolBar_->addSeparator();
@@ -540,7 +540,12 @@ void ProjectPane::compileSelected() {
     for (const auto& [l, f] : selectedFiles())
         files.insert(session_->fileIndex(l, f));
     if (!files.empty())
-        session_->compile(build::Mode::Selected, files);
+        compile(build::Mode::Selected, files);
+}
+
+void ProjectPane::compile(build::Mode mode, const std::set<int>& files) {
+    if (!session_->compile(mode, files))
+        emit problem(session_->lastError());
 }
 
 void ProjectPane::updateDiskBar() {

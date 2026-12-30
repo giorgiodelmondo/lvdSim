@@ -120,3 +120,10 @@ TEST_CASE("numeric value of a bit string equals the value of the same vector") {
     CHECK(numericValueOfBits(std::string(64, '1'), true) == -1.0);
     CHECK(numericValueOfBits("1" + std::string(63, '0'), false) == 9223372036854775808.0);
 }
+
+TEST_CASE("a text has no numeric value") {
+    WaveStore st;
+    const SignalId id = st.addSignal(kRootScope, "t", SignalKind::String, 0);
+    st.mutableSignal(id).appendText(0, "12");
+    CHECK(std::isnan(numericValue(st.signal(id), 0, false)));
+}

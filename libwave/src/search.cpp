@@ -423,6 +423,8 @@ Result<ValuePattern> ValuePattern::parse(std::string_view text, Radix radix, Sig
     for (char c : t)
         if (c != '_' && !std::isspace(static_cast<unsigned char>(c)))
             v += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (v.empty() && radix != Radix::Ascii) // "_" is a character there
+        return R::failure("enter a value");
     const std::uint32_t w = p.width_;
     if (radix == Radix::Default)
         radix = w == 1 ? Radix::Binary : Radix::Hex;

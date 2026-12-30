@@ -36,9 +36,11 @@ signals:
     void logRequested(const QString& file);
     void waveRequested(const QString& file, const QString& name);
     void coverageRequested(const QString& database);
+    void problem(const QString& text); ///< why a regression did not start
 
 private:
     void rebuild();
+    void tell(bool started);
     void updateRow(int job);
     void updateActions();
 

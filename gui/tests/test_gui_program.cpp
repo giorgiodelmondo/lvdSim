@@ -198,6 +198,13 @@ private slots:
             << QStringList{"--show-dialog",    "compile-libs",   "--dialog-vendor", "altera",
                            "--dialog-install", "no/such/folder", "--dialog-out",    "out"}
             << 0;
+        QTest::newRow("compile libraries of the other vendor")
+            << QStringList{"--show-dialog", "compile-libs", "--dialog-vendor", "xilinx"} << 0;
+        QTest::newRow("a run that cannot start")
+            << QStringList{"--show-dialog",    "compile-libs",   "--dialog-vendor", "xilinx",
+                           "--dialog-install", "no/such/folder", "--dialog-out",    "out",
+                           "--dialog-run"}
+            << 4;
         QTest::newRow("unknown") << QStringList{"--show-dialog", "nothing"} << 13;
     }
     void dialogs() {
@@ -225,6 +232,60 @@ private slots:
         QCOMPARE(runGui(d, {"--export-wave", "no/such/folder/x.png", "work.t"}).code, 13);
     }
 
+    void projectsThatDoNotWork() {
+        testing::AnalysedDesign d;
+        PREPARE(d);
+        QFile f(d.file("bad.lvdproj"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[project]\nname = bad\nlibrary_root = t.vhd/libs\n[library work]\nfile = t.vhd\n"
+                "[test one]\ntop = t\n");
+        f.close();
+        QCOMPARE(runGui(d, {"--project", "bad.lvdproj", "--project-compile"}).code, 11);
+        QCOMPARE(runGui(d, {"--project", "bad.lvdproj", "--regress"}).code, 12);
+    }
+
+    void whatIsPaintedIntoThePicture() {
+        testing::AnalysedDesign d;
+        PREPARE(d);
+        const QStringList common = {"--send", "add wave /t/clk /t/cnt", "--send", "run 50 ns"};
+        const Run plain = runGui(d, common + QStringList{"work.t"});
+        const Run find = runGui(d, common + QStringList{"--wave-op", "select t.cnt", "--wave-op",
+                                                        "find next 3 equals", "work.t"});
+        const Run popup = runGui(d, common + QStringList{"--complete", "wh", "work.t"});
+        const Run process = runGui(d, common + QStringList{"--process", "count", "work.t"});
+        for (const Run* r : {&plain, &find, &popup, &process})
+            QVERIFY2(r->code == 0 && !r->image.isNull(), qPrintable(r->transcript));
+        QVERIFY(find.image != plain.image);
+        QVERIFY(popup.image != plain.image);
+        // a name the panes do not have is looked up all the same
+        const Run unknown = runGui(d, {"--view-declaration", "t.nobody", "work.t"});
+        QCOMPARE(unknown.code, 0);
+        QVERIFY2(unknown.transcript.contains("nobody"), qPrintable(unknown.transcript));
+    }
+
+    void withoutAPictureItIsTheProgramOfTheUser() {
+        testing::AnalysedDesign d;
+        PREPARE(d);
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        env.insert("LVDSIM_NVC", d.nvc.exe);
+        env.insert("LVDSIM_NVC_LIBDIR", d.nvc.libDir);
+        env.insert("LVDSIM_NVC_DLLDIR", d.nvc.dllDir);
+        p.setProcessEnvironment(env);
+        p.setWorkingDirectory(d.dir.path());
+        p.start(QCoreApplication::applicationDirPath() + "/lvdsim-gui",
+                {"--settings", d.file("user.ini"), "-do",
+                 "run 20 ns; set f [open done.txt w]; puts $f $now; close $f", "work.t"});
+        QVERIFY(p.waitForStarted());
+        // the script has run and the window stays open
+        QTRY_VERIFY_WITH_TIMEOUT(!contents(d.file("done.txt")).isEmpty(), 40000);
+        const bool stays = p.state() == QProcess::Running && !p.waitForFinished(300);
+        p.kill();
+        p.waitForFinished();
+        QVERIFY(stays);
+    }
+
     void aWaveformFileAndADataset() {
         testing::AnalysedDesign d;
         PREPARE(d);
@@ -233,6 +294,8 @@ private slots:
         f.write("$timescale 1 ns $end\n$scope module top $end\n$var wire 1 ! x $end\n$upscope $end\n"
                 "$enddefinitions $end\n#0\n0!\n#10\n1!\n#20\n0!\n");
         f.close();
+        QVERIFY(QFile::copy(d.file("t.vhd"), d.file("text.vcd")));
+        QCOMPARE(runGui(d, {"text.vcd"}).code, 2);
         const Run r = runGui(d, {"--dataset", "ref=a.vcd", "a.vcd"});
         QVERIFY2(r.code == 0, qPrintable(QString::number(r.code) + "\n" + r.transcript));
         QVERIFY2(r.transcript.contains("Dataset ref"), qPrintable(r.transcript));

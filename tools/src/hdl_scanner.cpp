@@ -243,7 +243,8 @@ std::vector<Token> tokenizeVerilog(std::string_view s) {
             Token t{Token::Ident, {}, line};
             for (++i; i < s.size() && !std::isspace(static_cast<unsigned char>(s[i])); ++i)
                 t.text += s[i];
-            out.push_back(std::move(t));
+            if (!t.text.empty())
+                out.push_back(std::move(t));
         } else if (identStart(c)) {
             Token t{Token::Ident, {}, line};
             while (i < s.size() && identChar(s[i]))
@@ -304,6 +305,14 @@ std::size_t skipParens(const std::vector<Token>& t, std::size_t i) {
     return i;
 }
 
+// Whether t[i] follows `endif, `else, a macro call ... or the name of `ifdef.
+bool afterDirective(const std::vector<Token>& t, std::size_t i) {
+    if (i >= 1 && t[i - 1].kind == Token::Directive)
+        return true;
+    return i >= 2 && t[i - 2].kind == Token::Directive &&
+           (t[i - 2].text == "ifdef" || t[i - 2].text == "ifndef" || t[i - 2].text == "elsif");
+}
+
 } // namespace
 
 ScanResult scanVerilog(std::string_view text) {
@@ -350,7 +359,7 @@ ScanResult scanVerilog(std::string_view text) {
         // Instance: TYPE [#(...)] NAME [range] ( ... at the start of a statement.
         const bool start = i == 0 || isSymbol(t, i - 1, ";") || isIdent(t, i - 1, "begin") ||
                            isIdent(t, i - 1, "generate") || isIdent(t, i - 1, "else") ||
-                           isSymbol(t, i - 1, ")") || isIdent(t, i - 1, "end");
+                           isSymbol(t, i - 1, ")") || isIdent(t, i - 1, "end") || afterDirective(t, i);
         if (!start)
             continue;
         std::size_t k = i + 1;

@@ -214,7 +214,9 @@ void WaveWidget::setRenderBackend(Backend backend) {
         if (canvas_ == nullptr) {
             canvas_ = new RhiWaveCanvas([this](const QSize& size) { return buildGpuFrame(size); }, this);
             overlay_ = new WaveOverlay(this);
-            connect(canvas_, &RhiWaveCanvas::failed, this, [this] { fallBackToCpu(); });
+            // Queued: it can fail while it is being shown, and hiding it then has no effect.
+            connect(
+                canvas_, &RhiWaveCanvas::failed, this, [this] { fallBackToCpu(); }, Qt::QueuedConnection);
         }
         gpuActive_ = true;
         canvas_->show();
@@ -984,10 +986,8 @@ bool WaveWidget::busFromSelection(const std::string& label) {
     for (const Row& r : rows_) {
         if (!isSelected(r))
             continue;
-        if (r.bit >= 0) {
+        if (r.item->kind == ItemKind::Signal) { // a bit of an expression has no path to name it by
             members.push_back(BusMember{r.item->path, r.bit});
-        } else if (r.item->kind == ItemKind::Signal) {
-            members.push_back(BusMember{r.item->path, -1});
         } else if (r.item->kind == ItemKind::VirtualBus) {
             for (const BusMember& m : r.item->members)
                 members.push_back(m);

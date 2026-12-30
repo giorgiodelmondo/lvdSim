@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "test_support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <process.hpp>
+#include <thread>
 
 #ifndef _WIN32
 #include <csignal>
@@ -94,5 +98,85 @@ TEST_CASE("Ctrl-C during a child is left to the child") {
     struct sigaction now {};
     sigaction(SIGINT, nullptr, &now);
     REQUIRE(now.sa_handler != SIG_IGN);
+}
+#endif
+
+TEST_CASE("a child process writes to its file and ends with its code") {
+    const TempDir d;
+    ChildProcess c;
+    CHECK(c.poll()); // not started: nothing to wait for
+    c.kill();        // and nothing to end
+    ProcessOptions o;
+    o.workingDir = d.str();
+    o.env = {{"LVD_TEST_VAR", "of the child"}};
+    o.pathPrepend = {"/lvd/first", "/lvd/second"};
+    std::string error;
+    REQUIRE(c.start({"cmake", "-E", "environment"}, o, d.file("out.txt"), &error));
+    CHECK(c.started());
+    CHECK_FALSE(c.start({"cmake", "--version"}, o, d.file("again.txt"), &error));
+    CHECK(error == "already started");
+    while (!c.poll())
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(c.poll());
+    CHECK(c.exitCode() == 0);
+    c.kill(); // it has ended: the code stays
+    CHECK(c.exitCode() == 0);
+    const std::string out = d.read("out.txt");
+    CHECK(out.find("LVD_TEST_VAR=of the child") != std::string::npos);
+    CHECK(out.find("/lvd/first") < out.find("/lvd/second"));
+    CHECK(out.find("/lvd/second") != std::string::npos);
+
+    ChildProcess dir;
+    REQUIRE(dir.start({"cmake", "-E", "touch", "here.txt"}, o, d.file("touch.txt"), &error));
+    while (!dir.poll())
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(std::filesystem::exists(d.file("here.txt")));
+}
+
+TEST_CASE("a child process that cannot start says why") {
+    const TempDir d;
+    ChildProcess c;
+    std::string error;
+    CHECK_FALSE(c.start({}, {}, d.file("out.txt"), &error));
+    CHECK(error == "empty command");
+    CHECK_FALSE(c.start({"cmake"}, {}, d.file("no/such/folder/out.txt"), &error));
+    CHECK(error.find("cannot write") == 0);
+    CHECK_FALSE(c.start({"definitely_not_a_program_xyz"}, {}, d.file("out.txt"), &error));
+    CHECK(error.find("cannot start 'definitely_not_a_program_xyz'") == 0);
+    CHECK_FALSE(c.started());
+}
+
+TEST_CASE("a child process is ended by kill and with its object") {
+    const TempDir d;
+    std::string error;
+    const auto start = std::chrono::steady_clock::now();
+    {
+        ChildProcess killed, left;
+        REQUIRE(killed.start({"cmake", "-E", "sleep", "60"}, {}, d.file("a.txt"), &error));
+        REQUIRE(left.start({"cmake", "-E", "sleep", "60"}, {}, d.file("b.txt"), &error));
+        CHECK_FALSE(killed.poll());
+        killed.kill();
+        CHECK(killed.poll());
+        CHECK(killed.exitCode() == -1);
+        CHECK_FALSE(left.poll());
+    }
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
+}
+
+#ifndef _WIN32
+TEST_CASE("a program ended by a signal gives 128 and the signal, as in a shell") {
+    const TempDir d;
+    const std::string p = d.program("dies", "kill -9 $$");
+    ProcessOptions o;
+    o.capture = true;
+    const ProcessResult r = runProcess({p}, o);
+    CHECK(r.started);
+    CHECK(r.exitCode == 137);
+    ChildProcess c;
+    std::string error;
+    REQUIRE(c.start({p}, {}, d.file("out.txt"), &error));
+    while (!c.poll())
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(c.exitCode() == 137);
 }
 #endif

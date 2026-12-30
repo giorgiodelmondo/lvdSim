@@ -129,3 +129,20 @@ TEST_CASE("fixed point radix") {
         CHECK(fixedToInteger(formatBits(bits, fixedRadix(true, 6)), 6) == std::to_string(expected));
     }
 }
+
+TEST_CASE("every radix has a name that reads back") {
+    for (const Radix r : {Radix::Binary, Radix::Octal, Radix::Hex, Radix::Unsigned, Radix::Signed,
+                          Radix::Ascii, Radix::Default, fixedRadix(true, 12), fixedRadix(false, 1)}) {
+        Radix back = Radix::Binary;
+        REQUIRE(parseRadix(radixName(r), back));
+        CHECK(back == r);
+    }
+    CHECK(std::string(radixName(Radix::Octal)) == "octal");
+    CHECK(std::string(radixName(Radix::Ascii)) == "ascii");
+    CHECK(std::string(radixName(Radix::Default)) == "default");
+}
+
+TEST_CASE("ascii of a width that is no multiple of eight") {
+    CHECK(formatBits("1001000001", Radix::Ascii) == ".A"); // two bits, then 'A'
+    CHECK(formatBits("X01000001", Radix::Ascii) == "?A");
+}

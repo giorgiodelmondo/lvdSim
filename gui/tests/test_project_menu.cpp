@@ -3,21 +3,14 @@
 #include "app/project_session.hpp"
 #include "app/sim_window.hpp"
 #include "app/transcript_widget.hpp"
+#include "dialog_answers.hpp"
 #include "nvc_test_design.hpp"
 
-#include <QAbstractButton>
-#include <QApplication>
-#include <QDialogButtonBox>
-#include <QFileDialog>
-#include <QLineEdit>
 #include <QMenu>
-#include <QMessageBox>
-#include <QPointer>
-#include <QPushButton>
-#include <QTimer>
 #include <QtTest>
 
 using namespace lvd::gui;
+using lvd::gui::testing::Answers;
 
 namespace {
 
@@ -32,52 +25,6 @@ begin
   end process;
 end;
 )";
-
-/// Answers the dialogs in the order given: a file name for a file dialog, the text of a button for a
-/// question. "" cancels.
-class Answers {
-public:
-    explicit Answers(QStringList answers)
-        : answers_(std::move(answers)) {
-        QObject::connect(&timer_, &QTimer::timeout, [this] {
-            QWidget* m = QApplication::activeModalWidget();
-            if (m == nullptr || m == last_)
-                return;
-            last_ = m;
-            const QString a = answers_.isEmpty() ? QString() : answers_.takeFirst();
-            auto* d = qobject_cast<QDialog*>(m);
-            if (d == nullptr)
-                return;
-            seen << d->windowTitle();
-            if (a.isEmpty()) {
-                d->reject();
-            } else if (auto* f = qobject_cast<QFileDialog*>(d)) {
-                f->findChild<QLineEdit*>("fileNameEdit")->setText(a);
-                // Through the button, as a click does it.
-                f->findChild<QDialogButtonBox*>()
-                    ->button(f->acceptMode() == QFileDialog::AcceptSave ? QDialogButtonBox::Save
-                                                                        : QDialogButtonBox::Open)
-                    ->click();
-            } else {
-                for (QAbstractButton* b : d->findChildren<QAbstractButton*>())
-                    if (b->text().remove('&') == a) {
-                        b->click();
-                        return;
-                    }
-                seen << "no button " + a;
-                d->reject();
-            }
-        });
-        timer_.start(5);
-    }
-    qsizetype left() const { return answers_.size(); }
-    QStringList seen;
-
-private:
-    QStringList answers_;
-    QTimer timer_;
-    QPointer<QWidget> last_; // the next dialog can have the same address
-};
 
 void put(const QString& name, const QByteArray& text) {
     QFile f(name);

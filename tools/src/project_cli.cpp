@@ -416,6 +416,7 @@ int runRegressCommand(const std::vector<std::string>& args, const Environment& e
         out << regress::junitXml(lp.project.settings.name.empty() ? fs::path(lp.path).stem().string()
                                                                   : lp.project.settings.name,
                                  runner.jobs(), runner.outcomes(), nowIso());
+        out.close();
         if (!out) {
             std::cerr << "** Error: (regress) cannot write '" << opts.junit << "'\n";
             return 2;

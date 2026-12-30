@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <regex>
+#include <set>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -83,6 +84,7 @@ PlanResult planJobs(const proj::Project& p, const PlanOptions& o) {
             r.errors.push_back("no test '" + name + "' in the project");
     }
 
+    std::set<std::string> folders; // lower case: some file systems do not tell a.b from A.B
     for (std::size_t ti = 0; ti < p.tests.size(); ++ti) {
         const proj::Test& t = p.tests[ti];
         // Top levels: all from one library (nvc elaborates them from the work library).
@@ -123,10 +125,16 @@ PlanResult planJobs(const proj::Project& p, const PlanOptions& o) {
             j.testIndex = static_cast<int>(ti);
             j.seed = seed;
             j.id = seed ? t.name + "@" + std::to_string(*seed) : t.name;
+            // Two names can give one folder ("t" with seed 1 and "t_s1"): the later one gets a number, the
+            // same whatever is selected.
+            const std::string wanted = safeName(seed ? t.name + "_s" + std::to_string(*seed) : t.name);
+            std::string folder = wanted;
+            for (int n = 2; !folders.insert(lower(folder)).second; ++n)
+                folder = wanted + "_" + std::to_string(n);
             if (!selected(o, t.name, j.id))
                 continue;
             j.top = t.top;
-            j.dir = outDir + "/" + safeName(seed ? t.name + "_s" + std::to_string(*seed) : t.name);
+            j.dir = outDir + "/" + folder;
             j.logFile = j.dir + "/run.log";
             j.timeoutSec = o.timeoutSec > 0   ? o.timeoutSec
                            : t.timeoutSec > 0 ? t.timeoutSec

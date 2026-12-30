@@ -192,8 +192,10 @@ bool WaveWidget::runEdit(const QString& text, const EditFn& fn,
         return false;
     }
     const EditOutcome& o = r.value();
-    if (!o.changed)
+    if (!o.changed) {
+        rebuildRows(); // the items may be where they were in vectors that are new
         return false;
+    }
     pushUndo(std::move(before));
     if (select)
         select(o);
@@ -831,8 +833,7 @@ std::size_t WaveWidget::dropSignals(const QStringList& addWavePaths, ItemId pare
     if (n == 0) {
         lastEditError_ = tr("No signal matches");
         emit editRejected(lastEditError_);
-        model_ = std::move(before.model);
-        return 0;
+        return 0; // the rows are as they were
     }
     std::vector<ItemId> added;
     const auto& top = model_.root().children;
@@ -844,8 +845,9 @@ std::size_t WaveWidget::dropSignals(const QStringList& addWavePaths, ItemId pare
         auto r = moveItemsToGroup(model_, added, parent, index);
         if (!r.ok()) {
             lastEditError_ = QString::fromStdString(r.error());
-            emit editRejected(lastEditError_);
             model_ = std::move(before.model);
+            rebuildRows(); // they point into the model
+            emit editRejected(lastEditError_);
             return 0;
         }
         if (parent != kTopLevel)

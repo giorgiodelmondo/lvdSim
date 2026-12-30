@@ -80,6 +80,10 @@ class TestGpuRenderer : public QObject {
     std::unique_ptr<GpuOffscreen> gpu_;
     Palette palette_;
 
+public:
+    // Tiles are drawn at logical resolution, so the pictures are the same only without screen scaling.
+    static void initMain() { qputenv("QT_ENABLE_HIGHDPI_SCALING", "0"); }
+
 private slots:
     void initTestCase() {
         QString err;

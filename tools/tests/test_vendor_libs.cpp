@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "test_support.hpp"
+
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -220,3 +223,58 @@ TEST_CASE("librariesInFolder and searchPathArgs", "[vendor]") {
     CHECK(libs[1].path == t.str("libs/unisim")); // first folder wins
     CHECK(searchPathArgs({t.str("libs")}, {"UNISIM", "altera_mf"}).empty());
 }
+
+TEST_CASE("detectInstalls: version names sort as people read them", "[vendor]") {
+    Tree t;
+    for (const char* v : {"v2", "V10", "v2a", "beta", "v02b", "v2.1"})
+        t.dir(std::string("X/") + v + "/data/vhdl/src/unisims");
+    std::vector<std::string> names;
+    for (const InstallCandidate& c : detectInstalls(Vendor::Xilinx, {}, {t.str("X")}))
+        names.push_back(fs::path(c.path).filename().string());
+    CHECK(names == std::vector<std::string>{"V10", "v02b", "v2a", "v2.1", "v2", "beta"});
+}
+
+TEST_CASE("detectInstalls: a root that is an installation itself", "[vendor]") {
+    Tree t;
+    t.dir("2023.1/data/vhdl/src/unisims");
+    const auto found = detectInstalls(Vendor::Xilinx, {}, {t.str("2023.1") + "//", t.str("2023.1")});
+    REQUIRE(found.size() == 1); // listed once
+    CHECK(found[0].path == t.str("2023.1"));
+    CHECK(found[0].label == "2023.1  (" + t.str("2023.1") + ")");
+}
+
+TEST_CASE("detectInstalls asks the environment of the vendor", "[vendor]") {
+    Tree t;
+    t.dir("q/quartus/eda/sim_lib");
+    t.dir("v/data/vhdl/src/unisims");
+    const ScopedEnv vars[] = {{"XILINX_VIVADO", t.str("v")},
+                              {"QUARTUS_ROOTDIR", t.str("q/quartus")},
+                              {"ALTERA_ROOT", t.str("nothing")}};
+    const auto x = detectInstalls(Vendor::Xilinx);
+    REQUIRE_FALSE(x.empty()); // more may be installed here
+    CHECK(x[0].path == t.str("v"));
+    CHECK(x[0].fromEnvironment);
+    const auto a = detectInstalls(Vendor::Altera);
+    REQUIRE_FALSE(a.empty());
+    CHECK(a[0].path == t.str("q")); // the installation, not its quartus folder
+}
+
+#ifndef _WIN32
+TEST_CASE("the usual places of installations include the home folder", "[vendor]") {
+    Tree t;
+    t.dir("intelFPGA");
+    t.dir("Xilinx");
+    const auto listed = [](Vendor v, const std::string& path) {
+        const auto roots = defaultInstallRoots(v);
+        return std::find(roots.begin(), roots.end(), path) != roots.end();
+    };
+    {
+        const ScopedEnv home("HOME", t.str());
+        CHECK(listed(Vendor::Altera, t.str("intelFPGA")));
+        CHECK_FALSE(listed(Vendor::Altera, t.str("Xilinx")));
+        CHECK(listed(Vendor::Xilinx, t.str("Xilinx")));
+    }
+    const ScopedEnv home("HOME", "");
+    CHECK_FALSE(listed(Vendor::Xilinx, "/Xilinx"));
+}
+#endif

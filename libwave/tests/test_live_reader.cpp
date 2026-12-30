@@ -583,3 +583,16 @@ TEST_CASE("a stream can be deleted while a reader has it open") {
     REQUIRE_FALSE(fs::exists(f.path));
     REQUIRE(r.poll(st).ok()); // nothing new
 }
+
+TEST_CASE("definitions with missing or wrong fields are bad lines, the rest is read") {
+    LiveFile f("lvdwave_live_bad_defs.lvw");
+    f.write("LVW 1\nTS -12\nS 12 top\nV 1 23 1\nV 0 23 1 L zero\nV 2 23 one L w\nV 3 23 1 Logic k\n"
+            "V 4 23 1 L good\nU\nE\n#5\n4 L X\n");
+    WaveStore st;
+    LiveReader r(f.path.string());
+    const auto res = r.poll(st);
+    REQUIRE(res.ok());
+    CHECK(res.value().badLines == 4);
+    CHECK(st.signalCount() == 1);
+    CHECK(st.signal(st.findSignal("top.good")).bits(0) == "X");
+}

@@ -56,6 +56,20 @@ All notable changes to this project are documented here. The format follows
 - Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
 - `lvdsim-gui --screenshot` with `--transcript` writes the transcript also when a step fails, so the reason can be read.
 - Vectors whose width is an unsigned parameter with the value zero no longer give wrong errors about variables with several drivers.
+- **VHDL: wrong values in assignments to aggregates.** With choices given by name (`(2 => a, 1 => b) := v`, `(y => a, x => b) <= r`) the elements were assigned in the order in which
+  they were written, and nested aggregates (`((a, b), (c, d)) := matrix`) all received the first row. The same for `out` parameters associated element by element.
+- VHDL: a parameter associated in slices (`p(v(1 to 2) => x, v(3) => y)`) stopped the elaboration; `subtype'base'left` gave the bound of the subtype; `'succ`, `'pred`, `'leftof` and
+  `'rightof` of a value that has no neighbour are an error.
+- VHPI: `vhpi_get_value` of an architecture or a block crashed, `--vhpi-trace` had no effect when one command analysed, elaborated and ran. VPI: `vpi_iterate` with a null object crashed,
+  and `vpiOpType` was not reported for most operators.
+- GUI: dropping a row of the wave window where it already is, or signals that cannot be dropped there, could crash the window. Without a usable graphics driver an empty area could stay in front
+  of the waveforms.
+- GUI: a project that is closed no longer leaves its regression results to the next one, the runs that Stop did not start are shown as such, and the window says why an analysis or a
+  regression does not start.
+- GUI: the trigger list of the List window shows expressions with their full name and the dataset of a signal.
+- Expressions: `8'h5-1` and `0x5-1` are subtractions; the minus was read as a digit.
+- Projects: units and instances with extended identifiers, and Verilog instances right after `` `ifdef `` or `` `endif ``, are found; two runs of a regression never share a folder; continuation lines are
+  understood when a script with Windows line ends is imported.
 
 ## [0.7.0] - 2026-12-30
 

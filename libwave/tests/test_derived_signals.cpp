@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <memory>
 #include <random>
 #include <set>
 #include <string>
@@ -306,4 +307,29 @@ TEST_CASE("derived signals give their memory back at a restart") {
     bus.update();
     CHECK(bits.bit(0).changeCount() == 0);
     CHECK(bits.memoryBytes() + bus.memoryBytes() < full);
+}
+
+TEST_CASE("derived signals of a cleared source know nothing until they are updated") {
+    WaveStore st;
+    const SignalId v = st.addSignal(kRootScope, "v", SignalKind::Logic, 2);
+    const SignalId text = st.addSignal(kRootScope, "s", SignalKind::String, 0);
+    st.mutableSignal(v).appendLogic(0, "01");
+    st.mutableSignal(v).appendLogic(10, "10");
+    st.mutableSignal(text).appendText(5, "on");
+    st.extendTimeRange(20);
+    WaveSpace space;
+    space.setCurrent(std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), &st));
+    SignalBits bits(st.signal(v));
+    BusSignal bus(space, {"v"});
+    bits.update();
+    bus.update();
+    CHECK(bits.knownUntil() >= 10);
+    CHECK(bus.knownUntil() >= 10);
+    st.mutableSignal(v).clearChanges(std::make_shared<BlockArena>());
+    CHECK(bits.knownUntil() == 0);
+    CHECK(bus.knownUntil() == 0);
+
+    SignalBits none(st.signal(text)); // a text has no bits: there is nothing to read
+    CHECK(none.update());
+    CHECK(none.memoryBytes() == 0);
 }

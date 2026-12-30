@@ -171,3 +171,51 @@ TEST_CASE("nvc gets the string the user means", "[generics]") {
         CHECK(genericWord(decl(K::String), genericText(K::String, w)).value == w);
     }
 }
+
+TEST_CASE("generics of units with extended and escaped names", "[generics]") {
+    const char* vhdl = "entity \\Odd Name\\ is generic (\\My Gen\\ : integer := 1; B : bit := '0'); end;\n";
+    for (const char* name : {"\\Odd Name\\", "Odd Name"}) { // the unit scanner gives it without backslashes
+        const auto g = vhdlGenerics(vhdl, name);
+        REQUIRE(g.size() == 2);
+        CHECK(g[0].name == "\\My Gen\\");
+        CHECK(g[0].kind == ValueKind::Integer);
+    }
+    CHECK(vhdlGenerics(vhdl, "odd name").empty()); // capitals count
+    const auto m = verilogParameters("module \\odd+Name #(parameter P = 2) (input a); endmodule", "odd+Name");
+    REQUIRE(m.size() == 1);
+    CHECK(m[0].name == "P");
+}
+
+TEST_CASE("generic lists with missing pieces and quotes", "[generics]") {
+    const auto g = vhdlGenerics("entity e is generic (constant\tA, : integer; package p is new q;\n"
+                                "FLAG : boolean := f(1; 2); S : string := \"open);\nend;",
+                                "e");
+    REQUIRE(g.size() == 3);
+    CHECK(g[0].name == "A");
+    CHECK(g[1].name == "FLAG");
+    CHECK(g[1].kind == ValueKind::Boolean);
+    CHECK(g[1].defaultValue == "f(1; 2)");
+    CHECK(g[2].name == "S");
+}
+
+TEST_CASE("parameter lists with missing pieces and quotes", "[generics]") {
+    const auto m = verilogParameters("module automatic m #(parameter S = \"a\\\", b\", , parameter = 3,\n"
+                                     "  localparam L = 1, M = 2, parameter real R) (); endmodule",
+                                     "m");
+    REQUIRE(m.size() == 2);
+    CHECK(m[0].name == "S");
+    CHECK(m[0].defaultValue == "\"a\\\", b\"");
+    CHECK(m[1].name == "R");
+    CHECK(m[1].kind == ValueKind::Real);
+    CHECK(m[1].defaultValue.empty());
+    // the parameters of the module after this one are not its own
+    CHECK(verilogParameters("module a; endmodule module b; parameter X = 1; endmodule", "a").empty());
+}
+
+TEST_CASE("a word given to vsim is shown as the value it stands for", "[generics]") {
+    CHECK(genericText(ValueKind::String, "\"he said \"\"hi\"\"\"") == "he said \"hi\"");
+    CHECK(genericText(ValueKind::String, "16#FF#") == "255");
+    CHECK(genericText(ValueKind::String, "plain") == "plain");
+    CHECK(genericText(ValueKind::Integer, "16#FF#") == "16#FF#");
+    CHECK(word(ValueKind::Other, "\"a\"b\"") == "error"); // a quote that is not doubled
+}

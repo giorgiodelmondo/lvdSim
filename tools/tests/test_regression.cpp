@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "project.hpp"
 #include "regression.hpp"
+#include "test_support.hpp"
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -203,4 +204,172 @@ TEST_CASE("JUnit XML and results file", "[regress]") {
 
     const std::string res = writeResults(jobs, out);
     CHECK(failedIds(res) == std::vector<std::string>{"bad@1", "slow", "never"});
+}
+
+TEST_CASE("regression plan: folders of runs never meet", "[regress]") {
+    const proj::Project p = proj::parseProject("[library work]\n[test t]\ntop = tb\nseeds = 1\n"
+                                               "[test t_s1]\ntop = tb\n[test T_S1]\ntop = tb\n")
+                                .project;
+    PlanOptions o = options();
+    PlanResult r = planJobs(p, o);
+    REQUIRE(r.jobs.size() == 3);
+    CHECK(r.jobs[0].dir == "/p/lvdsim_regression/t_s1");
+    CHECK(r.jobs[1].dir == "/p/lvdsim_regression/t_s1_2");
+    CHECK(r.jobs[2].dir == "/p/lvdsim_regression/T_S1_3");
+    o.only = {"T_S1"}; // the same folder when it runs alone
+    r = planJobs(p, o);
+    REQUIRE(r.jobs.size() == 1);
+    CHECK(r.jobs[0].dir == "/p/lvdsim_regression/T_S1_3");
+}
+
+TEST_CASE("regression plan: odd names, no top level, no project folder", "[regress]") {
+    proj::Project p = sample();
+    p.tests.resize(1);
+    p.tests[0].name = "a b/c";
+    PlanOptions o = options();
+    o.projectDir.clear();
+    PlanResult r = planJobs(p, o);
+    REQUIRE(r.jobs.size() == 1);
+    CHECK(r.jobs[0].dir == "lvdsim_regression/a_b_c");
+    p.tests[0].top = " ";
+    r = planJobs(p, o);
+    REQUIRE(r.errors.size() == 1);
+    CHECK(r.errors[0] == "test 'a b/c' has no top level");
+}
+
+TEST_CASE("regression: names and end of every status", "[regress]") {
+    const std::pair<Status, const char*> all[] = {
+        {Status::Pending, "pending"},    {Status::Running, "running"},  {Status::Passed, "passed"},
+        {Status::Failed, "failed"},      {Status::TimedOut, "timeout"}, {Status::NotStarted, "error"},
+        {Status::Cancelled, "cancelled"}};
+    for (const auto& [s, name] : all) {
+        CHECK(std::string(statusName(s)) == name);
+        CHECK(isDone(s) == (s != Status::Pending && s != Status::Running));
+    }
+    const Outcome o = evaluate({}, true, false, 2, "** Fatal: gone\n", 1);
+    CHECK(o.message == "exit code 2, 1 fatal");
+    CHECK(o.firstProblem == "gone");
+}
+
+TEST_CASE("JUnit XML: escapes, skipped runs and the end of a long log", "[regress]") {
+    const TempDir d;
+    std::string log;
+    for (int i = 1; i <= 300; ++i)
+        log += "line " + std::to_string(i) + "\n";
+    std::vector<Job> jobs(3);
+    jobs[0].id = jobs[0].test = "a>'b'\x01";
+    jobs[0].logFile = d.write("run.log", log);
+    jobs[1].id = "stopped";
+    jobs[2].id = "waiting";
+    std::vector<Outcome> out(3);
+    out[0].status = Status::Failed;
+    out[0].message = "exit code 1";
+    out[0].firstProblem = "x < \"y\"";
+    out[1].status = Status::Cancelled;
+    const std::string x = junitXml("", jobs, out);
+    CHECK(x.find("<testsuites name=\"lvdsim\" tests=\"3\" failures=\"1\" errors=\"0\" skipped=\"2\"") !=
+          std::string::npos);
+    CHECK(x.find("name=\"a&gt;&apos;b&apos; \"") != std::string::npos);
+    CHECK(x.find("message=\"exit code 1: x &lt; &quot;y&quot;\"") != std::string::npos);
+    CHECK(x.find("<skipped message=\"cancelled\"/>") != std::string::npos);
+    CHECK(x.find("<skipped message=\"pending\"/>") != std::string::npos);
+    CHECK(x.find("line 300\n</system-out>") != std::string::npos);
+    CHECK(x.find("line 101\n") != std::string::npos);
+    CHECK(x.find("line 100\n") == std::string::npos); // the last 200 lines
+    CHECK(x.find("timestamp") == std::string::npos);
+
+    CHECK(failedIds("no tab here\na\tfailed\nb\tpassed\t1\tpassed\nc\terror\t0\tx") ==
+          std::vector<std::string>{"a", "c"});
+}
+
+namespace {
+
+/// Runs of cmake in the place of nvc.
+Job cmakeJob(const TempDir& d, const std::string& id, std::vector<std::string> args) {
+    Job j;
+    j.id = j.test = id;
+    j.dir = d.file(id);
+    j.logFile = j.dir + "/run.log";
+    j.nvcArgs = std::move(args);
+    return j;
+}
+
+} // namespace
+
+TEST_CASE("regression runner: results of several runs, one at a time", "[regress]") {
+    const TempDir d;
+    std::vector<Job> jobs = {cmakeJob(d, "good", {"-E", "echo", "PASSED here"}),
+                             cmakeJob(d, "bad", {"-E", "no_such_command_xyz"}),
+                             cmakeJob(d, "env", {"-E", "environment"})};
+    jobs[0].expect = "PASS(ED)? h";
+    jobs[2].files.push_back({d.file("env/start.do"), "run -all\n"});
+    d.write("env/wave.fst", "of the last run");
+    jobs[2].waveFile = d.file("env/wave.fst");
+    RunnerConfig c;
+    c.nvc = "cmake";
+    c.jobs = 0; // taken as one
+    c.process.env.emplace_back("NVC_MAX_THREADS", "3");
+    Runner r(jobs, c);
+    int most = 0;
+    std::vector<int> ended;
+    r.onStarted = [&](int) { most = std::max(most, r.running()); };
+    r.onFinished = [&](int i) { ended.push_back(i); };
+    r.runToEnd(1);
+    CHECK(r.finished());
+    CHECK(most == 1);
+    CHECK(ended == std::vector<int>{0, 1, 2});
+    CHECK(r.outcomes()[0].status == Status::Passed);
+    CHECK(r.outcomes()[1].status == Status::Failed);
+    CHECK(r.outcomes()[2].status == Status::Passed);
+    CHECK(d.read("env/start.do") == "run -all\n");
+    CHECK_FALSE(std::filesystem::exists(d.file("env/wave.fst"))); // not taken for one of this run
+    const std::string env = readLog(jobs[2].logFile);
+    CHECK(env.find("NVC_MAX_THREADS=3") != std::string::npos); // the caller's value stays
+    CHECK(env.find("TMPDIR=" + jobs[2].dir) != std::string::npos);
+}
+
+TEST_CASE("regression runner: a program that is not there", "[regress]") {
+    const TempDir d;
+    RunnerConfig c;
+    c.nvc = "definitely_not_a_program_xyz";
+    Runner r({cmakeJob(d, "one", {}), cmakeJob(d, "two", {})}, c);
+    int ended = 0;
+    r.onFinished = [&](int) { ++ended; };
+    r.runToEnd(1);
+    CHECK(ended == 2);
+    for (const Outcome& o : r.outcomes()) {
+        CHECK(o.status == Status::NotStarted);
+        CHECK(o.message.find("cannot start 'definitely_not_a_program_xyz'") != std::string::npos);
+    }
+}
+
+TEST_CASE("regression runner: cancel ends the running and the waiting runs", "[regress]") {
+    const TempDir d;
+    RunnerConfig c;
+    c.nvc = "cmake";
+    c.jobs = 2;
+    const std::vector<std::string> sleep = {"-E", "sleep", "60"};
+    Runner r({cmakeJob(d, "a", sleep), cmakeJob(d, "b", sleep), cmakeJob(d, "c", sleep)}, c);
+    std::vector<int> ended;
+    r.onFinished = [&](int i) { ended.push_back(i); };
+    r.step();
+    CHECK(r.running() == 2);
+    CHECK_FALSE(r.finished());
+    r.cancel();
+    CHECK(r.finished());
+    CHECK(r.running() == 0);
+    CHECK(ended == std::vector<int>{0, 1});
+    for (const Outcome& o : r.outcomes())
+        CHECK(o.status == Status::Cancelled);
+}
+
+TEST_CASE("regression runner: a run past its time is ended", "[regress]") {
+    const TempDir d;
+    RunnerConfig c;
+    c.nvc = "cmake";
+    Job j = cmakeJob(d, "slow", {"-E", "sleep", "60"});
+    j.timeoutSec = 0;
+    Runner r({j}, c);
+    r.runToEnd(5);
+    CHECK(r.outcomes()[0].status == Status::TimedOut);
 }

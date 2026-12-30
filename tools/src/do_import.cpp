@@ -5,6 +5,7 @@
 #include "text_util.hpp"
 #include "translate.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <filesystem>
 #include <map>
@@ -57,7 +58,11 @@ private:
         return std::nullopt;
     }
 
-    bool atContinuation() const { return s_[i_] == '\\' && i_ + 1 < s_.size() && s_[i_ + 1] == '\n'; }
+    /// Length of a backslash with the line end after it (files with CR LF too), 0 when there is none here.
+    std::size_t continuation() const {
+        const std::string_view rest = s_.substr(i_);
+        return text::startsWith(rest, "\\\n") ? 2 : text::startsWith(rest, "\\\r\n") ? 3 : 0;
+    }
 
     std::vector<std::string> command() {
         std::vector<std::string> words;
@@ -73,15 +78,13 @@ private:
                 ++i_;
                 continue;
             }
-            if (atContinuation()) {
-                i_ += 2;
+            if (const std::size_t n = continuation(); n != 0) {
+                i_ += n;
                 continue;
             }
             if (c == '#' && words.empty()) {
                 while (i_ < s_.size() && s_[i_] != '\n') {
-                    if (atContinuation())
-                        ++i_;
-                    ++i_;
+                    i_ += std::max<std::size_t>(continuation(), 1);
                 }
                 continue;
             }
@@ -131,6 +134,13 @@ private:
 
     void escape(std::string& out) {
         // at '\\'
+        if (const std::size_t end = continuation(); end != 0) { // with the indentation: one space
+            i_ += end;
+            while (i_ < s_.size() && (s_[i_] == ' ' || s_[i_] == '\t'))
+                ++i_;
+            out += ' ';
+            return;
+        }
         if (i_ + 1 >= s_.size()) {
             ++i_;
             return;
@@ -181,7 +191,7 @@ private:
         }
         while (i_ < s_.size()) {
             const char d = s_[i_];
-            if (d == ' ' || d == '\t' || d == '\r' || d == '\n' || d == ';' || atContinuation())
+            if (d == ' ' || d == '\t' || d == '\r' || d == '\n' || d == ';' || continuation() != 0)
                 break;
             if (d == '$')
                 substitute(out);
@@ -199,6 +209,29 @@ private:
     std::size_t i_ = 0;
     std::vector<std::pair<std::string, std::string>> vars_;
 };
+
+/// Commands over several lines as one line, which is what a test of a project file can hold. Comment lines
+/// are left out.
+std::string oneLineCommands(std::string_view s) {
+    std::string joined;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const std::string_view rest = s.substr(i);
+        const std::size_t n = text::startsWith(rest, "\\\n") ? 2 : text::startsWith(rest, "\\\r\n") ? 3 : 0;
+        joined += n != 0 ? ' ' : s[i];
+        i += n != 0 ? n - 1 : 0;
+    }
+    std::string out;
+    std::size_t pos = 0;
+    while (pos < joined.size()) {
+        const std::size_t nl = std::min(joined.find('\n', pos), joined.size());
+        const std::string_view line = text::trim(std::string_view(joined).substr(pos, nl - pos));
+        pos = nl + 1;
+        if (line.empty() || line.front() == '#')
+            continue;
+        out += (out.empty() ? "" : out.back() == ';' ? " " : "; ") + std::string(line);
+    }
+    return out;
+}
 
 struct LibEntry {
     std::string name;
@@ -496,8 +529,9 @@ private:
             t.doScript = rel(scripts.front());
         } else {
             for (const std::string& d : scripts)
-                t.commands += (t.commands.empty() ? "" : "; ") +
-                              (scripts.size() > 1 && read(d) ? "do " + text::tclWord(rel(d)) : d);
+                t.commands +=
+                    (t.commands.empty() ? "" : "; ") +
+                    (scripts.size() > 1 && read(d) ? "do " + text::tclWord(rel(d)) : oneLineCommands(d));
         }
         const std::string lib = optionValue(args, "-lib", "");
         for (const std::string& top : tops)

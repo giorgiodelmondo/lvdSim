@@ -56,7 +56,7 @@ Graph buildGraph(const proj::Project& p, const std::vector<scan::ScanResult>& sc
         for (const scan::UnitDecl& u : scans[static_cast<std::size_t>(i)].units) {
             if (!scan::isPrimary(u.kind))
                 continue;
-            const std::string key = lib + "." + u.name;
+            const std::string key = lib + "." + lower(u.name); // extended identifiers keep their capitals
             const auto [it, inserted] = g.unitFile.emplace(key, i);
             if (!inserted && it->second != i) {
                 g.warnings.push_back("unit " + key + " is declared in " +

@@ -144,3 +144,38 @@ TEST_CASE("patterns reach every top of a file") {
     CHECK(expandWavePattern(st, "/b/*", false).size() == 2);
     CHECK(expandWavePattern(st, "/loose", false) == std::vector<std::string>{"loose"});
 }
+
+TEST_CASE("wave view commands that are not complete say what is missing") {
+    const auto error = [](const std::vector<std::string>& w) {
+        const auto r = parseViewCommand(w);
+        return r.ok() ? std::string() : r.error();
+    };
+    CHECK_FALSE(isViewCommand({}));
+    CHECK_FALSE(isViewCommand({"configure"}));
+    CHECK_FALSE(isViewCommand({"configure", "list"}));
+    CHECK(error({"run", "10 ns"}) == "not a command of the wave view");
+    CHECK(error({"wave"}) == "wave takes zoom or cursor");
+    CHECK(error({"wave", "spin"}) == "wave takes zoom or cursor, not 'spin'");
+    CHECK(error({"WaveRestoreZoom", "{0 ns}"}) == "WaveRestoreZoom needs a start and an end time");
+    CHECK(error({"WaveRestoreCursors", "{Cursor 1}"}).find("needs a name and a time") != std::string::npos);
+    CHECK(error({"configure", "wave", "200"}) == "configure wave: unexpected '200'");
+    CHECK(error({"configure", "wave", "-namecolwidth"}) == "configure wave: -namecolwidth needs a value");
+    CHECK(error({"configure", "wave", "-namecolwidth", "-5"}).find("takes a number") != std::string::npos);
+    CHECK(error({"wave", "cursor", "active"}).find("needs the number or name") != std::string::npos);
+    CHECK(error({"wave", "cursor", "add", "-time"}) == "wave cursor add: -time needs a value");
+    CHECK(error({"wave", "cursor", "add", "-lock", "maybe"}).find("0 or 1") != std::string::npos);
+    CHECK(error({"wave", "zoom", "in", "0"}).find("bad factor") != std::string::npos);
+
+    // Settings lvdsim has no use for leave nothing to do
+    const auto grid = parseViewCommand({"configure", "wave", "-gridperiod", "1"});
+    REQUIRE(grid.ok());
+    CHECK(grid.value().empty());
+    // There is one wave window: its name does not matter
+    const auto full = parseViewCommand({"wave", "-window", ".main.wave", "zoom", "full"});
+    REQUIRE(full.ok());
+    REQUIRE(full.value().size() == 1);
+    CHECK(full.value()[0].kind == ViewCommand::Kind::ZoomFull);
+    const auto see = parseViewCommand({"wave", "cursor", "see", "2", "-at", "50"});
+    REQUIRE(see.ok());
+    CHECK(see.value()[0].cursor == "2");
+}

@@ -1031,3 +1031,62 @@ TEST_CASE("several do options run in the order given") {
     CHECK(Args(a.end() - 4, a.end()) ==
           Args{"a.do", "/tmp/t/lvdsim_vsim_cmds.do", "b c.do", "/tmp/t/lvdsim_vsim_cmds_2.do"});
 }
+
+TEST_CASE("strict mode: an unknown option is an error of every tool") {
+    for (const char* tool : {"vlib", "vmap", "vdir", "vdel", "vcom", "vlog", "vopt", "vsim"}) {
+        INFO(tool);
+        const Planner plan = plannerFor(tool);
+        REQUIRE(plan != nullptr);
+        const Plan p = plan({"-strict", "-nosuchoption", "x"}, makeCtx());
+        CHECK(p.error.find("'-nosuchoption' is not supported (strict mode)") != std::string::npos);
+        CHECK(p.calls.empty());
+    }
+}
+
+TEST_CASE("vlog says which argument file it cannot read") {
+    CHECK(planVlog({"-f", "gone.f", "a.v"}, makeCtx()).error == "cannot read argument file 'gone.f'");
+    CHECK(planVlog({"-work", "lost", "a.v"}, makeCtx()).error.find("library 'lost' not found") == 0);
+    CHECK(planVlog({"-sv"}, makeCtx()).error == "no Verilog source files given");
+}
+
+TEST_CASE("based literals nvc could not read are left as they are") {
+    CHECK(genericValue("-2#1010_0101#") == "-165");
+    CHECK(genericValue("16#7FFF_FFFF_FFFF_FFFF#") == "9223372036854775807");
+    for (const char* v : {"16#FFFFFFFFFFFFFFFF#", "1#0#", "17#1#", "123#1#", "x#1#", "2#12#", "16#G#",
+                          "16#_#", "16##", "#1#", "16#1"}) {
+        INFO(v);
+        CHECK(genericValue(v) == v);
+    }
+}
+
+TEST_CASE("vsim: a generic path without a generic") {
+    const Context c = makeCtx();
+    CHECK(planVsim({"-c", "-g/top=1", "top"}, c).error == "invalid generic name '/top'");
+    CHECK(planVsim({"-c", "-g/=1", "top"}, c).error == "invalid generic name '/'");
+    CHECK(planVsim({"-c", "-g/other/N=1", "top"}, c).error.find("does not start at a top-level unit") !=
+          std::string::npos);
+}
+
+TEST_CASE("vopt: names and libraries it refuses") {
+    const Context c = makeCtx();
+    CHECK(planVopt({"lost.top", "-o", "fast"}, c).error.find("library 'lost' not found") == 0);
+    CHECK(planVopt({"work.Top", "-o", "top"}, c).error.find("is the design unit itself") !=
+          std::string::npos);
+    CHECK(planVopt({"top", "-o", "a.b"}, c).error == "'a.b' cannot be the name of a design");
+}
+
+TEST_CASE("a vopt name written by hand without a unit belongs to work") {
+    Context c = makeCtx({"work", "lib"});
+    c.optimized.set("fast", "-L lib");
+    // There is no top level in it: vsim says so instead of taking the name for a unit.
+    CHECK(planVsim({"-c", "work.fast"}, c).error.find("no design unit given") == 0);
+    CHECK(planVsim({"-c", "lib.fast"}, c).ok()); // a unit of that name in another library
+}
+
+TEST_CASE("vsim without a design names every option that waits for the script") {
+    const Plan p = planVsim({"-c", "-do", "x.do", "-l", "run.log", "-L", "lib", "+FAST"}, makeCtx());
+    REQUIRE(p.ok());
+    CHECK(p.logFile == "run.log");
+    REQUIRE(p.warnings.size() == 1);
+    CHECK(p.warnings[0].find("in the script: -L +FAST") != std::string::npos);
+}

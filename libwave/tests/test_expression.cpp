@@ -474,3 +474,106 @@ TEST_CASE("expression: nor, xnor, signed comparisons and conversions of reals") 
     f.sig(f.state).appendText(0, "x");
     CHECK(f.make("state")->expression().describe() == "text");
 }
+
+TEST_CASE("expression: a minus after a based literal is a subtraction") {
+    Fixture f;
+    f.sig(f.bus).appendLogic(0, "00000100");
+    // '-' is a digit (don't care) only between quotes; "0x5-1" was read as one number of eight bits
+    for (const char* text : {"bus = 0x5-1", "bus = 8'h5-1", "bus = 'b101-1", "bus = 16#5#-1", "bus = 16#5-1",
+                             "bus = 0b101-1", "bus = 5-1"}) {
+        INFO(text);
+        CHECK(changes(f.make(text)->signal()) == C{{0, "1"}});
+    }
+    CHECK(changes(f.make("bus & b\"1-0\"")->signal()) == C{{0, "000001001-0"}});
+}
+
+TEST_CASE("expression: an error inside an operand is the one reported") {
+    Fixture f;
+    const std::vector<std::pair<const char*, const char*>> wrong = {
+        {"a and )", "unexpected ')'"},
+        {"a = )", "unexpected ')'"},
+        {") = a", "unexpected ')'"},
+        {"not )", "unexpected ')'"},
+        {"+ )", "unexpected ')'"},
+        {"signed( )", "unexpected ')'"},
+        {"( )", "unexpected ')'"},
+        {"{ }", "unexpected '}'"},
+        {"(a", "')' expected"},
+        {"bus(1 to", "bit index expected"},
+        {"bus[1:", "bit index expected"},
+        {"bus(9)", "outside the 8 bit value"},
+        {"bus(1 downto 3)", "empty range"},
+        {"a # b", "#"},
+        {"bus = 16#1L#", "bad digit 'L'"},
+        {"bus = x\"1H\"", "bad digit 'H'"},
+        {"bus = nosuch", "unknown signal 'nosuch'"},
+        {"nosuch = bus", "unknown signal 'nosuch'"},
+        {"bus = \"01q\"", "is not a bit string"},
+        {"\"01q\" = bus", "is not a bit string"},
+        {"bus = (nosuch and a)", "unknown signal 'nosuch'"},
+        {"(nosuch and a) = bus", "unknown signal 'nosuch'"},
+        {"nosuch(1)", "unknown signal 'nosuch'"},
+        {"a and nosuch", "unknown signal 'nosuch'"},
+        {"state = 1", "text can only be compared with text"},
+        {"state + 1", "cannot add or subtract text"},
+    };
+    for (const auto& [text, message] : wrong) {
+        INFO(text);
+        const std::string e = f.error(text);
+        INFO(e);
+        CHECK(e.find(message) != std::string::npos);
+        CHECK(e.rfind("col ", 0) == 0);
+    }
+    CHECK(f.error("a and )").rfind("col 7:", 0) == 0);
+}
+
+TEST_CASE("expression: bit strings as operands, a repeated signal and a moved expression") {
+    Fixture f;
+    f.sig(f.a).appendLogic(0, "1");
+    f.sig(f.bus).appendLogic(0, "10000001");
+    CHECK(changes(f.make("a & \"0_1\"")->signal()) == C{{0, "101"}});
+    CHECK(changes(f.make("\"01\" = {a, a}")->signal()) == C{{0, "0"}});
+    CHECK(changes(f.make("+bus")->signal()) == C{{0, "10000001"}});
+    CHECK(changes(f.make("bus xor bus")->signal()) == C{{0, "00000000"}});
+
+    auto one = Expression::compile("a and a", f.space.resolver());
+    auto two = Expression::compile("bus + 1", f.space.resolver());
+    REQUIRE(one.ok());
+    REQUIRE(two.ok());
+    Expression e = std::move(one).value();
+    CHECK(e.describe() == "1 bit");
+    e = std::move(two).value();
+    CHECK(e.describe() == "8 bit vector");
+    CHECK(e.resultKind() == SignalKind::Logic);
+}
+
+TEST_CASE("expression: reals against vectors, and what is not known yet") {
+    Fixture f;
+    f.sig(f.bus).appendLogic(0, "11111110"); // -2 signed, 254 unsigned
+    f.sig(f.a).appendLogic(0, "0");
+    f.sig(f.v).appendReal(10, 0.5);
+    f.sig(f.v).appendReal(20, 2.0);
+    f.sig(f.bus).appendLogic(30, "0000001X");
+    f.sig(f.a).appendLogic(30, "1");
+    CHECK(changes(f.make("signed(bus) < 0.5")->signal()) == C{{0, "1"}, {30, "X"}});
+    CHECK(changes(f.make("bus < 0.5")->signal()) == C{{0, "0"}, {30, "X"}});
+    CHECK(changes(f.make("{v >= 2.0, a}")->signal()) == C{{0, "X0"}, {10, "00"}, {20, "10"}, {30, "11"}});
+    CHECK(changes(f.make("{v <= 0.5, a}")->signal()) == C{{0, "X0"}, {10, "10"}, {20, "00"}, {30, "01"}});
+    // Exact comparisons always have an answer
+    CHECK(changes(f.make("{v === 0.5, a}")->signal()) == C{{0, "00"}, {10, "10"}, {20, "00"}, {30, "01"}});
+    CHECK(changes(f.make("{v !== 0.5, a}")->signal()) == C{{0, "10"}, {10, "00"}, {20, "10"}, {30, "11"}});
+    CHECK(changes(f.make("v === v")->signal()).front().second == "1");
+}
+
+TEST_CASE("expression: texts of any length compare, before the first value too") {
+    Fixture f;
+    f.sig(f.a).appendLogic(0, "0");
+    f.sig(f.state).appendText(10, "run");
+    f.sig(f.state).appendText(20, "RUNNING");
+    f.store->extendTimeRange(30);
+    CHECK(changes(f.make("(state = run) and '1'")->signal()).back().second == "0");
+    CHECK(changes(f.make("(state = running) or a")->signal()) == C{{0, "0"}, {20, "1"}});
+    CHECK(changes(f.make("(state = cat) or a")->signal()) == C{{0, "0"}});           // as long as "run"
+    CHECK(changes(f.make("(state === \"running\") or a")->signal()) == C{{0, "0"}}); // the case counts
+    CHECK(changes(f.make("(state /= run) and not a")->signal()) == C{{0, "1"}, {10, "0"}, {20, "1"}});
+}

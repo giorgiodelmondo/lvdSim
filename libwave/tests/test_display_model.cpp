@@ -350,3 +350,113 @@ TEST_CASE("row heights in pixels: defaults, limits and the layout file") {
     CHECK(clamped.value().root().children[0].heightPx == kMinRowHeightPx);
     CHECK(clamped.value().root().children[1].heightPx == kMaxRowHeightPx);
 }
+
+TEST_CASE("removeItems takes a group together with rows inside it and beside it") {
+    // The rows were erased one by one through pointers that the erasures before had moved
+    const auto build = [] {
+        DisplayModel m;
+        auto& root = m.root().children;
+        root.push_back(DisplayModel::makeSignal("t.a"));
+        root.push_back(DisplayModel::makeSignal("t.b"));
+        for (const char* name : {"G1", "G2", "G3"}) {
+            DisplayItem g = DisplayModel::makeGroup(name);
+            for (const char* s : {"t.x", "t.y", "t.z"})
+                g.children.push_back(DisplayModel::makeSignal(std::string(s) + name));
+            root.push_back(std::move(g));
+        }
+        return m;
+    };
+    DisplayModel m = build();
+    auto* root = &m.root().children;
+    // a row before the groups, and rows of a later group
+    CHECK(removeItems(m, {&(*root)[0], &(*root)[3].children[1], &(*root)[4].children[2], &(*root)[0]}) == 3);
+    REQUIRE(root->size() == 4);
+    CHECK((*root)[0].path == "t.b");
+    CHECK((*root)[1].children.size() == 3);
+    REQUIRE((*root)[2].children.size() == 2);
+    CHECK((*root)[2].children[0].path == "t.xG2");
+    CHECK((*root)[2].children[1].path == "t.zG2");
+    REQUIRE((*root)[3].children.size() == 2);
+    CHECK((*root)[3].children[1].path == "t.yG3");
+
+    m = build();
+    root = &m.root().children;
+    // a group and two of its own rows: they go with it
+    CHECK(removeItems(m, {&(*root)[2].children[0], &(*root)[2], &(*root)[2].children[2]}) == 1);
+    REQUIRE(root->size() == 4);
+    CHECK((*root)[2].label == "G2");
+    CHECK((*root)[2].children.size() == 3);
+
+    const DisplayItem stranger = DisplayModel::makeSignal("t.a");
+    CHECK(removeItems(m, {&stranger, nullptr}) == 0);
+    CHECK(removeItems(m, {}) == 0);
+    CHECK(root->size() == 4);
+}
+
+TEST_CASE("a layout with a mistake names the line and the mistake") {
+    const auto error = [](const std::string& body) {
+        const auto r = DisplayModel::parse("lvdwave-display 1\n" + body);
+        return r.ok() ? std::string("(no error)") : r.error();
+    };
+    CHECK(error("signal \"t.a\n") == "line 2: unterminated string");
+    CHECK(error("signal t.a label=\"x\n") == "line 2: unterminated string");
+    CHECK(error("signal t.a radix=roman\n") == "line 2: unknown radix roman");
+    CHECK(error("signal t.a analog=5\n") == "line 2: bad analog range 5");
+    CHECK(error("signal t.a color=red\n") == "line 2: bad colour red");
+    CHECK(error("signal t.a sparkle\n") == "line 2: unknown option sparkle");
+    CHECK(error("expr e \"a and b\" sparkle\n") == "line 2: unknown option sparkle");
+    CHECK(error("compare d t.a t.b sparkle\n") == "line 2: unknown option sparkle");
+    CHECK(error("divider d sparkle\n") == "line 2: unknown option sparkle");
+    CHECK(error("bus b sparkle\n") == "line 2: unknown option sparkle");
+    CHECK(error("bus b\nsignal t.a\nend\n") == "line 3: expected member or end inside bus");
+    CHECK(error("bus b\nmember t.a 3\nend\n") == "line 3: expected bit=N after member path");
+    CHECK(error("group g\n") == "unterminated group or bus at end of input");
+    CHECK(error("bus b\n") == "unterminated group or bus at end of input");
+    CHECK(error("end\n") == "line 2: unbalanced end");
+    CHECK(error("teapot t\n") == "line 2: unknown statement teapot");
+    CHECK(DisplayModel::parse("").error() == "empty input: missing header");
+}
+
+TEST_CASE("a compare row without its signals is written and read") {
+    DisplayModel m;
+    DisplayItem c = DisplayModel::makeCompare("d", "t.a", "t.b", 5);
+    c.members.clear();
+    m.root().children.push_back(c);
+    const auto back = DisplayModel::parse(m.serialize());
+    REQUIRE(back.ok());
+    REQUIRE(back.value().root().children.size() == 1);
+    CHECK(back.value().root().children[0].kind == ItemKind::Compare);
+    CHECK(back.value().root().children[0].tolerance == 5);
+}
+
+TEST_CASE("a manual analog range that is not finite falls back to 0 to 1") {
+    AnalogSettings a;
+    a.autoRange = false;
+    a.min = 0.0;
+    a.max = std::numeric_limits<double>::infinity();
+    const auto r = resolveAnalogRange(a, std::nullopt);
+    REQUIRE(r);
+    CHECK(r->min == 0.0);
+    CHECK(r->max == 1.0);
+}
+
+TEST_CASE("groupItems and busFromSignals refuse a selection they cannot use") {
+    DisplayModel m;
+    m.root().children.push_back(DisplayModel::makeSignal("t.a"));
+    m.root().children.push_back(DisplayModel::makeDivider("d"));
+    const std::string before = m.serialize();
+    const auto& ch = m.root().children;
+    CHECK_FALSE(groupItems(m, {}, "g"));
+    CHECK_FALSE(busFromSignals(m, {}, "b", Radix::Hex));
+    CHECK_FALSE(busFromSignals(m, {&ch[0], &ch[1]}, "b", Radix::Hex)); // one signal is no bus
+    CHECK(m.serialize() == before);
+}
+
+TEST_CASE("a text or a real adds no bits to a bus") {
+    WaveStore st;
+    st.mutableSignal(st.addSignal(kRootScope, "a", SignalKind::Logic, 2)).appendLogic(0, "1X");
+    st.mutableSignal(st.addSignal(kRootScope, "t", SignalKind::String, 0)).appendText(0, "on");
+    st.mutableSignal(st.addSignal(kRootScope, "r", SignalKind::Real, 1)).appendReal(0, 1.0);
+    CHECK(busValueAt(st, {BusMember{"a", -1}, BusMember{"t", -1}, BusMember{"r", -1}, BusMember{"a", 0}},
+                     0) == "1XX");
+}

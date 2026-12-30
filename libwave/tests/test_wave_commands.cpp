@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <lvdwave/display_edit.hpp>
 #include <lvdwave/wave_commands.hpp>
 
 #include <catch2/catch_test_macros.hpp>
-#include <lvdwave/display_edit.hpp>
+#include <memory>
 
 using namespace lvd::wave;
 using Words = std::vector<std::string>;
@@ -794,4 +795,103 @@ TEST_CASE("rows with escaped names load again from a wave format") {
     CHECK(expandWavePattern(st, "/t/\\x/y", false).size() == 1); // without the range
     CHECK(expandWavePattern(st, "/\\a.b", false).size() == 1);   // below the top
     CHECK(expandWavePattern(st, "/t/a/b", false).empty());
+}
+
+TEST_CASE("add wave options without their value are errors that name the option") {
+    for (const char* option : {"-color", "-label", "-name", "-group", "-divider", "-format", "-min", "-max",
+                               "-height", "-vbus", "-expr", "-tolerance", "-radix"}) {
+        INFO(option);
+        const auto r = parseAddWave({"/tb/clk", option});
+        REQUIRE_FALSE(r.ok());
+        CHECK(r.error().rfind("add wave: -", 0) == 0);
+        CHECK(r.error().find("needs a") != std::string::npos);
+    }
+}
+
+TEST_CASE("wildcards: several stars, stars at the end") {
+    const WaveStore st = makeStore();
+    CHECK(expandWavePattern(st, "/cl**", false) == Words{"tb.clk"});
+    CHECK(expandWavePattern(st, "/clk*", false) == Words{"tb.clk"}); // a star may stand for nothing
+    CHECK(expandWavePattern(st, "/*l*", false) == Words{"tb.clk"});
+    CHECK(expandWavePattern(st, "/cl?x", false).empty());
+}
+
+TEST_CASE("an expression row takes the colour, the height and the analog format, and the script keeps them") {
+    const WaveStore st = makeStore();
+    DisplayModel m;
+    REQUIRE(applyAddWave(m, st,
+                         parseAddWave({"-expr", "dut/count + 1", "-label", "next", "-color", "#102030",
+                                       "-format", "analog-interpolated", "-height", "66"})
+                             .value()) == 1);
+    const DisplayItem& it = m.root().children[0];
+    CHECK(it.kind == ItemKind::Expression);
+    CHECK(it.color == 0x102030u);
+    CHECK(it.analog.enabled);
+    CHECK(it.analog.interpolation == Interpolation::Linear);
+    CHECK(it.analog.heightRows == 3);
+    std::string script;
+    const DisplayModel back = roundTrip(m, st, &script);
+    CHECK(script.find("-format analog-interpolated -height 66") != std::string::npos);
+    CHECK(back.serialize() == m.serialize());
+
+    m.root().children[0].analog.interpolation = Interpolation::Step;
+    m.root().children[0].heightPx = 50;
+    CHECK(roundTrip(m, st, &script).root().children[0].heightPx == 50);
+    CHECK(script.find("-format analog-step -height 50") != std::string::npos);
+}
+
+TEST_CASE("compare rows that cannot be made say why") {
+    const WaveStore st = makeStore();
+    WaveSpace space;
+    space.setCurrent(std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), &st));
+    const auto why = [&](Words patterns, const char* tolerance = "") {
+        AddWaveRequest req;
+        req.compare = true;
+        req.patterns = std::move(patterns);
+        req.tolerance = tolerance;
+        DisplayModel m;
+        std::string error;
+        CHECK(applyAddWave(m, space, req, &error) == 0);
+        CHECK(m.root().children.empty());
+        CHECK(applyAddWave(m, space, req) == 0); // nobody has to ask for the reason
+        return error;
+    };
+    CHECK(why({"/clk"}) == "-compare needs a reference and a test signal");
+    CHECK(why({"/nope", "/clk"}) == "no signal matches /nope");
+    CHECK(why({"/clk", "/nope"}) == "no signal matches /nope");
+    CHECK(why({"/data*", "/clk"}) == "the reference matches 2 signals, the test 1");
+    CHECK(why({"/clk", "/rst"}, "soon") == "bad tolerance 'soon'");
+}
+
+TEST_CASE("a do file whose last line ends in a backslash still runs that line") {
+    const WaveStore st = makeStore();
+    DisplayModel m;
+    const ImportResult r = importDoScript("add wave \\\n  /clk \\", m, st);
+    CHECK(r.errors.empty());
+    CHECK(r.rowsAdded == 1);
+    REQUIRE(m.root().children.size() == 1);
+    CHECK(m.root().children[0].path == "tb.clk");
+}
+
+TEST_CASE("delete wave with every pattern removes signals whose waveform is gone") {
+    const WaveStore st = makeStore();
+    WaveSpace space;
+    space.setCurrent(std::shared_ptr<const WaveStore>(std::shared_ptr<const WaveStore>(), &st));
+    const auto all = signalMatcher(space, parseDeleteRows({"*"}, "delete wave").value());
+    CHECK(all("tb.clk"));
+    CHECK(all("old.gone"));
+    const auto some = signalMatcher(space, parseDeleteRows({"/old/*"}, "delete wave").value());
+    CHECK(some("old.gone"));
+    CHECK_FALSE(some("tb.clk"));
+}
+
+TEST_CASE("empty levels in a group path do not count") {
+    const WaveStore st = makeStore();
+    DisplayModel m;
+    REQUIRE(applyAddWave(m, st, parseAddWave({"-group", "/A//B/", "/clk"}).value()) == 1);
+    REQUIRE(m.root().children.size() == 1);
+    CHECK(m.root().children[0].label == "A");
+    REQUIRE(m.root().children[0].children.size() == 1);
+    CHECK(m.root().children[0].children[0].label == "B");
+    CHECK(m.root().children[0].children[0].children.size() == 1);
 }

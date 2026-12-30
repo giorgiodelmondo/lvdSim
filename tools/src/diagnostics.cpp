@@ -4,6 +4,7 @@
 #include "text_util.hpp"
 
 #include <cctype>
+#include <charconv>
 #include <optional>
 
 namespace lvd::tools::diag {
@@ -64,12 +65,12 @@ bool location(std::string_view s, std::string& file, int& line, int& col) {
         if (c == std::string_view::npos || c + 1 >= rest.size())
             break;
         const std::string_view tail = rest.substr(c + 1);
-        bool digits = !tail.empty();
-        for (const char ch : tail)
-            digits = digits && std::isdigit(static_cast<unsigned char>(ch)) != 0;
-        if (!digits)
-            break;
-        nums.insert(nums.begin(), std::stoi(std::string(tail)));
+        int n = 0;
+        const auto [end, ec] = std::from_chars(tail.data(), tail.data() + tail.size(), n);
+        if (std::isdigit(static_cast<unsigned char>(tail[0])) == 0 || ec != std::errc() ||
+            end != tail.data() + tail.size())
+            break; // no number, or one that is no line number
+        nums.insert(nums.begin(), n);
         rest = rest.substr(0, c);
     }
     if (nums.empty() || rest.empty())

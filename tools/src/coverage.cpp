@@ -823,7 +823,11 @@ private:
                 return true;
             }
         }
-        v.real = std::strtod(std::string(b, e).c_str(), nullptr);
+        const std::string digits(b, e);
+        char* end = nullptr;
+        v.real = std::strtod(digits.c_str(), &end);
+        if (*b == '+' || end != digits.c_str() + digits.size())
+            return fail("bad number");
         v.type = JsonValue::Type::Double;
         return true;
     }

@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 using namespace lvd::wave;
 namespace fs = std::filesystem;
@@ -303,4 +304,99 @@ TEST_CASE("a memory from the live stream as NVC writes it with --dump-arrays") {
     CHECK(img.writes().size() == 2);
     CHECK(img.wordsWrittenAt(15000000) == std::vector<std::size_t>{1});
     fs::remove(path);
+}
+
+TEST_CASE("names that only look like elements of a memory") {
+    std::string base, range;
+    std::int64_t index = 0;
+    for (const char* name : {"a[]", "abc[]", "m[1x]", "m[1.5]", "7:0]", "x[7:0]", "[1][7:0]", "[7:0]",
+                             "mem][7:0]", "m[1][7:]", "m[1][:0]", "m[1][a:b]", "m[99999999999999999999]"}) {
+        INFO(name);
+        CHECK_FALSE(parseElementName(name, base, index, range));
+    }
+    WaveStore st;
+    const ScopeId s = st.addScope(kRootScope, "t");
+    const auto add = [&](const std::string& name) { st.addSignal(s, name, SignalKind::Logic, 4); };
+    add("sparse[0]");
+    add("sparse[1000]");
+    // The distance of these two does not fit 64 signed bits, nor does the number of words 64 bits
+    add("far[-9223372036854775808]");
+    add("far[9223372036854775807]");
+    add("ranges[0][3:0]");
+    add("ranges[1][4:1]");
+    st.addSignal(s, "text[0]", SignalKind::String, 0);
+    st.addSignal(s, "text[1]", SignalKind::String, 0);
+    CHECK(findMemories(st).empty());
+    add("neg[-2]");
+    add("neg[1]");
+    const auto mems = findMemories(st);
+    REQUIRE(mems.size() == 1);
+    CHECK(mems[0].low == -2);
+    CHECK(mems[0].high() == 1);
+    CHECK(mems[0].words[1] == kNoSignal); // [-1] is missing
+}
+
+TEST_CASE("a memory image outside its words and without any") {
+    RamStore r;
+    MemoryImage img(r.st, *findMemory(r.st, "top.mem"));
+    CHECK(img.wordSignal(4) == nullptr);
+    CHECK_FALSE(img.lastWrite(4, 100));
+    CHECK(img.writeCount(4, 100) == 0);
+    CHECK_FALSE(img.recordedAt(4, 100));
+    CHECK(img.bits(4, 100).empty());
+    CHECK(img.format(4, 100, Radix::Hex) == "-");
+    r.dump(70); // every word again, with the values it had
+    CHECK_FALSE(img.update());
+    CHECK(img.writes().size() == 3);
+
+    MemoryImage none(r.st, MemoryInfo{});
+    CHECK(none.depth() == 0);
+    const auto p = ValuePattern::parse("0", Radix::Hex, SignalKind::Logic, 1);
+    CHECK_FALSE(none.findWord(p.value(), 0, std::nullopt, SearchDirection::Forward, true));
+
+    // 0 words to a line is 1
+    CHECK(img.memoryFileText(35, Radix::Hex, 0).find("@0\n00\n33\n22\n00\n") != std::string::npos);
+}
+
+TEST_CASE("addresses in every radix, back and forth") {
+    for (const Radix r : {Radix::Binary, Radix::Octal, Radix::Hex, Radix::Unsigned, Radix::Signed,
+                          Radix::Default, Radix::Ascii})
+        for (const std::int64_t a : {std::int64_t{0}, std::int64_t{1}, std::int64_t{-17}, std::int64_t{4095},
+                                     std::numeric_limits<std::int64_t>::max()}) {
+            INFO(static_cast<int>(r) << " " << a);
+            CHECK(parseAddress(formatAddress(a, r), r) == a);
+        }
+    CHECK(formatAddress(INT64_MIN, Radix::Hex) == "-8000000000000000");
+    CHECK(formatAddress(5, Radix::Octal, 3) == "005");
+    CHECK(parseAddress("101", Radix::Binary) == 5);
+    CHECK(parseAddress("17", Radix::Octal) == 15);
+    CHECK(parseAddress("0o17", Radix::Hex) == 15);
+    CHECK(parseAddress("2#101#", Radix::Hex) == 5);
+    CHECK(parseAddress("b\"11\"", Radix::Unsigned) == 3);
+    CHECK(parseAddress("o\"11\"", Radix::Unsigned) == 9);
+    for (const char* bad : {"7#1#", "x#1#", "16##", "-", "8", "12 34x", "9223372036854775808", "0x"}) {
+        INFO(bad);
+        CHECK_FALSE(parseAddress(bad, Radix::Octal));
+    }
+    CHECK_FALSE(parseAddMem({"-addressradix", "roman", "/m"}).ok());
+    CHECK_FALSE(parseAddMem({"-wordsperline"}).ok());
+    CHECK_FALSE(parseAddMem({"-wordsperline", "", "/m"}).ok());
+    CHECK_FALSE(parseAddMem({"-wordsperline", "4x", "/m"}).ok());
+}
+
+TEST_CASE("a memory with a missing word has no value and no writes there") {
+    WaveStore st;
+    const ScopeId s = st.addScope(kRootScope, "t");
+    for (const char* name : {"m[0]", "m[2]"}) {
+        Signal& w = st.mutableSignal(st.addSignal(s, name, SignalKind::Logic, 4));
+        w.appendLogic(0, "0000");
+        w.appendLogic(10, "10X0");
+    }
+    MemoryImage img(st, *findMemory(st, "t.m"));
+    REQUIRE(img.depth() == 3);
+    CHECK(img.wordSignal(1) == nullptr);
+    CHECK(img.format(1, 10, Radix::Hex) == "-");
+    CHECK(img.wordsWrittenAt(10) == std::vector<std::size_t>{0, 2});
+    CHECK_FALSE(img.lastWrite(1, 10));
+    CHECK(img.memoryFileText(10, Radix::Binary, 1).find("@0\n10x0\nxxxx\n10x0\n") != std::string::npos);
 }

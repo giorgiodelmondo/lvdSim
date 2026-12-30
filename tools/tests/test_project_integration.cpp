@@ -408,3 +408,90 @@ TEST_CASE("project regress: chosen tests, only the failed ones, and options for 
     CHECK(r.exitCode == 0);
     CHECK(r.output.find("No failed test in the last regression") != std::string::npos);
 }
+
+TEST_CASE("project commands warn about unknown keys and units declared twice", "[project-it]") {
+    const Sandbox s("warn"); // nothing here runs nvc
+    s.write("a.vhd", "package p is end package;\n");
+    s.write("b.vhd", "package p is end package;\n");
+    s.write("p.lvdproj", "[project]\nfuture = 1\n[library work]\nfile = a.vhd\nfile = b.vhd\n");
+    const ProcessResult c = s.cli({"compile", "p.lvdproj", "--dry-run"});
+    INFO(c.output);
+    CHECK(c.exitCode == 0);
+    CHECK(c.output.find("** Warning: (compile) p.lvdproj:2: unknown key 'future'") != std::string::npos);
+    CHECK(c.output.find("** Warning: (compile) unit work.p is declared in a.vhd and in b.vhd") !=
+          std::string::npos);
+    const ProcessResult st = s.cli({"project", "status", "p.lvdproj"});
+    CHECK(st.exitCode == 0);
+    CHECK(st.output.find("** Warning: (project status) unit work.p is declared") != std::string::npos);
+    CHECK(st.output.find("2 of 2 files need analysis") != std::string::npos);
+}
+
+TEST_CASE("project compile: a library folder that cannot be made", "[project-it]") {
+    const Sandbox s("blocked");
+    s.write("blocked", "a file");
+    s.write("a.vhd", "entity a is end entity;\n");
+    s.write("p.lvdproj", "[project]\nlibrary_root = blocked/libs\n[library work]\nfile = a.vhd\n");
+    const ProcessResult r = s.cli({"compile", "p.lvdproj"});
+    INFO(r.output);
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("** Error: (compile) cannot create '") != std::string::npos);
+}
+
+TEST_CASE("project import: options, warnings and places it cannot write to", "[project-it]") {
+    const Sandbox s("impopts");
+    s.write("scripts/c.do", "vcom a.vhd\nmystery 1\nvsim -c a\n");
+    s.write("other.ini", "[Library]\nunisim = /v/unisim\n");
+    ProcessResult r = s.cli({"project", "import", "scripts/c.do", "--ini", "other.ini", "--name", "mine"});
+    INFO(r.output);
+    REQUIRE(r.exitCode == 0);
+    CHECK(r.output.find("** Warning: (project import) command 'mystery' is not imported") !=
+          std::string::npos);
+    const std::string text = s.read("scripts/c.lvdproj"); // next to the script when no name is given
+    CHECK(text.find("name = mine\n") != std::string::npos);
+    CHECK(text.find("map = unisim ") != std::string::npos);
+    CHECK(text.find("file = a.vhd\n") != std::string::npos);
+
+    r = s.cli({"project", "import", "scripts/c.do", "-o", "no/such/x.lvdproj"});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("** Error: (project import) cannot write '") != std::string::npos);
+    r = s.cli({"project", "import", "scripts/c.do", "--nonsense"});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("unknown option '--nonsense'") != std::string::npos);
+    r = s.cli({"project", "import", "scripts/c.do", "--name", ""});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("bad value '' for --name") != std::string::npos);
+}
+
+#ifndef _WIN32
+TEST_CASE("project regress: a report that cannot be written and coverage that cannot be merged",
+          "[project-it]") {
+    Sandbox s("fakenvc");
+    // In the place of nvc: a run writes a database, merging fails.
+    s.write("fake", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in\n"
+                    "--cover-merge) echo 'cannot merge these'; exit 1;;\n"
+                    "--cover-file=*) echo db > \"${a#--cover-file=}\";;\nesac; done\n");
+    fs::permissions(s.dir / "fake", fs::perms::owner_all);
+    s.nvc = (s.dir / "fake").string();
+    s.write("a.vhd", "entity a is end entity;\n");
+    s.write("p.lvdproj", "[project]\ncoverage = on\n[library work]\nfile = a.vhd\n[test t]\ntop = a\n");
+    ProcessResult r = s.cli({"regress", "p.lvdproj"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0); // the tests passed all the same
+    CHECK(r.output.find("** Warning: (regress) merging coverage failed\ncannot merge these") !=
+          std::string::npos);
+    CHECK(r.output.find("1 of 1 passed") != std::string::npos);
+    r = s.cli({"regress", "p.lvdproj", "--junit", "no/such/j.xml"});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("** Error: (regress) cannot write 'no/such/j.xml'") != std::string::npos);
+#ifdef __linux__
+    CHECK(s.cli({"regress", "p.lvdproj", "--junit", "/dev/full"}).exitCode == 2); // a full disk
+#endif
+}
+#endif
+
+TEST_CASE("the command line tool without a tool prints how it is used", "[project-it]") {
+    const Sandbox s("usage");
+    const ProcessResult r = s.cli({});
+    CHECK(r.exitCode == 2);
+    CHECK(r.output.find("usage: lvdsim-cli <vlib|vmap|") == 0);
+}

@@ -5,6 +5,7 @@
 #include "wave/tile_geometry.hpp"
 
 #include <QColor>
+#include <QOffscreenSurface>
 #include <QRect>
 #include <QSize>
 
@@ -157,6 +158,7 @@ private:
     GpuOffscreen() = default;
     bool ensureTarget(const QSize& size);
 
+    std::unique_ptr<QOffscreenSurface> surface_;  ///< OpenGL only; the context needs it as long as it lives
     std::unique_ptr<QRhi> rhi_;
     GpuWaveRenderer renderer_;
     QRhiTexture* texture_ = nullptr;

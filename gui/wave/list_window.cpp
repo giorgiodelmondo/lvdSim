@@ -346,8 +346,7 @@ void ListWindow::updateRowModeUi() {
     for (const ListModel::Column& c : model_->signalColumns()) {
         QString p = QString::fromStdString(c.path);
         if (trigger_->findData(p) < 0)
-            trigger_->addItem(
-                p.mid(p.indexOf(QLatin1Char('.')) + 1).replace(QLatin1Char('.'), QLatin1Char('/')), p);
+            trigger_->addItem(ListModel::shortName(c.path), p);
     }
     const int ti = trigger_->findData(QString::fromStdString(m.triggerPath));
     trigger_->setCurrentIndex(ti);

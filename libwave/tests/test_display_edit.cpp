@@ -558,3 +558,57 @@ TEST_CASE("checkMoveToGroup explains refusals without touching the model") {
     REQUIRE_FALSE(checkMoveToGroup(m, {}, kTopLevel).empty());
     REQUIRE(shape(m) == s);
 }
+
+TEST_CASE("edits that cannot be done say why and change nothing") {
+    DisplayModel m = nested();
+    m.root().children.push_back(
+        DisplayModel::makeBus("B", {BusMember{"top.a", -1}, BusMember{"top.b", -1}}, Radix::Hex));
+    m.root().children.push_back(DisplayModel::makeCompare("D", "top.a", "top.b", 0));
+    m.root().children.push_back(DisplayModel::makeExpression("E", "top.a and top.b"));
+    const std::string before = m.serialize();
+    const auto& root = m.root().children;
+    const ItemId bus = root[5].id, diff = root[6].id, expr = root[7].id;
+
+    CHECK(moveItemsToEdge(m, {}, true).error() == "nothing selected to move");
+    CHECK(removeItemsById(m, {}).error() == "nothing selected to remove");
+    CHECK_FALSE(moveItemsToEdge(m, {ItemId{0} - 1}, true).ok());
+    CHECK_FALSE(removeItemsById(m, {ItemId{0} - 1}).ok());
+    CHECK_FALSE(renameItem(m, ItemId{0} - 1, "x").ok());
+    CHECK(renameItem(m, bus, "  ").error() == "a bus needs a name");
+    CHECK(renameItem(m, diff, "").error() == "a compare row needs a name");
+    CHECK(renameItem(m, expr, "").error() == "an expression signal needs a name");
+    CHECK(renameItem(m, idOf(m, "G1"), "").error() == "a group needs a name");
+    CHECK(renameItem(m, idOf(m, "G1"), "a/b").error() == "a group name cannot contain '/'");
+    CHECK(renameItem(m, idOf(m, "G1"), "G2").error() == "a group named \"G2\" already exists here");
+    CHECK(renameItem(m, bus, "a\nb").error() == "a name cannot contain a line break");
+    CHECK(m.serialize() == before);
+
+    const auto same = renameItem(m, bus, "B");
+    REQUIRE(same.ok());
+    CHECK_FALSE(same.value().changed);
+    REQUIRE(renameItem(m, diff, " D2 ").ok());
+    CHECK(findItem(m, diff)->label == "D2");
+}
+
+TEST_CASE("two groups of one name cannot be wrapped together, and an inserted group gets a free name") {
+    DisplayModel m;
+    const auto withGroup = [](const char* outer) {
+        DisplayItem o = DisplayModel::makeGroup(outer);
+        o.children.push_back(DisplayModel::makeGroup("same"));
+        return o;
+    };
+    m.root().children.push_back(withGroup("A"));
+    m.root().children.push_back(withGroup("B"));
+    const std::string before = m.serialize();
+    const ItemId one = m.root().children[0].children[0].id, two = m.root().children[1].children[0].id;
+    const auto wrapped = wrapInGroup(m, {one, two}, "W");
+    REQUIRE_FALSE(wrapped.ok());
+    CHECK(wrapped.error() == "two of the groups to wrap have the name \"same\"");
+    CHECK(m.serialize() == before);
+
+    for (int i = 0; i < 3; ++i)
+        REQUIRE(insertItem(m, kTopLevel, 99, DisplayModel::makeGroup("A")).ok());
+    CHECK(m.root().children[2].label == "A 2");
+    CHECK(m.root().children[3].label == "A 3");
+    CHECK(m.root().children[4].label == "A 4");
+}

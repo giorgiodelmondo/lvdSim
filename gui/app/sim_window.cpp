@@ -694,7 +694,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
         // a waveform the simulator records (an .fst argument, alone or as --opt=file)
         const QString q = QString::fromStdString(a);
         if (q.endsWith(QLatin1String(".fst"), Qt::CaseInsensitive))
-            writtenFiles_ << q.mid(q.indexOf(QLatin1Char('=')) + 1);
+            writtenFiles_ << QFileInfo(q.mid(q.indexOf(QLatin1Char('=')) + 1)).absoluteFilePath();
     }
     for (const lvd::tools::TempFile& f : plan.files) {
         QDir().mkpath(QFileInfo(QString::fromStdString(f.path)).absolutePath());

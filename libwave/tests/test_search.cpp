@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <random>
+#include <string>
 
 using namespace lvd::wave;
 
@@ -350,4 +351,176 @@ TEST_CASE("a value in a fixed point radix") {
     CHECK(matches("0", 0));
     CHECK_FALSE(ValuePattern::parse("8", s4, SignalKind::Logic, 8).ok()); // 7.94 is the largest
     CHECK_FALSE(ValuePattern::parse("1.x", s4, SignalKind::Logic, 8).ok());
+}
+
+TEST_CASE(
+    "searching a target without a signal, a bit out of range or a signal of the wrong kind finds nothing") {
+    WaveStore st;
+    const SignalId b = st.addSignal(kRootScope, "b", SignalKind::Logic, 4);
+    const SignalId text = st.addSignal(kRootScope, "s", SignalKind::String, 0);
+    const SignalId real = st.addSignal(kRootScope, "r", SignalKind::Real, 1);
+    const SignalId wide = st.addSignal(kRootScope, "w", SignalKind::Logic, 65);
+    const SignalId empty = st.addSignal(kRootScope, "e", SignalKind::Logic, 1);
+    st.mutableSignal(b).appendLogic(5, "0001");
+    st.mutableSignal(text).appendText(5, "1");
+    st.mutableSignal(real).appendReal(5, 1.0);
+    st.mutableSignal(wide).appendLogic(5, std::string(65, '1'));
+
+    CHECK_FALSE(findEdge({}, std::nullopt, Fwd));
+    CHECK_FALSE(findEdge({&st.signal(b), 4}, std::nullopt, Fwd));
+    CHECK_FALSE(findEdge({&st.signal(text), 0}, std::nullopt, Fwd));
+    CHECK(findEdge({&st.signal(text)}, std::nullopt, Fwd) == Time{5}); // any change of a text is an edge
+    CHECK_FALSE(findEdge({&st.signal(text)}, std::nullopt, Fwd, EdgeKind::Rising));
+    CHECK_FALSE(findEdge({&st.signal(real)}, std::nullopt, Fwd, EdgeKind::Falling));
+    CHECK_FALSE(
+        findEdge({&st.signal(b)}, std::nullopt, Fwd, EdgeKind::Rising)); // a vector has no rising edge
+    CHECK(findEdge({&st.signal(b), 0}, std::nullopt, Fwd, EdgeKind::Rising) == Time{5});
+    for (const auto dir : {Fwd, Bwd}) {
+        CHECK_FALSE(findEdge({&st.signal(empty)}, std::nullopt, dir));
+        CHECK_FALSE(findEdge({&st.signal(empty)}, std::nullopt, dir, EdgeKind::Rising));
+        CHECK_FALSE(findValue({&st.signal(empty)}, eq("1", Radix::Binary, 1), std::nullopt, dir));
+    }
+
+    CHECK_FALSE(findValue({}, eq("1", Radix::Hex, 4), std::nullopt, Fwd));
+    ValueQuery q; // no pattern
+    q.condition = SearchCondition::Equals;
+    CHECK_FALSE(findValue({&st.signal(b)}, q, std::nullopt, Fwd));
+    q.condition = SearchCondition::CrossEither;
+    q.threshold = 0.5;
+    CHECK_FALSE(findValue({&st.signal(b), 0}, q, std::nullopt, Fwd));
+    CHECK_FALSE(findValue({&st.signal(text)}, q, std::nullopt, Fwd));
+    CHECK_FALSE(findValue({&st.signal(wide)}, q, std::nullopt, Fwd));
+}
+
+TEST_CASE("a pattern matches only targets of its kind and width") {
+    WaveStore st;
+    const SignalId b = st.addSignal(kRootScope, "b", SignalKind::Logic, 4);
+    const SignalId text = st.addSignal(kRootScope, "s", SignalKind::String, 0);
+    const SignalId real = st.addSignal(kRootScope, "r", SignalKind::Real, 1);
+    st.mutableSignal(b).appendLogic(0, "01XZ");
+    st.mutableSignal(text).appendText(0, "Idle");
+    st.mutableSignal(real).appendReal(0, 2.5);
+    const SearchTarget vec{&st.signal(b)};
+
+    CHECK_FALSE(pat("1", Radix::Binary, 1).matches({}, 0));
+    CHECK_FALSE(pat("1", Radix::Binary, 1).matches(vec, 0)); // another width
+    CHECK(pat("1", Radix::Binary, 1).matches({&st.signal(b), 2}, 0));
+    CHECK_FALSE(pat("1", Radix::Binary, 1).matches({&st.signal(b), 3}, 0));
+    CHECK(pat("X", Radix::Binary, 1).matches({&st.signal(b), 1}, 0));
+    CHECK(pat("Z", Radix::Binary, 1).matches({&st.signal(b), 0}, 0));
+    CHECK_FALSE(pat("1", Radix::Binary, 1).matches({&st.signal(b), 4}, 0));
+    CHECK_FALSE(pat("0100", Radix::Binary, 4).matches({&st.signal(b), 2}, 0));
+    CHECK(pat("01xz", Radix::Binary, 4).matches(vec, 0));
+    CHECK_FALSE(pat("1", Radix::Binary, 1).matches({&st.signal(text)}, 0));
+
+    const ValuePattern idle = pat(" idle ", Radix::Default, 1, SignalKind::String);
+    CHECK(idle.matches({&st.signal(text)}, 0));
+    CHECK_FALSE(idle.matches(vec, 0));
+    CHECK_FALSE(idle.matchesBits("1"));
+    const ValuePattern half = pat("2.5", Radix::Default, 1, SignalKind::Real);
+    CHECK(half.matches({&st.signal(real)}, 0));
+    CHECK_FALSE(half.matches(vec, 0));
+    CHECK_FALSE(ValuePattern::parse("2.5 V", Radix::Default, SignalKind::Real, 1).ok());
+}
+
+TEST_CASE("value texts: prefixes, blanks, wildcards beyond the width and what is refused") {
+    const auto error = [](std::string_view text, Radix r, std::uint32_t width) {
+        const auto p = ValuePattern::parse(text, r, SignalKind::Logic, width);
+        return p.ok() ? std::string() : p.error();
+    };
+    const auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
+
+    // Only blanks and separators: there is no value (this read before the start of an empty text)
+    for (const Radix r : {Radix::Binary, Radix::Octal, Radix::Hex, Radix::Unsigned, Radix::Signed,
+                          Radix::Ascii, Radix::Default, fixedRadix(true, 4)}) {
+        CHECK(error("  ", r, 8) == "enter a value");
+        if (r != Radix::Ascii)
+            CHECK(error(" _ ", r, 8) == "enter a value");
+    }
+    CHECK(pat("_", Radix::Ascii, 8).matchesBits("01011111"));
+
+    // The default radix is binary for one bit and hexadecimal for a vector
+    CHECK(pat("1", Radix::Default, 1).matchesBits("1"));
+    CHECK(pat("1f", Radix::Default, 8).matchesBits("00011111"));
+
+    CHECK(pat(" 0b10_10 ", Radix::Binary, 4).matchesBits("1010"));
+    CHECK(pat("0x1_F", Radix::Hex, 8).matchesBits("00011111"));
+    CHECK(pat("0?101", Radix::Binary, 3).matchesBits("101")); // zeros and wildcards that do not fit
+    CHECK(pat("00?f", Radix::Hex, 4).matchesBits("1111"));
+    CHECK(has(error("1101", Radix::Binary, 3), "more bits"));
+    CHECK(has(error("x101", Radix::Binary, 3), "more bits"));
+    CHECK(has(error("1f", Radix::Hex, 4), "more bits"));
+    CHECK(has(error("f", Radix::Hex, 3), "more bits"));
+    CHECK(has(error("12", Radix::Binary, 8), "not a binary value"));
+    CHECK(has(error("g", Radix::Hex, 8), "not a hex value"));
+    CHECK(has(error("8", Radix::Octal, 8), "not an octal value"));
+    CHECK(has(error("1a", Radix::Unsigned, 8), "not a decimal number"));
+    CHECK(has(error("-", Radix::Signed, 8), "not a decimal number"));
+    CHECK(has(error("-1", Radix::Unsigned, 8), "negative"));
+    CHECK(has(error("256", Radix::Unsigned, 8), "more bits"));
+    CHECK(has(error("128", Radix::Signed, 8), "does not fit"));
+    CHECK(has(error("-129", Radix::Signed, 8), "does not fit"));
+    CHECK(pat("-128", Radix::Signed, 8).matchesBits("10000000"));
+    CHECK(has(error("1.x", fixedRadix(false, 4), 8), "not a decimal number"));
+
+    // Text of a vector: the case counts, '?' is a character with unknown bits, a short text leaves the
+    // characters before it open
+    CHECK(pat("aB", Radix::Ascii, 16).matchesBits("0110000101000010"));
+    CHECK_FALSE(pat("ab", Radix::Ascii, 16).matchesBits("0110000101000010"));
+    CHECK(pat("a?", Radix::Ascii, 16).matchesBits("011000010X000010"));
+    CHECK_FALSE(pat("a?", Radix::Ascii, 16).matchesBits("0110000101000010"));
+    CHECK(has(error("abc", Radix::Ascii, 16), "more bits"));
+    CHECK(has(error("ab", Radix::Ascii, 10), "more bits")); // two bits hold no 'a'
+}
+
+TEST_CASE("groups of X, Z and U are told apart") {
+    const ValuePattern x = pat("X", Radix::Unsigned, 4), z = pat("Z", Radix::Unsigned, 4),
+                       u = pat("U", Radix::Unsigned, 4), any = pat("?", Radix::Unsigned, 4);
+    struct Row {
+        const char* bits;
+        bool x, z, u;
+    };
+    for (const Row& r : {Row{"0101", false, false, false}, Row{"ZZZZ", false, true, false},
+                         Row{"UUUU", false, false, true}, Row{"ZZZ1", true, false, false},
+                         Row{"UUUX", true, false, false}, Row{"ZU01", true, false, false}}) {
+        INFO(r.bits);
+        CHECK(x.matchesBits(r.bits) == r.x);
+        CHECK(z.matchesBits(r.bits) == r.z);
+        CHECK(u.matchesBits(r.bits) == r.u);
+        CHECK(any.matchesBits(r.bits));
+    }
+    CHECK(pat("zu", Radix::Hex, 8).matchesBits("ZZZZUUUU"));
+    CHECK_FALSE(pat("zu", Radix::Hex, 8).matchesBits("ZZZZUUU1"));
+    CHECK_FALSE(any.matchesBits("010"));
+}
+
+TEST_CASE("a crossing needs a known value on both sides") {
+    WaveStore st;
+    Signal& s = st.mutableSignal(st.addSignal(kRootScope, "s", SignalKind::Logic, 4));
+    s.appendLogic(0, "XXXX");
+    s.appendLogic(10, "UUUU");
+    s.appendLogic(20, "1000"); // the first known value: not a crossing
+    s.appendLogic(30, "XXXX");
+    s.appendLogic(40, "0001"); // falls, over the unknown time
+    s.appendLogic(50, "1111");
+    ValueQuery q;
+    q.condition = SearchCondition::CrossEither;
+    q.threshold = 4.0;
+    const NumericIndex idx = NumericIndex::build(s, false);
+    for (const NumericIndex* index : {static_cast<const NumericIndex*>(nullptr), &idx}) {
+        const SearchTarget t{&s};
+        CHECK(findValue(t, q, std::nullopt, Fwd, index) == Time{40});
+        CHECK(findValue(t, q, Time{5}, Fwd, index) == Time{40}); // only unknown values before it
+        CHECK(findValue(t, q, Time{40}, Fwd, index) == Time{50});
+        CHECK_FALSE(findValue(t, q, Time{50}, Fwd, index));
+        CHECK(findValue(t, q, std::nullopt, Bwd, index) == Time{50});
+        CHECK(findValue(t, q, Time{50}, Bwd, index) == Time{40});
+        CHECK_FALSE(findValue(t, q, Time{40}, Bwd, index));
+        CHECK_FALSE(findValue(t, q, Time{15}, Bwd, index)); // nothing known at all
+    }
+    WaveStore unknown;
+    Signal& x = unknown.mutableSignal(unknown.addSignal(kRootScope, "x", SignalKind::Logic, 4));
+    x.appendLogic(0, "XXXX");
+    CHECK_FALSE(findValue({&x}, q, std::nullopt, Fwd));
+    CHECK_FALSE(findValue({&x}, q, std::nullopt, Bwd));
 }

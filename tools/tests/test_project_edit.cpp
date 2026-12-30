@@ -246,3 +246,26 @@ TEST_CASE("a text that cannot be read is written anew", "[project-edit]") {
     updateProjectText(kText, p, &rewritten);
     CHECK_FALSE(rewritten);
 }
+
+TEST_CASE("sections and values that say little are still followed", "[project-edit]") {
+    // a renamed library without files keeps its place and comment
+    std::string was = "[project]\nname = d\n\n# later\n[library old]\n\n[library work]\nfile = a.vhd\n";
+    Project p = parsed(was);
+    p.libraries[0].name = "fresh";
+    CHECK(updateProjectText(was, p) ==
+          "[project]\nname = d\n\n# later\n[library fresh]\n\n[library work]\nfile = a.vhd\n");
+
+    // a value that is the default anyway, and one that changes back to the default
+    was = "[project]\n# where\nlibrary_root = lvdsim_libs\njobs = 4\n";
+    p = parsed(was);
+    p.settings.libraryRoot = "elsewhere";
+    p.settings.jobs = 0;
+    CHECK(updateProjectText(was, p) == "[project]\n# where\nlibrary_root = elsewhere\n");
+}
+
+TEST_CASE("changes in a file with CR LF keep its line ends", "[project-edit]") {
+    const std::string was = "[project]\r\nname = d\r\n# n\r\njobs = 4\r\n";
+    Project p = parsed(was);
+    p.settings.jobs = 2;
+    CHECK(updateProjectText(was, p) == "[project]\r\nname = d\r\n# n\r\njobs = 2\r\n");
+}

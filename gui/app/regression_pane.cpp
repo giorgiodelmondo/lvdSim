@@ -31,7 +31,7 @@ RegressionPane::RegressionPane(ProjectSession* session, QWidget* parent)
         return a;
     };
     add("regressAll", tr("Run all"), tr("Run every test of the project (each seed once)"),
-        [this] { session_->runRegression(); });
+        [this] { tell(session_->runRegression()); });
     add("regressSelected", tr("Run selected"), tr("Run the selected runs again"), [this] {
         QStringList ids;
         const auto* r = session_->regression();
@@ -39,10 +39,10 @@ RegressionPane::RegressionPane(ProjectSession* session, QWidget* parent)
             if (r && i.row() < static_cast<int>(r->jobs().size()))
                 ids << QString::fromStdString(r->jobs()[static_cast<std::size_t>(i.row())].id);
         if (!ids.isEmpty())
-            session_->runRegression(ids);
+            tell(session_->runRegression(ids));
     });
     add("regressFailed", tr("Rerun failed"), tr("Run the runs that did not pass again"),
-        [this] { session_->rerunFailed(); });
+        [this] { tell(session_->rerunFailed()); });
     add("regressStop", tr("Stop"), tr("End the running runs; the others are not started"),
         [this] { session_->cancelRegression(); });
     toolBar_->addSeparator();
@@ -106,10 +106,25 @@ RegressionPane::RegressionPane(ProjectSession* session, QWidget* parent)
         updateRow(j);
         updateActions();
     });
-    connect(session_, &ProjectSession::regressionFinished, this, [this](int, int) { updateActions(); });
+    connect(session_, &ProjectSession::regressionFinished, this, [this](int, int) {
+        for (int i = 0; i < table_->rowCount(); ++i)
+            updateRow(i); // Stop also ends the runs that did not start, which jobChanged does not tell
+        updateActions();
+    });
     connect(session_, &ProjectSession::coverageMerged, this, [this](const QString&) { updateActions(); });
-    connect(session_, &ProjectSession::projectChanged, this, [this] { updateActions(); });
+    connect(session_, &ProjectSession::projectChanged, this, [this] {
+        const regress::Runner* r = session_->regression(); // that of another project is gone
+        if (table_->rowCount() != (r ? static_cast<int>(r->jobs().size()) : 0))
+            rebuild();
+        else
+            updateActions();
+    });
     rebuild();
+}
+
+void RegressionPane::tell(bool started) {
+    if (!started)
+        emit problem(session_->lastError());
 }
 
 QAction* RegressionPane::action(const QString& objectName) const {

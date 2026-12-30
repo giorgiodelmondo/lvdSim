@@ -4,6 +4,7 @@
 #include "diagnostics.hpp"
 #include "hdl_scanner.hpp"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace lvd::tools;
@@ -279,4 +280,122 @@ TEST_CASE("nvc messages: analysis errors with location and column", "[diag]") {
     CHECK(c.warnings == 1);
     CHECK(c.notes == 1);
     CHECK(c.problems() == 4);
+}
+
+TEST_CASE("VHDL scanner: comments, quotes and extended identifiers", "[scan]") {
+    const auto r = scan::scanVhdl("/* two\nlines */ entity \\Odd Name\\ is end;\n"
+                                  "constant s : string := \"a \"\"quoted\"\" entity fake is\";\n"
+                                  "context ctx is library ieee; end context;\n"
+                                  "constant open_text : string := \"no end\n"
+                                  "; entity after is end;\n/* never closed entity x is");
+    REQUIRE(r.units.size() == 3);
+    CHECK(r.units[0].name == "Odd Name"); // as written, without the backslashes
+    CHECK(r.units[0].line == 2);
+    CHECK(r.units[1].kind == scan::UnitKind::Context);
+    CHECK(r.units[1].name == "ctx");
+    CHECK(r.units[2].name == "after");
+}
+
+TEST_CASE("Verilog scanner: comments, macros, escaped names and delays", "[scan]") {
+    const auto r = scan::scanVerilog("/* module fake;\n*/ module automatic top;\n"
+                                     "`define TWO first u1 (); \\\n second u2 ();\n"
+                                     "  \\odd+name u3 (.a(1));\n"
+                                     "  prim #5 u4 (y, a);\n"
+                                     "  initial $display(\"say \\\"x\\\"; leaf u5 (\");\n"
+                                     "  \\ \n"
+                                     "endmodule\n"
+                                     "module open; cell #(.A(1");
+    REQUIRE(r.units.size() == 2);
+    CHECK(r.units[0].name == "top");
+    CHECK(r.units[0].line == 2);
+    CHECK(r.units[1].name == "open");
+    CHECK(r.units[1].line == 10);
+    CHECK(hasRef(r, "", "odd+name"));
+    CHECK(hasRef(r, "", "prim"));
+    for (const char* no : {"first", "second", "leaf", "cell", "fake"})
+        CHECK_FALSE(hasRef(r, "", no));
+}
+
+TEST_CASE("Verilog scanner: instances between compiler directives", "[scan]") {
+    const auto r = scan::scanVerilog("module top;\n`ifdef FAST\n  quick u1 (a);\n`elsif MID\n  mid u1 (a);\n"
+                                     "`else\n  slow u1 (a);\n`endif\n  always_there u2 (a);\nendmodule\n");
+    for (const char* unit : {"quick", "mid", "slow", "always_there"}) {
+        INFO(unit);
+        CHECK(hasRef(r, "", unit));
+    }
+    CHECK_FALSE(hasRef(r, "", "fast"));
+}
+
+TEST_CASE("a unit declared in two files: the later file is used", "[build]") {
+    proj::Project p;
+    p.libraries.push_back({});
+    p.libraries[0].name = "work";
+    for (const char* f : {"old.vhd", "new.vhd", "user.vhd"}) {
+        p.libraries[0].files.push_back({});
+        p.libraries[0].files.back().path = f;
+    }
+    Graph g = buildGraph(p, {scan::scanVhdl("package pkg is end;"), scan::scanVhdl("package pkg is end;"),
+                             scan::scanVhdl("use work.pkg.all; entity u is end;")});
+    REQUIRE(g.warnings.size() == 1);
+    CHECK(g.warnings[0].find("work.pkg is declared in old.vhd and in new.vhd") != std::string::npos);
+    CHECK(g.fileOfUnit("WORK", "Pkg") == 1);
+    CHECK(g.deps[2] == std::vector<int>{1});
+}
+
+TEST_CASE("a dependency on an extended identifier with capitals is found", "[build]") {
+    proj::Project p;
+    p.libraries.push_back({});
+    p.libraries[0].name = "work";
+    p.libraries[0].files.resize(2);
+    p.libraries[0].files[0].path = "tb.vhd";
+    p.libraries[0].files[1].path = "odd.vhd";
+    Graph g = buildGraph(p, {scan::scanVhdl("entity tb is end; architecture a of tb is begin\n"
+                                            "u : entity work.\\Odd\\; end;"),
+                             scan::scanVhdl("entity \\Odd\\ is end;")});
+    CHECK(g.deps[0] == std::vector<int>{1});
+    CHECK(compileOrder(g) == std::vector<int>{1, 0});
+}
+
+TEST_CASE("a compile state with damaged lines keeps the others", "[build]") {
+    const State s = parseState("# comment\r\nwork|a.vhd\t1\t2\t3\t4\tok\r\n\r\nshort\t1\t2\n"
+                               "work|b.vhd\tx\t2\t3\t4\tok\nwork|c.vhd\t1\t2\t3\t4x\tok\n"
+                               "work|d.vhd\t-5\t2\t3\t4\tfailed");
+    REQUIRE(s.files.size() == 2);
+    CHECK(s.files.at("work|a.vhd") == FileStamp{1, 2, 3, 4, true});
+    CHECK(s.files.at("work|d.vhd") == FileStamp{-5, 2, 3, 4, false});
+}
+
+TEST_CASE("every reason to analyse a file has its own text", "[build]") {
+    std::vector<std::string> seen;
+    for (const Reason r : {Reason::New, Reason::Changed, Reason::Options, Reason::Failed,
+                           Reason::LibraryMissing, Reason::Dependency, Reason::Requested}) {
+        const std::string t = reasonText(r);
+        CHECK_FALSE(t.empty());
+        CHECK(std::count(seen.begin(), seen.end(), t) == 0);
+        seen.push_back(t);
+    }
+    Plan plan;
+    plan.steps.push_back({4, Reason::New, -1});
+    CHECK(plan.contains(4));
+    CHECK_FALSE(plan.contains(0));
+}
+
+TEST_CASE("nvc messages: severities, line ends and odd locations", "[diag]") {
+    const auto d = diag::parse("** Note: n\r\n    > a.vhd:3:7\r\n** Warning: w\n    > C:12\n"
+                               "** Error: e\n    > b.vhd:99999999999\n"
+                               "** Failure: f\n    > C:/x/c.vhd:5\n** Fatal: x\n    > d.vhd:\n");
+    REQUIRE(d.size() == 5);
+    const char* names[] = {"Note", "Warning", "Error", "Failure", "Fatal"};
+    for (std::size_t i = 0; i < 5; ++i)
+        CHECK(std::string(diag::severityName(d[i].severity)) == names[i]);
+    CHECK(d[0].message == "n");
+    CHECK(d[0].file == "a.vhd");
+    CHECK(d[0].line == 3);
+    CHECK(d[0].column == 7);
+    CHECK(d[1].file.empty()); // a drive letter alone is no file
+    CHECK(d[2].file.empty()); // no line number of a file
+    CHECK(d[2].message == "e");
+    CHECK(d[3].file == "C:/x/c.vhd");
+    CHECK(d[3].line == 5);
+    CHECK(d[4].file.empty());
 }

@@ -1402,3 +1402,28 @@ TEST_CASE("the exit status tells whether a failure ended the simulation") {
         CHECK(r.exitCode == c.status);
     }
 }
+
+TEST_CASE("programs that are not there are named with the variable that sets them") {
+    const Sandbox sb;
+    sb.write("w.fst", "x");
+    const ProcessResult gui =
+        sb.run("vsim", {"-view", "w.fst"}, {{"LVDSIM_GUI", "definitely_not_a_program_xyz"}});
+    CHECK(gui.exitCode == 1);
+    CHECK(gui.output.find("** Error: (vsim) cannot start 'definitely_not_a_program_xyz'") !=
+          std::string::npos);
+    CHECK(gui.output.find("set LVDSIM_GUI to") != std::string::npos);
+
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    const ProcessResult nvc = sb.run("vdir", {}, {{"LVDSIM_NVC", "definitely_not_a_program_xyz"}});
+    CHECK(nvc.exitCode == 1);
+    CHECK(nvc.output.find("set LVDSIM_NVC to") != std::string::npos);
+}
+
+TEST_CASE("vsim without -c starts the GUI with its arguments and gives its exit code") {
+    const Sandbox sb;
+    // cmake in the place of the GUI: it does not know the option and says so.
+    const ProcessResult r = sb.run("vsim", {"-view", "w.fst"}, {{"LVDSIM_GUI", "cmake"}});
+    CHECK(r.exitCode != 0);
+    CHECK(r.output.find("set LVDSIM_GUI to") == std::string::npos);
+    CHECK(r.output.find("-view") != std::string::npos);
+}

@@ -10,6 +10,7 @@ An open-source simulator for VHDL, Verilog and SystemVerilog, with a waveform th
 [![CI](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml/badge.svg)](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/giorgiodelmondo/lvdSim)](https://github.com/giorgiodelmondo/lvdSim/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-blue)
+[![Test coverage](https://img.shields.io/badge/coverage-98%25%20lvdsim%20%7C%2094%25%20kernel-brightgreen)](docs/test-coverage.md)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-green)](#licence)
 
 [**Download**](https://github.com/giorgiodelmondo/lvdSim/releases/latest) ·
@@ -149,7 +150,9 @@ cmake --build --preset linux-release -j"$(nproc)"
 </details>
 
 The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Qt), `gui` (Qt 6 Widgets), `tools` (the commands), `tcl` (the command layer) and `kernel`.
-About 500 tests cover our code and more than 1900 the kernel ([results](docs/kernel-tests.md)).
+
+**Tests.** 687 tests run 98 % of the lines of our code, and 2097 regression tests plus 1314 unit checks run 94 % of those of the simulation kernel
+([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).
 
 **Documentation:**
 [Tutorial](docs/tutorial.md) ·
@@ -161,7 +164,8 @@ About 500 tests cover our code and more than 1900 the kernel ([results](docs/ker
 [Vendor libraries](docs/libraries.md) ·
 [Verilog coverage](docs/verilog-coverage.md) ·
 [Protocol](docs/protocol.md) ·
-[Packaging](docs/packaging.md)
+[Packaging](docs/packaging.md) ·
+[Test coverage](docs/test-coverage.md)
 
 ## Licence
 

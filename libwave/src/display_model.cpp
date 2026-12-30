@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
+#include <unordered_set>
 
 namespace lvd::wave {
 
@@ -517,28 +518,28 @@ bool groupItems(DisplayModel& model, const std::vector<const DisplayItem*>& item
     return true;
 }
 
-std::size_t removeItems(DisplayModel& model, const std::vector<const DisplayItem*>& items) {
-    // Resolve to (parent, index) first because erasing shifts pointers.
-    struct Loc {
-        DisplayItem* parent;
-        std::size_t index;
-    };
-    std::vector<Loc> locs;
-    for (const DisplayItem* it : items) {
-        std::size_t i = 0;
-        if (DisplayItem* p = findParent(model, it, &i))
-            locs.push_back({p, i});
-    }
-    // Erase from the back of each parent first. Skip items whose ancestor is also being removed.
-    std::sort(locs.begin(), locs.end(), [](const Loc& a, const Loc& b) {
-        return a.parent != b.parent ? a.parent < b.parent : a.index > b.index;
-    });
+namespace {
+
+/// Erasing moves the later siblings: what is below the rows that stay is done first, and the rows to erase
+/// are found by their place before anything moves.
+std::size_t removeChosen(DisplayItem& parent, const std::unordered_set<const DisplayItem*>& chosen) {
     std::size_t n = 0;
-    for (const Loc& l : locs) {
-        l.parent->children.erase(l.parent->children.begin() + static_cast<std::ptrdiff_t>(l.index));
-        ++n;
+    std::vector<std::size_t> gone;
+    for (std::size_t i = 0; i < parent.children.size(); ++i) {
+        if (chosen.count(&parent.children[i]) != 0)
+            gone.push_back(i); // with everything below it
+        else
+            n += removeChosen(parent.children[i], chosen);
     }
-    return n;
+    for (auto it = gone.rbegin(); it != gone.rend(); ++it)
+        parent.children.erase(parent.children.begin() + static_cast<std::ptrdiff_t>(*it));
+    return n + gone.size();
+}
+
+} // namespace
+
+std::size_t removeItems(DisplayModel& model, const std::vector<const DisplayItem*>& items) {
+    return removeChosen(model.root(), std::unordered_set<const DisplayItem*>(items.begin(), items.end()));
 }
 
 bool busFromSignals(DisplayModel& model, const std::vector<const DisplayItem*>& items, std::string label,

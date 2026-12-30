@@ -242,7 +242,8 @@ void ListModel::setRadix(int i, Radix radix) {
     if (i < 0 || i >= static_cast<int>(columns_.size()))
         return;
     columns_[static_cast<std::size_t>(i)].radix = radix;
-    emit dataChanged(index(0, i + 1), index(std::max(0, rows_ - 1), i + 1));
+    if (rows_ > 0)
+        emit dataChanged(index(0, i + 1), index(rows_ - 1, i + 1));
     emit headerDataChanged(Qt::Horizontal, i + 1, i + 1);
     emit columnsChanged();
 }
@@ -322,11 +323,13 @@ QString ListModel::headerText(int column) const {
     if (column == 0)
         return timeHeader();
     const Column& c = columns_.at(static_cast<std::size_t>(column - 1));
-    if (!c.label.empty())
-        return QString::fromStdString(c.label);
-    if (!c.path.empty() && c.path[0] == '=')
-        return QString::fromStdString(c.path.substr(1));
-    const WaveSpace::Split sp = WaveSpace::split(c.path); // "ref:tb.dut.q" -> "ref:dut/q"
+    return c.label.empty() ? shortName(c.path) : QString::fromStdString(c.label);
+}
+
+QString ListModel::shortName(const std::string& storePath) {
+    if (!storePath.empty() && storePath[0] == '=')
+        return QString::fromStdString(storePath.substr(1));
+    const WaveSpace::Split sp = WaveSpace::split(storePath); // "ref:tb.dut.q" -> "ref:dut/q"
     const std::string path(sp.path);
     const auto dot = path.find('.');
     QString rel = QString::fromStdString(dot == std::string::npos ? path : path.substr(dot + 1));

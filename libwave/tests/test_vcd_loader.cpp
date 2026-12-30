@@ -376,8 +376,10 @@ TEST_CASE("loadWaveFile goes by the contents, not by the name") {
         fstWriterClose(w);
     }
     CHECK(detectWaveFile(fst.name()) == WaveFileFormat::Fst);
-    const auto f = loadWaveFile(fst.name());
+    LoadReport fstReport;
+    const auto f = loadWaveFile(fst.name(), &fstReport);
     REQUIRE(f.ok());
+    CHECK(fstReport.bytes == std::filesystem::file_size(fst.path));
     CHECK(f.value().findSignal("a") != kNoSignal);
 
     TempFile text("lvdwave_kind_test.txt", "library ieee;\n");
@@ -385,4 +387,40 @@ TEST_CASE("loadWaveFile goes by the contents, not by the name") {
     TempFile empty("lvdwave_kind_empty.vcd");
     CHECK(contains(loadWaveFile(empty.name()).error(), "empty"));
     CHECK(contains(loadWaveFile("/no/such/file.vcd").error(), "cannot open"));
+}
+
+TEST_CASE("commands a value dump cannot have after its declarations are errors") {
+    for (const char* cmd : {"$dumpports", "$dumpportson", "$dumpportsoff", "$dumpportsall"})
+        CHECK(contains(errorOf(kHeader + "#0\n" + cmd + "\n"), "extended VCD"));
+    CHECK(contains(errorOf(kHeader + "#0\n$var wire 1 % late $end\n"), "after $enddefinitions"));
+    CHECK(contains(errorOf(kHeader + "#0\n$scope module late $end\n"), "after $enddefinitions"));
+    const auto cut = load(kHeader + "#0\n1!\n#5\n$comment the program was stop"); // cut inside a comment
+    REQUIRE(cut.ok());
+    CHECK(cut.value().endTime() == 5);
+}
+
+TEST_CASE("loadWaveFile tells an FST file that is still being written") {
+    TempFile f("lvdwave_kind_open.fst", std::string(400, '\0'));
+    CHECK(detectWaveFile(f.name()) == WaveFileFormat::Unknown);
+    CHECK(contains(loadWaveFile(f.name()).error(), "is not finished"));
+    TempFile blank("lvdwave_kind_blank.vcd", " \n\t \n");
+    CHECK(detectWaveFile(blank.name()) == WaveFileFormat::Unknown);
+    CHECK(detectWaveFile("/no/such/file.vcd") == WaveFileFormat::Unknown);
+}
+
+TEST_CASE("texts with blanks are whole wherever the blocks read from the file end") {
+    // More than one block (1 MB) of long lines, so that some of them lie across its end
+    std::string text = kHeader;
+    const std::string filler(3000, 'x');
+    for (int i = 0; i < 800; ++i)
+        text += "#" + std::to_string(i) + "\ns" + std::to_string(i) + " " + filler + " end $\n";
+    REQUIRE(text.size() > 2u << 20);
+    const auto r = load(text);
+    REQUIRE(r.ok());
+    const Signal& s = r.value().signal(r.value().findSignal("tb.dut.state"));
+    REQUIRE(s.changeCount() == 800);
+    int wrong = 0;
+    for (std::size_t i = 0; i < 800; ++i)
+        wrong += s.text(i) != std::to_string(i) + " " + filler + " end";
+    CHECK(wrong == 0);
 }

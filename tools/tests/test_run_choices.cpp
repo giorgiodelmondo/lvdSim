@@ -281,3 +281,27 @@ TEST_CASE("many files are compiled with several commands") {
     }
     REQUIRE(all == c.files);
 }
+
+TEST_CASE("an empty word is left for vsim to complain about", "[choices]") {
+    const SimChoices c = simChoices({"", "work.t"});
+    CHECK(c.extra == Args{""});
+    CHECK(c.tops == Args{"t"});
+}
+
+TEST_CASE("compile choices: a library is needed, and every option has its word", "[choices]") {
+    CompileChoices c;
+    c.library.clear();
+    c.files = {"a.vhd", "b.v"};
+    CHECK(compileProblem(c) == "no library");
+    c.library = "work";
+    CHECK(compileProblem(c).empty());
+    c.vhdlStd = "02";
+    c.relaxed = c.checkSynthesis = c.psl = c.singleUnit = true;
+    const std::vector<ToolCommand> cmds = compileCommands(c);
+    REQUIRE(cmds.size() == 2);
+    CHECK(cmds[0].tool == "vcom");
+    CHECK(cmds[0].words ==
+          Args{"-work", "work", "-2002", "-explicit", "-check_synthesis", "-lvdpsl", "a.vhd"});
+    CHECK(cmds[1].tool == "vlog");
+    CHECK(cmds[1].words == Args{"-work", "work", "-mfcu", "b.v"});
+}

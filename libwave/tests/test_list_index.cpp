@@ -163,3 +163,32 @@ TEST_CASE("list rows: a longer dataset does not run ahead of the live run") {
     }
     REQUIRE(li.rowTime(li.rowCount() - 1) <= end);
 }
+
+TEST_CASE("list rows: before the first row, past the last one and without a store") {
+    WaveStore st;
+    const SignalId a = st.addSignal(kRootScope, "a", SignalKind::Logic, 1);
+    st.mutableSignal(a).appendLogic(10, "0");
+    st.mutableSignal(a).appendLogic(20, "1");
+    st.extendTimeRange(20);
+    const ListIndex li(st, {a});
+    REQUIRE(li.rowCount() == 2);
+    CHECK(li.rowAtOrBefore(9) == kNoIndex);
+    CHECK(li.rowTime(5) == 20); // the last row
+
+    ListOptions o;
+    o.trigger = ListTrigger::Strobe;
+    o.strobeStart = 5;
+    o.strobePeriod = 5;
+    const ListIndex strobe(st, {a}, o);
+    REQUIRE(strobe.rowCount() == 4); // 5 10 15 20
+    CHECK(strobe.rowAtOrBefore(4) == kNoIndex);
+    CHECK(strobe.rowAtOrBefore(12) == 1);
+    CHECK(strobe.rowAtOrBefore(999) == 3);
+}
+
+TEST_CASE("list rows: an index without a store stays empty") {
+    ListIndex li;
+    CHECK(li.update() == 0);
+    CHECK(li.rowCount() == 0);
+    CHECK(li.rowAtOrBefore(10) == kNoIndex);
+}

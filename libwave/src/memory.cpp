@@ -98,9 +98,10 @@ std::vector<MemoryInfo> findMemories(const WaveStore& store, std::size_t minWord
                 hi = std::max(hi, e.first);
             }
             // Sparse groups (names that only look like elements) are not memories.
-            const std::uint64_t span = static_cast<std::uint64_t>(hi - lo) + 1;
-            if (span > 2 * g.elems.size() + 16)
+            const std::uint64_t distance = static_cast<std::uint64_t>(hi) - static_cast<std::uint64_t>(lo);
+            if (distance >= 2 * g.elems.size() + 16)
                 continue;
+            const std::uint64_t span = distance + 1;
             MemoryInfo m;
             m.scope = sc;
             m.name = name;

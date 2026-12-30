@@ -86,6 +86,8 @@ public:
     int rowAtOrBefore(lvd::wave::Time t) const;
     QString cellText(int row, int column) const;
     QString headerText(int column) const;
+    /// A column path (see Column::path) without the top scope, as a header shows it.
+    static QString shortName(const std::string& storePath);
 
     /// Rows as text: a header line, then one line per row, fields separated by `sep` (tab for the clipboard).
     QString rowsText(const std::vector<int>& rows, QChar sep) const;

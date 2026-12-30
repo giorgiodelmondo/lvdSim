@@ -3,7 +3,10 @@
 #include <lvdwave/wave_space.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <limits>
+#include <memory>
 #include <random>
+#include <utility>
 #include <vector>
 
 using namespace lvd::wave;
@@ -276,4 +279,117 @@ TEST_CASE("wave space: names, datasets and time units") {
     CHECK(sp.endTimeOf("tb.y") == 0);
     CHECK(sp.removeDataset("ref"));
     CHECK(sp.findName("ref:y", err) == nullptr);
+}
+
+TEST_CASE("compare: reals within a tolerance, and reals that are no number") {
+    WaveStore st;
+    const SignalId a = st.addSignal(kRootScope, "a", SignalKind::Real, 1);
+    const SignalId b = st.addSignal(kRootScope, "b", SignalKind::Real, 1);
+    const SignalId s = st.addSignal(kRootScope, "s", SignalKind::String, 0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const auto& [x, y] : {std::pair{1.0, 1.0}, std::pair{1.0, 1.25}, std::pair{nan, nan},
+                               std::pair{nan, 1.0}, std::pair{1.0, nan}}) {
+        const Time t = st.signal(a).changeCount();
+        st.mutableSignal(a).appendReal(t, x);
+        st.mutableSignal(b).appendReal(t, y);
+    }
+    st.mutableSignal(s).appendText(0, "on");
+    st.mutableSignal(s).appendText(1, "On");
+    const auto equal = [&](std::size_t i, double tol) {
+        return sameValue(st.signal(a), i, st.signal(b), i, tol);
+    };
+    CHECK(equal(0, 0.0));
+    CHECK_FALSE(equal(1, 0.0));
+    CHECK(equal(1, 0.25));
+    CHECK(equal(2, 0.0));
+    CHECK_FALSE(equal(3, 1e9)); // no tolerance makes a number of it
+    CHECK_FALSE(equal(4, 1e9));
+    CHECK_FALSE(sameValue(st.signal(s), 0, st.signal(s), 1, 0.0));
+}
+
+TEST_CASE("compare: durations in every unit") {
+    CHECK(parseDuration("7 fs", -15) == Time{7});
+    CHECK(parseDuration("7 PS", -15) == Time{7000});
+    CHECK(parseDuration("7 ms", -6) == Time{7000});
+    CHECK(parseDuration("2 s", -3) == Time{2000});
+    CHECK(parseDuration("2 sec", -3) == Time{2000});
+    CHECK(parseDuration("400 ps", -9) == Time{0}); // to the nearest unit
+    CHECK(parseDuration("600 ps", -9) == Time{1});
+    CHECK_FALSE(parseDuration("ns", -15));
+    CHECK_FALSE(parseDuration("inf", -15));
+    CHECK_FALSE(parseDuration("nan", -15));
+    CHECK_FALSE(parseDuration("100000 s", -15)); // more than the time type holds
+}
+
+TEST_CASE("wave space: names that cannot be found say why") {
+    WaveSpace sp;
+    std::string err;
+    CHECK(sp.findName("x", err) == nullptr);
+    CHECK(err == "no waveform is loaded");
+    CHECK(sp.findPath("tb.x") == nullptr);
+    CHECK(sp.expandPattern("ref:/tb/*", true).empty());
+    CHECK(sp.endTime() == 0);
+    CHECK(sp.addDataset("ref", nullptr) == "no waveform");
+
+    auto st = std::make_shared<WaveStore>();
+    const ScopeId tb = st->addScope(kRootScope, "tb");
+    const ScopeId a = st->addScope(tb, "a"), b = st->addScope(tb, "b");
+    st->addSignal(a, "x[3:0]", SignalKind::Logic, 4);
+    st->addSignal(a, "x[7:4]", SignalKind::Logic, 4);
+    st->addSignal(b, "y", SignalKind::Logic, 1);
+    REQUIRE(sp.addDataset("ref", st).empty()); // without a current waveform any time unit will do
+    CHECK(sp.datasetShared("ref") == st);
+    CHECK(sp.datasetShared("nope") == nullptr);
+    CHECK_FALSE(sp.removeDataset("nope"));
+    CHECK(sp.findPath("ref:tb.nope") == nullptr);
+    CHECK(sp.findName("ref:", err) == nullptr);
+    CHECK(err == "empty signal name");
+    CHECK(sp.findName("nope:y", err) == nullptr);
+    CHECK(err == "no dataset named 'nope'");
+    CHECK(sp.findName("ref:/tb/*", err) == nullptr);
+    CHECK(err.find("wildcards") != std::string::npos);
+    CHECK(sp.findName("ref:/tb/a/x", err) == nullptr);
+    CHECK(err.find("ambiguous (tb.a.x[3:0], tb.a.x[7:4])") != std::string::npos);
+}
+
+TEST_CASE("wave space: a store in another time unit keeps aliases, every kind of value and the gaps") {
+    WaveStore src;
+    src.setTimescaleExponent(-12);
+    const ScopeId tb = src.addScope(kRootScope, "tb");
+    const SignalId v = src.addSignal(tb, "v[1:0]", SignalKind::Logic, 2);
+    const SignalId r = src.addSignal(tb, "r", SignalKind::Real, 1);
+    const SignalId s = src.addSignal(tb, "s", SignalKind::String, 0);
+    const SignalId c = src.addAlias(tb, "copy", v);
+    src.setDirection(c, PortDirection::In);
+    src.mutableSignal(v).appendLogic(1, "XZ");
+    src.mutableSignal(v).stopRecording(3);
+    src.mutableSignal(v).startRecording(5);
+    src.mutableSignal(v).appendLogic(5, "01");
+    src.mutableSignal(r).appendReal(2, -0.5);
+    src.mutableSignal(s).appendText(4, "idle");
+    src.extendTimeRange(9);
+
+    const auto fine = retimeStore(src, -15);
+    REQUIRE(fine.ok());
+    const WaveStore& f = fine.value();
+    CHECK(f.entry(c).aliasOf() == v);
+    CHECK(f.entry(c).direction() == PortDirection::In);
+    REQUIRE(f.signal(v).changeCount() == 2);
+    CHECK(f.signal(v).bits(0) == "XZ");
+    CHECK(f.signal(v).time(1) == 5000);
+    CHECK(f.signal(v).recordedAt(2000));
+    CHECK_FALSE(f.signal(v).recordedAt(4000));
+    CHECK(f.signal(v).recordedAt(5000));
+    CHECK(f.signal(r).time(0) == 2000);
+    CHECK(f.signal(r).real(0) == -0.5);
+    CHECK(f.signal(s).text(0) == "idle");
+    CHECK(f.endTime() == 9000);
+
+    CHECK(retimeStore(src, 7).error() == "time units too far apart");
+    WaveStore late;
+    late.setTimescaleExponent(0);
+    late.mutableSignal(late.addSignal(kRootScope, "x", SignalKind::Logic, 1)).appendLogic(1000000, "1");
+    late.extendTimeRange(1000000);
+    CHECK(retimeStore(late, -15).error() == "times do not fit the finer unit");
+    CHECK(retimeStore(late, -12).ok());
 }

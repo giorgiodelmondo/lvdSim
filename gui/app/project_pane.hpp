@@ -6,7 +6,9 @@
 #include <QVector>
 #include <QWidget>
 
+#include <compile_plan.hpp>
 #include <functional>
+#include <set>
 #include <utility>
 
 class QAction;
@@ -71,12 +73,14 @@ signals:
     void sourceRequested(const QString& file, int line);
     void simulateRequested(const QString& test);
     void regressionRequested(const QStringList& tests);
+    void problem(const QString& text); ///< why an analysis did not start
 
 private:
     void addFilesDialog();
     void removeSelected();
     void moveSelected(int delta);
     void compileSelected();
+    void compile(lvd::tools::build::Mode mode, const std::set<int>& files = {});
     void updateActions();
     void updateDiskBar();
     int selectedTestIndex() const;

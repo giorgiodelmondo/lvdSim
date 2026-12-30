@@ -38,8 +38,9 @@ projectLibraries(const proj::Project& p, const std::string& projectDir, const Co
         if (p.findLibrary(name) != nullptr)
             continue;
         std::error_code ec;
-        if (fs::is_directory(path, ec))
-            out.emplace_back(name, absolutePath(projectDir, path));
+        const std::string dir = absolutePath(projectDir, path);
+        if (fs::is_directory(dir, ec))
+            out.emplace_back(name, dir);
     }
     return out;
 }

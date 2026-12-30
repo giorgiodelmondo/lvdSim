@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QMatrix4x4>
 #include <QOffscreenSurface>
+#if QT_CONFIG(opengl)
+#include <QOpenGLContext>
+#endif
 
 #include <rhi/qrhi_platform.h>
 
@@ -599,6 +602,15 @@ void GpuWaveRenderer::render(QRhiCommandBuffer* cb, QRhiRenderTarget* target, co
 // ---------------------------------------------------------------------------------------------
 // Offscreen GPU context
 
+namespace {
+// OpenGL reads a BGRA texture back in RGBA byte order, so the target has that format there.
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+constexpr QRhiTexture::Format kOffscreenFormat = QRhiTexture::BGRA8;
+#else
+constexpr QRhiTexture::Format kOffscreenFormat = QRhiTexture::RGBA8;
+#endif
+}  // namespace
+
 std::unique_ptr<GpuOffscreen> GpuOffscreen::create(QString* error) {
     auto setError = [&](const QString& e) {
         if (error != nullptr) *error = e;
@@ -619,12 +631,29 @@ std::unique_ptr<GpuOffscreen> GpuOffscreen::create(QString* error) {
         setError(QStringLiteral("Metal is not available"));
         return nullptr;
     }
+#elif QT_CONFIG(opengl)
+    // QRhi prints warnings when there is no context: ask first, so that a machine without a display stays quiet.
+    if (QOpenGLContext probe; !probe.create()) {
+        setError(QStringLiteral("OpenGL is not available"));
+        return nullptr;
+    }
+    std::unique_ptr<QOffscreenSurface> fallback(QRhiGles2InitParams::newFallbackSurface());
+    QRhiGles2InitParams params;
+    params.fallbackSurface = fallback.get();
+    rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+    if (!rhi) {
+        setError(QStringLiteral("OpenGL is not available"));
+        return nullptr;
+    }
 #else
-    setError(QStringLiteral("headless GPU rendering is only set up for Direct3D 11 and Metal"));
+    setError(QStringLiteral("no headless GPU backend in this build of Qt"));
     return nullptr;
 #endif
 
     std::unique_ptr<GpuOffscreen> g(new GpuOffscreen);
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS) && QT_CONFIG(opengl)
+    g->surface_ = std::move(fallback);
+#endif
     g->rhi_ = std::move(rhi);
     return g;
 }
@@ -645,7 +674,7 @@ bool GpuOffscreen::ensureTarget(const QSize& size) {
     delete target_;
     delete texture_;
     target_ = nullptr;
-    texture_ = rhi_->newTexture(QRhiTexture::BGRA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource);
+    texture_ = rhi_->newTexture(kOffscreenFormat, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource);
     if (!texture_->create()) return false;
     target_ = rhi_->newTextureRenderTarget(QRhiTextureRenderTargetDescription(QRhiColorAttachment(texture_)));
     if (pass_ == nullptr) pass_ = target_->newCompatibleRenderPassDescriptor();
@@ -653,7 +682,7 @@ bool GpuOffscreen::ensureTarget(const QSize& size) {
     if (!target_->create()) return false;
     size_ = size;
 
-    if (!renderer_.isInitialized()) return renderer_.initialize(rhi_.get(), pass_, QRhiTexture::BGRA8);
+    if (!renderer_.isInitialized()) return renderer_.initialize(rhi_.get(), pass_, kOffscreenFormat);
     return true;
 }
 
@@ -671,9 +700,10 @@ QImage GpuOffscreen::render(const GpuFrame& frame) {
     rhi_->endOffscreenFrame();
 
     if (result.data.isEmpty()) return {};
+    constexpr bool rgba = kOffscreenFormat == QRhiTexture::RGBA8;
     QImage img(reinterpret_cast<const uchar*>(result.data.constData()), result.pixelSize.width(), result.pixelSize.height(),
-               QImage::Format_ARGB32_Premultiplied);
-    img = img.copy();
+               rgba ? QImage::Format_RGBA8888_Premultiplied : QImage::Format_ARGB32_Premultiplied);
+    img = rgba ? img.convertToFormat(QImage::Format_ARGB32_Premultiplied) : img.copy();
     // QImage::flipped replaced mirrored in Qt 6.9, which deprecates mirrored; Debian ships Qt 6.8.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     return rhi_->isYUpInFramebuffer() ? img.flipped(Qt::Vertical) : img;
