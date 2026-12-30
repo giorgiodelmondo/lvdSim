@@ -372,6 +372,10 @@ keys gets them at once, so `num()` after a `get` already includes its message. I
 a type different from that of the variable; two-state and four-state vectors of the same size and sign are the same type. Assignment patterns as argument of `put` need their
 type (`item_t'{1, 2}`). `wait (m.num() > 0)` is an error: use `get` or `peek`. A null semaphore or mailbox stops the simulation with a message.
 
+**Outputs of `always_comb` and `always_latch`.** The other processes see the values at the end of the procedure, not the ones assigned on the way: `x = 0; if (a) x = 1;` gives no event
+when `x` was already 1. Two procedures that read the outputs of each other therefore settle. The assignments of other procedures, `always @*` included, are events one by one, so `p = 1; p = 0;` in an
+`initial` triggers `@(posedge p)`.
+
 **Time zero.** The first value of a net, of a variable with a continuous assignment and of the outputs of `always_comb` is an event for the procedures that wait for it,
 so `always @(posedge clk)` runs at time zero when the net `clk` starts with 1. A net that stays `x` and a variable with a value in its declaration give no event. `always_comb`
 runs once, after the `initial` and `always` procedures have started. An edge of a computed expression (`@(posedge (a & b))`) is not seen at time zero.

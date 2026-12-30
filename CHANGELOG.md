@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- SystemVerilog: assignment patterns assigned to part of a packed array (`a[7:4] = '{default: b}`), and the formal arguments of a `` `define `` on several lines without `\`.
+
+### Fixed
+- SystemVerilog: two `always_comb` procedures that assign a default value first and read the outputs of each other ran forever ("limit of 10000 delta cycles reached"). The other
+  processes now see only the values at the end of an `always_comb` or `always_latch` procedure.
+- SystemVerilog: a member of a structure parameter in the index of a driven variable (`assign o[i + Cfg.N] = ...`) was taken for a value that can change, with the wrong error
+  that the variable has several sources.
+
+### Performance
+- Designs with large packed structures (thousands of bits) are simulated much faster: intermediate values no longer go through the garbage collector, and one member is replaced
+  without a copy of the whole structure.
+
 ## [0.7.1] - 2026-12-30
 
 ### Changed
