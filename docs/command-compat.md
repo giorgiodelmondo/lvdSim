@@ -31,7 +31,7 @@ visible, no optimisation step) are silent. The tables below call the first kind 
 | `LVDSIM_NVC_OPTS` | extra global nvc options, split at spaces, for example `-M 256m` when nvc stops with "memory exhausted while creating unit" (its hint names the nvc option `-M`, which is set here, not on `vcom`/`vsim`). Without `-M` here, lvdsim passes `-M 128m` (nvc's own default, 16 MB, is too small for Xilinx `unisim_VCOMP` and for elaborating medium designs). |
 | `LVDSIM_NVC_DLLDIR` | directory with the DLLs nvc needs, put in front of `PATH` (MSYS2: `C:/msys64/mingw64/bin`). Default for a packaged nvc: `nvc/bin`. |
 | `LVDSIM_TCL_DIR` | directory containing `lvdcompat.tcl`. Default: next to the tool, then the source tree. |
-| `LVDSIM_STD` | default VHDL standard `93`, `02`, `08` or `19` for `vcom`. Default `08`. `vsim` uses the standard the design was compiled with, unless this is set. |
+| `LVDSIM_STD` | default VHDL standard for `vcom`: `93`, `2000`, `2002`, `2008` or `2019` (also `1993`, `00`, `02`, `08`, `19`). Default `2008`. `87` is taken as `93` with a warning; any other value is an error of the commands that use it, a `vcom` with an edition option does not. `vsim` uses the standard the design was compiled with, unless this is set. |
 | `LVDSIM_STRICT` | if set, unsupported options are errors. |
 | `LVDSIM_INI` | lvdsim.ini to read and write. Default `./lvdsim.ini`. |
 
@@ -61,8 +61,9 @@ names the fix (`vlib work`), as other simulators do.
 | Option | Status |
 |--------|--------|
 | `-work lib`, `-work=lib`, `-L lib` | wrapped (`--work`, `--map`) |
-| `-93`, `-2002`, `-2008`, `-2019` | wrapped (`--std`); the last one wins |
-| `-87` | wrapped as `-93` with a warning |
+| `-93`, `-2000`, `-2002`, `-2008`, `-2019`, also `-1993`, `-00`, `-02`, `-08`, `-19` | wrapped (`--std`); the last one wins |
+| `-87`, `-1987` | wrapped as `-93` with a warning (none when a later option chooses another edition) |
+| any other number (`-1995`) | warning that lists the editions, ignored (error with `-strict`) |
 | `-f file` | wrapped: words of the file are inserted, `//` and `#` comments, quotes group, nests |
 | `-explicit` | wrapped (`--relaxed`: ambiguous operators resolve to the explicit declaration, needed by older Xilinx unisim files) |
 | `-check_synthesis` | wrapped (`--check-synthesis`): warnings about common synthesis mistakes such as an incomplete sensitivity list |
@@ -75,7 +76,9 @@ names the fix (`vlib work`), as other simulators do.
 | anything else | warning (error with `-strict`) |
 
 The default standard is VHDL-2008 (other simulators default to 2002; use `-2002` or `LVDSIM_STD=02`). `vsim` takes the standard
-from the first VHDL unit of the design; all VHDL units of a design must be compiled with the same one.
+from the first VHDL unit of the design. Units of 1993, 2000 and 2002 can use units compiled with the same or an older one of these three;
+otherwise all VHDL units of a design must be compiled with the same standard, so compile an older library again with `-2008` to use it
+from VHDL-2008.
 
 ### vlog
 

@@ -101,13 +101,45 @@ struct Parsed {
 };
 
 bool looksLikeOption(const std::string& a) {
-    return a.size() > 1 && a[0] == '-' && !std::isdigit(static_cast<unsigned char>(a[1]));
+    return a.size() > 1 && a[0] == '-';
 }
 
-// -93, -2008 and friends are options even though they start with a digit.
-bool isStdOption(const std::string& a) {
-    return a == "-87" || a == "-93" || a == "-2002" || a == "-2008" || a == "-2019";
+/// The spellings of the VHDL editions: options of vcom (with a dash) and values of LVDSIM_STD.
+struct Edition {
+    const char* spelling;
+    const char* nvc; ///< value of nvc's --std
+};
+
+const Edition* findEdition(const std::string& spelling) {
+    static const Edition t[] = {
+        {"87", "93"},
+        {"1987", "93"},
+        {"93", "93"},
+        {"1993", "93"},
+        {"00", "00"},
+        {"2000", "00"},
+        {"02", "02"},
+        {"2002", "02"},
+        {"08", "08"},
+        {"2008", "08"},
+        {"19", "19"},
+        {"2019", "19"},
+        // One digit: LVDSIM_STD only, there are no such options.
+        {"0", "00"},
+        {"2", "02"},
+        {"8", "08"},
+    };
+    for (const Edition& e : t)
+        if (spelling == e.spelling)
+            return &e;
+    return nullptr;
 }
+
+bool isVhdl87(const std::string& spelling) {
+    return spelling == "87" || spelling == "1987";
+}
+
+constexpr const char* kNoVhdl87 = "VHDL-87 is not available, using VHDL-93";
 
 const OptSpec* findSpec(const std::vector<OptSpec>& specs, const std::string& a) {
     for (const OptSpec& s : specs)
@@ -121,13 +153,14 @@ const OptSpec* findSpec(const std::vector<OptSpec>& specs, const std::string& a)
     return nullptr;
 }
 
-void unsupported(const std::string& what, const Context& ctx, bool strict, Plan& plan) {
+void unsupported(const std::string& what, const Context& ctx, bool strict, Plan& plan,
+                 const std::string& hint = {}) {
     const std::string msg = "(lvdsim) " + what + " is not supported";
     if (strict || ctx.strict) {
         if (plan.error.empty())
-            plan.error = msg + " (strict mode)";
+            plan.error = msg + " (strict mode)" + hint;
     } else {
-        plan.warnings.push_back(msg + " and is ignored");
+        plan.warnings.push_back(msg + " and is ignored" + hint);
     }
 }
 
@@ -158,7 +191,7 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
             continue;
         }
 
-        if (!plus && !looksLikeOption(a) && !isStdOption(a)) {
+        if (!plus && !looksLikeOption(a)) {
             out.positional.push_back(a);
             out.positionalAt.push_back(i);
             continue;
@@ -179,7 +212,13 @@ Parsed parseArgs(const std::vector<std::string>& in, const std::vector<OptSpec>&
             }
         }
         if (spec == nullptr) {
-            unsupported("option '" + a + "'", ctx, strict, plan);
+            // A number stands for a VHDL edition where there are such options (vcom).
+            const bool edition =
+                std::isdigit(static_cast<unsigned char>(a[1])) != 0 && findSpec(specs, "-93") != nullptr;
+            unsupported("option '" + a + "'", ctx, strict, plan,
+                        edition ? "; the VHDL editions are -87 (compiled as -93), -93, -2000, -2002, -2008 "
+                                  "and -2019"
+                                : "");
             continue;
         }
 
@@ -294,11 +333,18 @@ const std::vector<OptSpec>& vcomOptions() {
         {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
         {"-f", 1, Use::Handled, nullptr, "<file>  read more arguments from a file"},
         {"-l", 1, Use::Handled, nullptr, "<file>  also write everything that is printed to a file"},
-        {"-93", 0, Use::Handled, nullptr, "VHDL-1993"},
-        {"-2002", 0, Use::Handled, nullptr, "VHDL-2002"},
-        {"-2008", 0, Use::Handled, nullptr, "VHDL-2008 (the default)"},
-        {"-2019", 0, Use::Handled, nullptr, "VHDL-2019"},
-        {"-87", 0, Use::Handled, nullptr, "taken as -93, with a warning"},
+        {"-93", 0, Use::Handled, nullptr, "VHDL-1993 (also -1993)"},
+        {"-1993", 0, Use::Handled},
+        {"-2000", 0, Use::Handled, nullptr, "VHDL-2000 (also -00)"},
+        {"-00", 0, Use::Handled},
+        {"-2002", 0, Use::Handled, nullptr, "VHDL-2002 (also -02)"},
+        {"-02", 0, Use::Handled},
+        {"-2008", 0, Use::Handled, nullptr, "VHDL-2008 (also -08; the default)"},
+        {"-08", 0, Use::Handled},
+        {"-2019", 0, Use::Handled, nullptr, "VHDL-2019 (also -19)"},
+        {"-19", 0, Use::Handled},
+        {"-87", 0, Use::Handled, nullptr, "taken as -93, with a warning (also -1987)"},
+        {"-1987", 0, Use::Handled},
         // Ambiguous operators resolve in favour of the explicitly declared one, which nvc does when relaxed.
         {"-explicit", 0, Use::Handled, "--relaxed",
          "an explicit operator hides an implicit one (older FPGA models)"},
@@ -546,22 +592,31 @@ bool addLibraryArgs(const std::string& work, const std::vector<std::string>& oth
     return true;
 }
 
-std::string pickStandard(const Parsed& p, const Context& ctx, Plan& plan) {
-    std::string std = ctx.defaultStd;
-    for (const Option& o : p.options) {
-        if (o.name == "-87") {
-            plan.warnings.push_back("(lvdsim) VHDL-87 is not available, using VHDL-93");
-            std = "93";
-        } else if (o.name == "-93")
-            std = "93";
-        else if (o.name == "-2002")
-            std = "02";
-        else if (o.name == "-2008")
-            std = "08";
-        else if (o.name == "-2019")
-            std = "19";
+// What LVDSIM_STD says. Returns false (with plan.error set) if that is not an edition.
+bool takeDefaultStandard(const Context& ctx, Plan& plan, std::string& std) {
+    if (!ctx.stdError.empty()) {
+        plan.error = ctx.stdError;
+        return false;
     }
-    return std;
+    if (!ctx.stdWarning.empty())
+        plan.warnings.push_back("(lvdsim) " + ctx.stdWarning);
+    std = ctx.defaultStd;
+    return true;
+}
+
+// The edition for vcom: the last option wins, without one LVDSIM_STD decides. Returns false (with plan.error
+// set) if there is none.
+bool pickStandard(const Parsed& p, const Context& ctx, Plan& plan, std::string& std) {
+    std::string chosen;
+    for (const Option& o : p.options)
+        if (findEdition(o.name.substr(1)) != nullptr)
+            chosen = o.name.substr(1);
+    if (chosen.empty())
+        return takeDefaultStandard(ctx, plan, std);
+    if (isVhdl87(chosen))
+        plan.warnings.push_back(std::string("(lvdsim) ") + kNoVhdl87);
+    std = findEdition(chosen)->nvc;
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -639,6 +694,20 @@ bool mentionsTranscriptFile(const std::string& script, const Context& ctx, std::
 }
 
 } // namespace
+
+void setDefaultStandard(Context& ctx, const std::string& value) {
+    ctx.stdIsSet = true;
+    ctx.stdWarning.clear();
+    ctx.stdError.clear();
+    if (const Edition* e = findEdition(value)) {
+        ctx.defaultStd = e->nvc;
+        if (isVhdl87(value))
+            ctx.stdWarning = "LVDSIM_STD=" + value + ": " + kNoVhdl87;
+    } else {
+        ctx.stdError = "the environment variable LVDSIM_STD is '" + value +
+                       "', which is not a VHDL edition; use 93, 2000, 2002, 2008 or 2019 (87 is taken as 93)";
+    }
+}
 
 void addScripts(const std::vector<std::string>& doArgs, const Context& ctx, Plan& plan,
                 std::vector<std::string>& scripts, bool gui) {
@@ -1105,9 +1174,12 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx) {
     noteCompileCoverage(p, plan);
     noteTimingChecks(p, plan);
 
+    std::string std;
+    if (!pickStandard(p, ctx, plan, std))
+        return plan;
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
-    call.args.push_back("--std=" + pickStandard(p, ctx, plan));
+    call.args.push_back("--std=" + std);
     if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args))
         return plan;
     call.args.push_back("-a");
@@ -1306,8 +1378,12 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
     // Without --std nvc elaborates with the standard the design was analysed with (vcom -93 ...).
-    if (ctx.stdIsSet)
-        call.args.push_back("--std=" + ctx.defaultStd);
+    if (ctx.stdIsSet) {
+        std::string std;
+        if (!takeDefaultStandard(ctx, plan, std))
+            return plan;
+        call.args.push_back("--std=" + std);
+    }
     if (!addLibraryArgs(lib, p.allValues("-L"), ctx, plan, call.args))
         return plan;
 

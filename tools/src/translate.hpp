@@ -23,8 +23,10 @@ struct Context {
     std::string compatTcl;                  ///< path of tcl/compat/lvdcompat.tcl, empty if not found
     std::string toolExe;                    ///< lvdsim-cli, for vcom, vlog and vsim in scripts; empty: none
     std::string tempDir = ".";              ///< where temporary scripts are written
-    std::string defaultStd = "08";          ///< VHDL standard used when no -93/-2002/-2008/-2019 is given
+    std::string defaultStd = "08";          ///< VHDL standard without an edition option (93, 00, 02, 08, 19)
     bool stdIsSet = false;                  ///< defaultStd was chosen by the user (LVDSIM_STD)
+    std::string stdWarning;                 ///< what to say when defaultStd is used (LVDSIM_STD=87)
+    std::string stdError;                   ///< LVDSIM_STD is not an edition: commands that need it fail
     bool strict = false;                    ///< unsupported options are errors instead of warnings
     std::string guiWaveFile;                ///< set by the GUI: live waveform stream nvc should write
 };
@@ -37,6 +39,9 @@ struct TempFile {
     std::string path;
     std::string contents;
 };
+
+/// Takes the value of LVDSIM_STD, in any spelling (93, 1993, 08, 2008 ...), as the default standard.
+void setDefaultStandard(Context& ctx, const std::string& value);
 
 /// What to do for one tool invocation. The planner never executes anything.
 struct Plan {
@@ -87,7 +92,7 @@ Plan planVmap(std::vector<std::string> args, const Context& ctx);
 Plan planVdir(std::vector<std::string> args, const Context& ctx);
 /// vdel [-lib lib] -all: deletes a library directory.
 Plan planVdel(std::vector<std::string> args, const Context& ctx);
-/// vcom [-work lib] [-93|-2002|-2008|-2019] [-L lib] [-f file] files...
+/// vcom [-work lib] [-93|-2000|-2002|-2008|-2019] [-L lib] [-f file] files...
 Plan planVcom(std::vector<std::string> args, const Context& ctx);
 /// vlog [-work lib] [-sv] [+define+X=1] [+incdir+dir] [-L lib] [-f file] files...
 Plan planVlog(std::vector<std::string> args, const Context& ctx);

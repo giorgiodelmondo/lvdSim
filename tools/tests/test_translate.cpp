@@ -141,6 +141,89 @@ TEST_CASE("vcom standard selection") {
     REQUIRE(planVcom({"a.vhd"}, c).calls[0].args[0] == "--std=02");
 }
 
+TEST_CASE("vcom takes the VHDL editions in every obvious spelling") {
+    const std::vector<std::pair<const char*, const char*>> spellings = {
+        {"-1993", "--std=93"}, {"-2000", "--std=00"}, {"-00", "--std=00"},
+        {"-02", "--std=02"},   {"-08", "--std=08"},   {"-19", "--std=19"}};
+    for (const auto& [option, expected] : spellings) {
+        INFO(option);
+        const auto p = planVcom({option, "a.vhd"}, makeCtx());
+        REQUIRE(p.ok());
+        CHECK(p.warnings.empty());
+        CHECK(p.calls[0].args == Args{expected, "--work=work:work", "-a", "a.vhd"});
+    }
+    const auto old = planVcom({"-1987", "a.vhd"}, makeCtx());
+    CHECK(old.calls[0].args[0] == "--std=93");
+    REQUIRE(old.warnings.size() == 1);
+    CHECK(old.warnings[0].find("VHDL-87") != std::string::npos);
+
+    // the last one wins, and only that one is worth a warning
+    const auto last = planVcom({"-1987", "-1993", "-2000", "-08", "a.vhd"}, makeCtx());
+    CHECK(last.calls[0].args[0] == "--std=08");
+    CHECK(last.warnings.empty());
+    CHECK(planVcom({"-08", "a.vhd", "-2000"}, makeCtx()).calls[0].args[0] == "--std=00");
+}
+
+TEST_CASE("a number that is not a VHDL edition is named together with the editions") {
+    for (const char* option : {"-1995", "-1", "-2005"}) {
+        INFO(option);
+        const auto p = planVcom({"-93", option, "a.vhd"}, makeCtx());
+        REQUIRE(p.ok());
+        CHECK(p.calls[0].args == Args{"--std=93", "--work=work:work", "-a", "a.vhd"});
+        REQUIRE(p.warnings.size() == 1);
+        CHECK(p.warnings[0].find(std::string("'") + option + "'") != std::string::npos);
+        CHECK(p.warnings[0].find("-93, -2000, -2002, -2008 and -2019") != std::string::npos);
+        const auto strict = planVcom({"-strict", option, "a.vhd"}, makeCtx());
+        CHECK_FALSE(strict.ok());
+        CHECK(strict.error.find("-2019") != std::string::npos);
+    }
+    // the other tools have no editions: an option like any other
+    for (const auto& p :
+         {planVlog({"-1995", "a.v"}, makeCtx()), planVsim({"-c", "-1993", "top"}, makeCtx())}) {
+        REQUIRE(p.ok());
+        REQUIRE(p.warnings.size() == 1);
+        CHECK(p.warnings[0].find("editions") == std::string::npos);
+    }
+}
+
+TEST_CASE("LVDSIM_STD: every spelling, VHDL-87 and values that are not an edition") {
+    const std::vector<std::pair<const char*, const char*>> spellings = {
+        {"93", "93"}, {"1993", "93"}, {"2000", "00"}, {"02", "02"},
+        {"8", "08"},  {"2008", "08"}, {"19", "19"}};
+    for (const auto& [value, expected] : spellings) {
+        INFO(value);
+        Context c = makeCtx();
+        setDefaultStandard(c, value);
+        CHECK(c.defaultStd == expected);
+        for (const auto& p : {planVcom({"a.vhd"}, c), planVsim({"-c", "top"}, c)}) {
+            REQUIRE(p.ok());
+            CHECK(p.warnings.empty());
+            CHECK(p.calls[0].args[0] == std::string("--std=") + expected);
+        }
+    }
+
+    Context old = makeCtx();
+    setDefaultStandard(old, "87");
+    for (const auto& p : {planVcom({"a.vhd"}, old), planVsim({"-c", "top"}, old)}) {
+        REQUIRE(p.ok());
+        CHECK(p.calls[0].args[0] == "--std=93");
+        REQUIRE(p.warnings.size() == 1);
+        CHECK(p.warnings[0].find("LVDSIM_STD=87") != std::string::npos);
+    }
+    CHECK(planVcom({"-2008", "a.vhd"}, old).warnings.empty()); // not used
+
+    Context bad = makeCtx();
+    setDefaultStandard(bad, "2005");
+    for (const auto& p : {planVcom({"a.vhd"}, bad), planVsim({"-c", "top"}, bad)}) {
+        REQUIRE_FALSE(p.ok());
+        CHECK(p.calls.empty());
+        CHECK(p.error.find("LVDSIM_STD is '2005'") != std::string::npos);
+        CHECK(p.error.find("2019") != std::string::npos);
+    }
+    CHECK(planVcom({"-2008", "a.vhd"}, bad).ok());
+    CHECK(planVlog({"a.v"}, bad).ok());
+}
+
 TEST_CASE("vcom libraries: -work, -work=, mappings and -L") {
     SECTION("directory named like the library") {
         auto p = planVcom({"-work", "mylib", "a.vhd"}, makeCtx({"mylib"}));

@@ -798,6 +798,65 @@ TEST_CASE("vsim uses the VHDL standard the design was compiled with") {
     }
 }
 
+TEST_CASE("vcom takes the VHDL editions in every obvious spelling and names the valid ones") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    // Protected types came with the edition 2000.
+    sb.write("p.vhd", "package p is\n  type c is protected\n    procedure inc;\n  end protected;\nend;\n");
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    const std::vector<std::string> batch = {"-c", "-do", "run 100 ns; puts \"cnt=[examine /cnt]\"; quit -f",
+                                            "t"};
+    for (const char* std : {"-1987", "-1993", "-2000", "-00", "-02", "-08", "-19"}) {
+        INFO(std);
+        const auto com = sb.run("vcom", {std, "t.vhd"});
+        INFO(com.output);
+        REQUIRE(com.exitCode == 0);
+        CHECK((com.output.find("VHDL-87 is not available") != std::string::npos) ==
+              (std::string(std) == "-1987"));
+        const auto sim = sb.run("vsim", batch);
+        INFO(sim.output);
+        CHECK(sim.exitCode == 0);
+        CHECK(sim.output.find("cnt=10") != std::string::npos);
+    }
+    CHECK(sb.run("vcom", {"-1993", "p.vhd"}).exitCode != 0);
+    CHECK(sb.run("vcom", {"-1993", "-2000", "p.vhd"}).exitCode == 0);
+    CHECK(sb.run("vcom", {"-2000", "-1993", "p.vhd"}).exitCode != 0); // the last one wins
+
+    auto r = sb.run("vcom", {"-1995", "t.vhd"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("option '-1995' is not supported and is ignored; the VHDL editions are") !=
+          std::string::npos);
+    CHECK(sb.run("vcom", {"-strict", "-1995", "t.vhd"}).exitCode == 1);
+}
+
+TEST_CASE("LVDSIM_STD for vcom and vsim") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("t.vhd", kCounter);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    const std::vector<std::string> batch = {"-c", "-do", "run 100 ns; puts \"cnt=[examine /cnt]\"; quit -f",
+                                            "t"};
+    for (const char* value : {"87", "1993", "2000", "08"}) {
+        INFO(value);
+        for (const auto& r : {sb.run("vcom", {"t.vhd"}, {{"LVDSIM_STD", value}}),
+                              sb.run("vsim", batch, {{"LVDSIM_STD", value}})}) {
+            INFO(r.output);
+            CHECK(r.exitCode == 0);
+            CHECK((r.output.find("LVDSIM_STD=87: VHDL-87 is not available") != std::string::npos) ==
+                  (std::string(value) == "87"));
+        }
+    }
+    for (const auto& r : {sb.run("vcom", {"t.vhd"}, {{"LVDSIM_STD", "2005"}}),
+                          sb.run("vsim", batch, {{"LVDSIM_STD", "2005"}})}) {
+        INFO(r.output);
+        CHECK(r.exitCode == 1);
+        CHECK(r.output.find("LVDSIM_STD is '2005', which is not a VHDL edition") != std::string::npos);
+    }
+    CHECK(sb.run("vcom", {"-2008", "t.vhd"}, {{"LVDSIM_STD", "2005"}}).exitCode == 0);
+}
+
 TEST_CASE("Verilog goes through vlog") {
     Sandbox sb;
     REQUIRE_NVC(sb);
