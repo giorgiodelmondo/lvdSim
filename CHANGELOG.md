@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 - Verilog: an index wider than 64 bits gave `x` for a valid element, and a part select written in the opposite direction to the declaration (`r[0:3]` for `reg [3:0] r`) read and wrote the wrong
   bits. It now selects nothing and gives a warning.
 - VHDL: an attribute with a dimension that a constant array does not have (`v'length(2)`) crashed the compiler, and a `/*` comment without an end silently hid the rest of the file. Both are errors.
+- Verilog: a parameter name that the module does not have (`m #(.wrong(1)) u (...)`) was ignored without a message and is an error. So are integer operators such as `<<=` with real operands, delays in
+  `final` procedures, packed unions with members of different sizes and a time precision larger than the time unit. A generate loop over a variable that is not a `genvar` and `$clog2` without arguments crashed. A generate loop that never advances is an error, it used all
+  the memory.
 - `nvc --syntax` crashed for Verilog files; `nvc --dump` stopped with an error for some designs.
 - Windows, projects: a source saved within the same second as before and with the same length was not analysed again, so the old design was simulated.
 - Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
