@@ -14,7 +14,9 @@ QString programVersion() {
 QString nvcVersionLine(const QString& output) {
     const QStringList lines = output.split(QLatin1Char('\n'));
     for (const QString& l : lines)
-        if (const QString t = l.trimmed(); t.startsWith(QLatin1String("nvc "), Qt::CaseInsensitive))
+        if (const QString t = l.trimmed();
+            t.startsWith(QLatin1String("lvdsim-kernel ")) ||
+            t.startsWith(QLatin1String("nvc "), Qt::CaseInsensitive)) // other builds
             return t;
     return {};
 }

@@ -31,8 +31,9 @@ class TestHelpAbout : public QObject {
     Q_OBJECT
 private slots:
     void theVersionLineOfNvc() {
-        QCOMPARE(nvcVersionLine("nvc 2.0-lvdsim (abc) (Using LLVM 23)\r\nCopyright (C) x\r\n"),
-                 QString("nvc 2.0-lvdsim (abc) (Using LLVM 23)"));
+        QCOMPARE(nvcVersionLine("lvdsim-kernel 0.7.1 (based on NVC 1.24-devel) (abc)\r\nCopyright (C) x\r\n"),
+                 QString("lvdsim-kernel 0.7.1 (based on NVC 1.24-devel) (abc)"));
+        QCOMPARE(nvcVersionLine("nvc 2.0-lvdsim (abc)\nCopyright (C) x\n"), QString("nvc 2.0-lvdsim (abc)"));
         QVERIFY(nvcVersionLine("something else\n").isEmpty());
         QVERIFY(nvcVersionLine({}).isEmpty());
     }
@@ -85,7 +86,7 @@ private slots:
         AboutDialog* a = w.showAbout();
         QVERIFY(!a->nvcVersionKnown()); // asked in the background
         QTRY_VERIFY_WITH_TIMEOUT(a->nvcVersionKnown(), 15000);
-        QVERIFY2(a->nvcLabel()->text().startsWith("nvc "), qPrintable(a->nvcLabel()->text()));
+        QVERIFY2(a->nvcLabel()->text().startsWith("lvdsim-kernel "), qPrintable(a->nvcLabel()->text()));
         QVERIFY(!a->nvcLabel()->text().contains("Copyright")); // the version line only
         const QString text = a->text();
         for (const QString& s : {programVersion(), QString(qVersion()), QString("GPL-3.0-or-later"),
@@ -115,7 +116,8 @@ private slots:
         for (const char* n : {"helpTutorial", "helpCommands", "helpAbout", "helpAboutQt"})
             QVERIFY2(w.findChild<QAction*>(n) != nullptr, n);
         QVERIFY(w.findChild<QAction*>("helpAbout")->isEnabled());
-        // Exit has a key of the keyboard: the standard key is a media key named "Exit" where there is no other.
+        // Exit has a key of the keyboard: the standard key is a media key named "Exit" where there is no
+        // other.
         const QList<QAction*> file = w.menuBar()->actions().first()->menu()->actions();
         QCOMPARE(file.last()->shortcut(), QKeySequence("Ctrl+Q"));
         QAction* tutorial = w.findChild<QAction*>("helpTutorial");

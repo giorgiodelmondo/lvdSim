@@ -1191,7 +1191,7 @@ Without `-do` you get the interactive Tcl shell of the kernel; type `help` for i
 ```
 $ vsim -c work.tb_mixed
 
-nvc 2.0-lvdsim (...) (Using LLVM 23.1.5)
+lvdsim-kernel 0.7.1 (based on NVC 1.24-devel) (...) (Using LLVM 23.1.5)
 ...
 Type help for a list of supported commands.
 

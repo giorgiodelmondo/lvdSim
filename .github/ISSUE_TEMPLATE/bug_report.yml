@@ -54,7 +54,7 @@ body:
     attributes:
       label: NVC version
       description: Output of `nvc --version` for the nvc that lvdsim runs (the one in the package, or the one set with LVDSIM_NVC).
-      placeholder: "nvc 1.24-devel (...)"
+      placeholder: "lvdsim-kernel 0.7.1 (based on NVC 1.24-devel) (...)"
     validations:
       required: true
   - type: textarea

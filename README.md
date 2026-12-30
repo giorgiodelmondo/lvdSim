@@ -113,7 +113,7 @@ Questions and ideas are welcome in the [discussions](https://github.com/giorgiod
 
 > lvdsim stands on **[NVC](https://github.com/nickg/nvc)**, the VHDL compiler and simulator by **Nick Gasson** and contributors. Without it this project would not exist.
 
-The simulator inside is [our fork](https://github.com/giorgiodelmondo/nvc/tree/lvdsim), version 2.0-lvdsim, with more than 350 sets of changes on top of NVC 1.24-devel: the live waveform stream, the debugger, much wider Verilog and
+The simulator inside is [our fork](https://github.com/giorgiodelmondo/nvc/tree/lvdsim), `lvdsim-kernel`, with more than 350 sets of changes on top of NVC 1.24-devel: the live waveform stream, the debugger, much wider Verilog and
 SystemVerilog support, SDF and `specify` timing. **An unmodified NVC does not work in its place**; the packages contain the right one, and it always runs as a separate process.
 
 Every change is described in [`kernel/PATCHES.md`](kernel/PATCHES.md), and fixes useful to all NVC users are prepared as

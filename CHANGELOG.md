@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (while the major version is 0, minor versions may change behaviour).
 
+## [Unreleased]
+
+### Changed
+- **The simulator inside now calls itself `lvdsim-kernel 0.7.1 (based on NVC 1.24-devel)`** (`nvc 2.0-lvdsim` before, which could be taken for a later version of NVC). It has the
+  version number of lvdsim. The program is still called `nvc`; `TOOL_VERSION` in VHDL is `1.24-lvdsim-0.7.1`.
+- **SystemVerilog: a variable with a constant initial value in a static task, function or block is initialised only once**, as the standard says (`int n = 0;` inside a loop or a
+  task keeps its value). It was initialised each time before. `vlog` warns about these variables; write `automatic` or `static` to say which one is meant.
+- `export "DPI-C"` is a warning in place of an error, so designs that export functions to C can be simulated (C code cannot call them).
+
+### Added
+- SystemVerilog: assignment patterns as port connections (`.cfg('{default: 0})`), the operators `->` and `<->` in expressions and assertions, parameters declared in a block.
+
+### Fixed
+- VHDL: a parameter or the result of a function kept the bounds of the value it was given instead of those of its subtype, which stopped correct designs with an index error.
+- Verilog macros: arguments whose name starts with an underscore were not replaced after an operator (`!__rst_n`); strings with escaped quotes or on several lines as arguments.
+- Verilog: two `assign` or `always` in one macro were reported as several sources of a variable.
+- `vlog` can compile a set of files again after a change in a package when a module is used before the file that contains it; it stopped with "needs to be reanalysed".
+- Vectors whose width is an unsigned parameter with the value zero no longer give wrong errors about variables with several drivers.
+
 ## [0.7.0] - 2026-12-30
 
 Libraries compiled with an older version must be compiled again.
