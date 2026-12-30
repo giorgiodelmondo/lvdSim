@@ -2013,7 +2013,14 @@ namespace eval ::lvd {
     # in front, as for log and add wave. What finds something as it is written stays.
     proc findPattern {what pattern} {
         if {[string trim $pattern /] in [list {} [topLevel]]} { return $pattern }
-        foreach form [list $pattern {*}[kernelPatterns $pattern]] {
+        set forms [list $pattern {*}[kernelPatterns $pattern]]
+        # The kernel may find names for a pattern with the top level in front, but gives them without it: the
+        # depth of the pattern counts, so the form without comes first unless an instance has the same name.
+        set first [lindex [split [string trimleft $pattern /] /] 0]
+        if {[string equal -nocase $first [topLevel]] && ![dict exists [instances] "/[string tolower $first]/"]} {
+            set forms [lreverse $forms]
+        }
+        foreach form $forms {
             if {[llength [findNames $what $form]] > 0} { return $form }
         }
         return $pattern

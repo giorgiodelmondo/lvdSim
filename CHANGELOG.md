@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
   version number of lvdsim. The program is still called `nvc`; `TOOL_VERSION` in VHDL is `1.24-lvdsim-0.7.1`.
 - **SystemVerilog: a variable with a constant initial value in a static task, function or block is initialised only once**, as the standard says (`int n = 0;` inside a loop or a
   task keeps its value). It was initialised each time before. `vlog` warns about these variables; write `automatic` or `static` to say which one is meant.
+- Libraries compiled with an older version must be compiled again.
 - `export "DPI-C"` is a warning in place of an error, so designs that export functions to C can be simulated (C code cannot call them).
 
 ### Added
@@ -20,6 +21,8 @@ All notable changes to this project are documented here. The format follows
   `integer` and `string` with fixed values were accepted.
 - SystemVerilog: a warning when an integer is assigned to a variable of an enumerated type without a cast, and errors for unknown values in two-state enumerations and for real
   values used as an index or with `posedge`/`negedge`.
+- Verilog: `disable` of a task and of a block inside another (`disable a.b`), the `$skew` timing check (`$timeskew`, `$fullskew` and `$nochange` are accepted with a warning and not checked),
+  a delay after the name of a type in a net declaration (`wire byte_t #2 w`), and `let` declarations imported from a package.
 - `examine`, `force`, `noforce`, `deposit`, `describe`, `when` and `find` take names with the top level in front (`examine /tb/dut/x`), as `add wave` and `log` do and as the
   window shows them, and names without the first slash. They accepted only `/dut/x`.
 
@@ -35,6 +38,14 @@ All notable changes to this project are documented here. The format follows
 - VHDL-2019 `std.env`: time records after 2038 and before 1970, and subtracting seconds from a record, gave wrong dates or microseconds. On Windows `gmtime` of a record could be wrong by an hour.
 - SystemVerilog: arrays can be operands of a concatenation for an array of fixed size (`fixed = {a, b, 4}`), `q = {q, {}}` no longer adds an element, and `'{real: 2.5}` gives the right value.
 - SDF files with a `WAVEFORM` entry are accepted.
+- SDF: `WIDTH`, `PERIOD` and `SKEW` limits are applied to `$width`, `$period` and `$skew` in Verilog modules, and `SKEW` to VHDL cells.
+- Wildcards: `x*` did not find a signal called just `x` (`find`, the signals chosen for a waveform file, coverage exclusion files).
+- `force` and `deposit`: a number too large for the type of the signal is an error, it was silently changed to another value.
+- `--cover=threshold-N` and `ignore-arrays-from-N` can be followed by other options.
+- SystemVerilog: `disable` of a named `fork` stops all its processes. After `join_any` the others continued, so the usual time limit `fork : t ... join_any disable t;` did not work.
+- Verilog: an index wider than 64 bits gave `x` for a valid element, and a part select written in the opposite direction to the declaration (`r[0:3]` for `reg [3:0] r`) read and wrote the wrong
+  bits. It now selects nothing and gives a warning.
+- VHDL: an attribute with a dimension that a constant array does not have (`v'length(2)`) crashed the compiler, and a `/*` comment without an end silently hid the rest of the file. Both are errors.
 - `nvc --syntax` crashed for Verilog files; `nvc --dump` stopped with an error for some designs.
 - Windows, projects: a source saved within the same second as before and with the same length was not analysed again, so the old design was simulated.
 - Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
