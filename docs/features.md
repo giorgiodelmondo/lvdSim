@@ -62,7 +62,7 @@ Everything lvdsim does, in detail, and what does not work yet. The short version
 
 ## Status and limitations
 
-lvdsim is at version 0.7.0. What does not work yet:
+lvdsim is at version 0.7.1. What does not work yet:
 
 - **Platforms**: Windows and Linux
 - **No sandbox**: a design or a `.do` script runs with your rights and can read and write files and start programs. Run only those you trust.

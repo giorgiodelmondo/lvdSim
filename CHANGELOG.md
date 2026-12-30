@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
 ### Changed
 - **The simulator inside now calls itself `lvdsim-kernel 0.7.1 (based on NVC 1.24-devel)`** (`nvc 2.0-lvdsim` before, which could be taken for a later version of NVC). It has the
   version number of lvdsim. The program is still called `nvc`; `TOOL_VERSION` in VHDL is `1.24-lvdsim-0.7.1`.
