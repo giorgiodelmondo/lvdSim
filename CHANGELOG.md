@@ -32,6 +32,10 @@ All notable changes to this project are documented here. The format follows
 - `vcom` and `vlog` report an error for many damaged or incomplete sources that made them crash or run for ever, for example parameters or macros that depend on themselves.
 - VHDL: an alias of a package inside another package and an overloaded function without arguments named with its package (`work.pack.f`) crashed `vcom`.
 - VHDL-2019: `'value` of records and arrays with quoted strings, and arrays of arrays; values that are too long or out of range are an error.
+- VHDL-2019 `std.env`: time records after 2038 and before 1970, and subtracting seconds from a record, gave wrong dates or microseconds. On Windows `gmtime` of a record could be wrong by an hour.
+- SystemVerilog: arrays can be operands of a concatenation for an array of fixed size (`fixed = {a, b, 4}`), `q = {q, {}}` no longer adds an element, and `'{real: 2.5}` gives the right value.
+- SDF files with a `WAVEFORM` entry are accepted.
+- `nvc --syntax` crashed for Verilog files; `nvc --dump` stopped with an error for some designs.
 - Windows, projects: a source saved within the same second as before and with the same length was not analysed again, so the old design was simulated.
 - Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
 - `lvdsim-gui --screenshot` with `--transcript` writes the transcript also when a step fails, so the reason can be read.
