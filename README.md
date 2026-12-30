@@ -10,7 +10,7 @@ An open-source simulator for VHDL, Verilog and SystemVerilog, with a waveform th
 [![CI](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml/badge.svg)](https://github.com/giorgiodelmondo/lvdSim/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/giorgiodelmondo/lvdSim)](https://github.com/giorgiodelmondo/lvdSim/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-blue)
-[![Test coverage](https://img.shields.io/badge/coverage-98%25%20lvdsim%20%7C%2094%25%20kernel-brightgreen)](docs/test-coverage.md)
+[![Test coverage](https://img.shields.io/badge/coverage-98%25%20lvdsim%20%7C%2095%25%20kernel-brightgreen)](docs/test-coverage.md)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-green)](#licence)
 
 [**Download**](https://github.com/giorgiodelmondo/lvdSim/releases/latest) ·
@@ -96,7 +96,7 @@ The [tutorial](docs/tutorial.md) goes on from here, and there are more [examples
 
 ## Is it for you?
 
-lvdsim is young (version 0.6) and we prefer to tell you now rather than after the download.
+lvdsim is young (version 0.7) and we prefer to tell you now rather than after the download.
 
 | Works well | Partly | Not yet |
 |---|---|---|
@@ -151,7 +151,7 @@ cmake --build --preset linux-release -j"$(nproc)"
 
 The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Qt), `gui` (Qt 6 Widgets), `tools` (the commands), `tcl` (the command layer) and `kernel`.
 
-**Tests.** 687 tests run 98 % of the lines of our code, and 2097 regression tests plus 1314 unit checks run 94 % of those of the simulation kernel
+**Tests.** 687 tests run 98 % of the lines of our code, and 2106 regression tests plus 1317 unit checks run 95 % of those of the simulation kernel
 ([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).
 
 **Documentation:**

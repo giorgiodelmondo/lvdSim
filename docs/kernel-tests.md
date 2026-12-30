@@ -69,15 +69,17 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `145319194` (2026-12-30, change sets 389 to 410, version 0.7.1)
+### Commit `83de2ff6c` (2026-12-30, change sets 389 to 415, version 0.7.1)
 
-Checks on open-source designs and more tests; 2097 entries in `testlist.txt`. They run 94.3 % of the lines of the kernel, see [test coverage](test-coverage.md).
+Checks on open-source designs and more tests; 2106 entries in `testlist.txt`. They run 94.8 % of the lines of the kernel, see [test coverage](test-coverage.md).
 
 | | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
 |---|---|---|---|
-| regress | 1938 ok, 159 skipped (`disabled on windows`), 0 failed | 2097 ok, 0 failed | 2097 ok, 0 failed |
-| regress with `NVC_IDLE_SKIP=2` | 1938 ok, 159 skipped, 0 failed | not run | not run |
-| unit tests | not run (no fork support) | 1314 checks, 0 failures | run with the same command, 0 failures |
+| regress | 1941 ok, 165 skipped (`disabled on windows`), 0 failed | 2106 ok, 0 failed | 2106 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1941 ok, 165 skipped, 0 failed | not run | not run |
+| unit tests | not run (no fork support) | 1317 checks, 0 failures | run with the same command, 0 failures |
+
+The expected output of `syntax9` was corrected for builds without `--enable-debug` after this run, in `85beedd1f`.
 
 lvdsim against this kernel: 670 tests on Windows and 687 on Linux, 0 failed, 1 skipped on each.
 

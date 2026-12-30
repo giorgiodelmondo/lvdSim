@@ -51,17 +51,23 @@ All notable changes to this project are documented here. The format follows
 - Verilog: a parameter name that the module does not have (`m #(.wrong(1)) u (...)`) was ignored without a message and is an error. So are integer operators such as `<<=` with real operands, delays in
   `final` procedures, packed unions with members of different sizes and a time precision larger than the time unit. A generate loop over a variable that is not a `genvar` and `$clog2` without arguments crashed. A generate loop that never advances is an error, it used all
   the memory.
-- `nvc --syntax` crashed for Verilog files; `nvc --dump` stopped with an error for some designs.
+- `nvc --syntax` crashed for Verilog files; `nvc --dump` stopped with an error for some designs, and printed source that was not valid or not complete for others.
 - Windows, projects: a source saved within the same second as before and with the same length was not analysed again, so the old design was simulated.
 - Expressions in the wave window: numbers that are too large in an unusual base (`12#...#`) are an error, they gave a wrong value.
 - `lvdsim-gui --screenshot` with `--transcript` writes the transcript also when a step fails, so the reason can be read.
 - Vectors whose width is an unsigned parameter with the value zero no longer give wrong errors about variables with several drivers.
 - **VHDL: wrong values in assignments to aggregates.** With choices given by name (`(2 => a, 1 => b) := v`, `(y => a, x => b) <= r`) the elements were assigned in the order in which
   they were written, and nested aggregates (`((a, b), (c, d)) := matrix`) all received the first row. The same for `out` parameters associated element by element.
+- **VHDL: `case` choices given by a constant or an aggregate written with a range (`constant c : string := (1 to 3 => 'x')`) selected the wrong branch without a message**, and a
+  constant with a qualified expression stopped the compiler. `subtype range a to b` can be the choice of an aggregate.
+- Verilog: `$sscanf` and `$fscanf` read signs and real numbers (`-1.5e3`) as the standard says; gates and assignments with a `highz0` or `highz1` strength drive `z`; a parameter without a type and
+  with a string as value is a string; a modport can import a function that is declared after it. A variable or net in the bounds of a generate loop and an assignment to `this` are errors.
 - VHDL: a parameter associated in slices (`p(v(1 to 2) => x, v(3) => y)`) stopped the elaboration; `subtype'base'left` gave the bound of the subtype; `'succ`, `'pred`, `'leftof` and
   `'rightof` of a value that has no neighbour are an error.
 - VHPI: `vhpi_get_value` of an architecture or a block crashed, `--vhpi-trace` had no effect when one command analysed, elaborated and ran. VPI: `vpi_iterate` with a null object crashed,
   and `vpiOpType` was not reported for most operators.
+- VHPI: `vhpi_handle_by_index` could return an object of another kind (a signal for the first constant), and an error reported while tracing could crash the simulator.
+- `nvc -f`: a line of the file list that ends with an environment variable was read past its end.
 - GUI: dropping a row of the wave window where it already is, or signals that cannot be dropped there, could crash the window. Without a usable graphics driver an empty area could stay in front
   of the waveforms.
 - GUI: a project that is closed no longer leaves its regression results to the next one, the runs that Stop did not start are shown as such, and the window says why an analysis or a

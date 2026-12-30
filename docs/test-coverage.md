@@ -9,7 +9,7 @@ the complete suites, without any failure.
 | `tools` (commands, projects, regressions) | 98.5 % (6599 of 6697) | 63.9 % |
 | `gui` | 97.8 % (25491 of 26055) | 57.6 % |
 | **lvdsim, all of the above** | **98.1 %** (38795 of 39536) | 60.8 % |
-| **Simulation kernel** (our fork of NVC) | **94.3 %** (123966 of 131475) | 80.4 % |
+| **Simulation kernel** (our fork of NVC) | **94.8 %** (124854 of 131642) | 81.1 % |
 
 ## The tests
 
@@ -17,9 +17,9 @@ the complete suites, without any failure.
 |---|---|---|
 | lvdsim on Linux (`ctest`) | 687 | 686 passed, 1 skipped |
 | lvdsim on Windows (`ctest`) | 670 | 669 passed, 1 skipped |
-| kernel, regression tests on Linux | 2097 | all passed |
-| kernel, regression tests on Windows | 2097 | 1938 passed, 159 that need a Unix shell or are for Linux only are skipped |
-| kernel, unit tests on Linux | 1314 checks | all passed |
+| kernel, regression tests on Linux | 2106 | all passed |
+| kernel, regression tests on Windows | 2106 | 1941 passed, 165 that need a Unix shell or are for Linux only are skipped |
+| kernel, unit tests on Linux | 1317 checks | all passed |
 
 The skipped test of lvdsim needs a kernel without one of our additions. Details of the kernel: [Kernel tests](kernel-tests.md).
 
