@@ -150,6 +150,9 @@ struct LocalsReply {
     QVector<VariableInfo> variables;
 };
 
+/// A JSON number that must be a whole number, exact up to 64 bits (times are integers in femtoseconds).
+std::optional<qint64> wholeNumber(const QJsonValue& v);
+
 /// Parses the line and checks "v". The first step of every reader below.
 lvd::Result<QJsonObject> parseReply(const QString& text);
 

@@ -14,9 +14,15 @@ All notable changes to this project are documented here. The format follows
 - `export "DPI-C"` is a warning in place of an error, so designs that export functions to C can be simulated (C code cannot call them).
 
 ### Added
-- SystemVerilog: assignment patterns as port connections (`.cfg('{default: 0})`), the operators `->` and `<->` in expressions and assertions, parameters declared in a block.
+- SystemVerilog: assignment patterns as port connections (`.cfg('{default: 0})`), the operators `->` and `<->` in expressions and assertions, parameters declared in a block,
+  selects of a concatenation (`{a, b}[7:4]`), `macromodule`.
+- Mixed designs: the generics of a component for a Verilog module can be `boolean`, `real`, `bit`, `std_logic` or a vector, and can depend on a generate parameter. Only
+  `integer` and `string` with fixed values were accepted.
+- SystemVerilog: a warning when an integer is assigned to a variable of an enumerated type without a cast, and errors for unknown values in two-state enumerations and for real
+  values used as an index or with `posedge`/`negedge`.
 
 ### Fixed
+- GUI: after 9 s of simulated time every `run` or pause ended with "Unreadable reply from the simulator" and the window did not show that the simulation had stopped.
 - VHDL: a parameter or the result of a function kept the bounds of the value it was given instead of those of its subtype, which stopped correct designs with an index error.
 - Verilog macros: arguments whose name starts with an underscore were not replaced after an operator (`!__rst_n`); strings with escaped quotes or on several lines as arguments.
 - Verilog: two `assign` or `always` in one macro were reported as several sources of a variable.

@@ -26,6 +26,23 @@ private slots:
         QCOMPARE(r.value().delta, qint64(4));
     }
 
+    void timesAfterNineSeconds() {
+        // More than 2^53 fs: a double would not hold these
+        const auto a =
+            parseRunReply("{\"v\":1,\"now\":19077150083486001,\"delta\":4,\"status\":\"interrupted\"}");
+        QVERIFY2(a.ok(), a.ok() ? "" : a.error().c_str());
+        QCOMPARE(a.value().nowFs, qint64(19077150083486001LL));
+        QCOMPARE(a.value().delta, qint64(4));
+        QVERIFY(a.value().status == RunStatus::Interrupted);
+        const auto b =
+            parseRunReply("{\"v\":1,\"now\":9223372036854775807,\"delta\":0,\"status\":\"paused\"}");
+        QVERIFY(b.ok());
+        QCOMPARE(b.value().nowFs, qint64(9223372036854775807LL));
+        // Not whole numbers
+        QVERIFY(!parseRunReply("{\"v\":1,\"now\":1.5,\"delta\":0,\"status\":\"paused\"}").ok());
+        QVERIFY(!parseRunReply("{\"v\":1,\"now\":\"5\",\"delta\":0,\"status\":\"paused\"}").ok());
+    }
+
     void runReplyWithBreakpoint() {
         const auto r = parseRunReply("{\"v\":1,\"now\":50000000,\"delta\":0,\"status\":\"breakpoint\","
                                      "\"breakpoint\":{\"id\":3,\"time\":50000000}}");

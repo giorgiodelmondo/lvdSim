@@ -3,7 +3,6 @@
 
 #include <QJsonArray>
 
-#include <cmath>
 #include <string>
 
 namespace lvd::gui {
@@ -19,11 +18,7 @@ std::optional<QString> optionalText(const QJsonValue& v) {
 }
 
 std::optional<qint64> number(const QJsonObject& o, const char* key) {
-    const QJsonValue v = o.value(QLatin1String(key));
-    const double d = v.toDouble();
-    if (!v.isDouble() || !std::isfinite(d) || d != std::floor(d) || std::fabs(d) > 9.007199254740992e15)
-        return std::nullopt;
-    return static_cast<qint64>(d);
+    return wholeNumber(o.value(QLatin1String(key)));
 }
 
 /// The array member of a reply, or why there is none.

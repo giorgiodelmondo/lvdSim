@@ -5,8 +5,6 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 
-#include <cmath>
-
 namespace lvd::gui {
 
 namespace {
@@ -17,15 +15,8 @@ string text(const QString& s) {
     return s.toStdString();
 }
 
-// A JSON number that must be a whole number; times are integers in femtoseconds.
 std::optional<qint64> integer(const QJsonObject& o, const char* key) {
-    const QJsonValue v = o.value(QLatin1String(key));
-    if (!v.isDouble())
-        return std::nullopt;
-    const double d = v.toDouble();
-    if (!std::isfinite(d) || d != std::floor(d) || std::fabs(d) > 9.007199254740992e15)
-        return std::nullopt;
-    return static_cast<qint64>(d);
+    return wholeNumber(o.value(QLatin1String(key)));
 }
 
 // A positive whole number given as a JSON number or as a string of digits (the kernel prints the values of
@@ -87,6 +78,14 @@ lvd::Result<SourceFrame> frameFrom(const QJsonObject& o) {
 }
 
 } // namespace
+
+std::optional<qint64> wholeNumber(const QJsonValue& v) {
+    // Qt keeps an integer of up to 64 bits as it is; a double has only 53 bits, which is 9 s in femtoseconds
+    if (!v.isDouble())
+        return std::nullopt;
+    const qint64 a = v.toInteger(0), b = v.toInteger(1); // the default value when it is not a whole number
+    return a == b ? std::optional<qint64>(a) : std::nullopt;
+}
 
 lvd::Result<QJsonObject> parseReply(const QString& line) {
     QJsonParseError err;

@@ -212,10 +212,10 @@ bool SimWindow::refreshCoverage() {
             const QString abs = QFileInfo(file).isAbsolute()
                                     ? QDir::cleanPath(file)
                                     : QFileInfo(sessionCoverFile_).absoluteDir().absoluteFilePath(file);
-            transcript_->appendNote(tr("# Coverage saved at %1 to %2")
-                                        .arg(formatFemtoseconds(static_cast<qint64>(
-                                            r.value().value(QStringLiteral("now")).toDouble())))
-                                        .arg(QDir::toNativeSeparators(abs)));
+            transcript_->appendNote(
+                tr("# Coverage saved at %1 to %2")
+                    .arg(formatFemtoseconds(wholeNumber(r.value().value(QStringLiteral("now"))).value_or(0)))
+                    .arg(QDir::toNativeSeparators(abs)));
             finishCoverageCommand();
             openCoverage({abs});
         },
