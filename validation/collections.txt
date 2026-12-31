@@ -1,0 +1,8 @@
+# name | repository | commit | files needed (empty: all)
+ivtest       | https://github.com/steveicarus/iverilog.git   | 3d9bdcc7eea4dedaaf37d025f0d63acd8093d798 | ivtest
+ghdl         | https://github.com/ghdl/ghdl.git              | fb8e1e02d7537c24c2520f4d65ae70fbc99a108b | testsuite
+rtlmeter     | https://github.com/verilator/rtlmeter.git     | 17db338a932e7760b135dcbd1534d306241e1666 |
+logikbench   | https://github.com/zeroasiccorp/logikbench.git | 58539b81d9c622a6b55a4cabde5d6b1288b9fe1e |
+verilator    | https://github.com/verilator/verilator.git    | 9921a88d4faf56f24ea696b429bf05f82d25283b | test_regress
+vhdl-compliance | https://github.com/VHDL/Compliance-Tests.git | 7c4449ee5027d933ee3d7c0465bd0a5d06f9c05e |
+vunit        | https://github.com/VUnit/vunit.git            | 5d6ff35471fcd9e1441aadbc4717358c6b558984 | vunit

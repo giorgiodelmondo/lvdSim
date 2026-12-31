@@ -33,3 +33,14 @@ endif()
 if(LVDSIM_BUILD_GUI AND EXISTS "${CMAKE_SOURCE_DIR}/gui/CMakeLists.txt")
     add_subdirectory(gui)
 endif()
+
+# Validation with public test collections: downloads them at a pinned commit, never part of the normal tests.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+    add_custom_target(validate
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/validation/validate.py" run
+        USES_TERMINAL VERBATIM)
+    add_custom_target(validate-long
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/validation/validate.py" run --long --resume
+        USES_TERMINAL VERBATIM)
+endif()

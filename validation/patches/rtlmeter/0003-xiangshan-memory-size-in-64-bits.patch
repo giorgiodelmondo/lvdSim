@@ -1,0 +1,12 @@
+diff --git a/designs/XiangShan/src/common/common.h b/designs/XiangShan/src/common/common.h
+--- a/designs/XiangShan/src/common/common.h
++++ b/designs/XiangShan/src/common/common.h
+@@ -21,7 +21,7 @@
+ 
+ 
+ // emulated memory size (Byte)
+-#define DEFAULT_EMU_RAM_SIZE (8 * 1024 * 1024 * 1024UL) // 8 GB
++#define DEFAULT_EMU_RAM_SIZE (8 * 1024 * 1024 * 1024ULL) // 8 GB
+ 
+ // physical memory base address
+ #define PMEM_BASE 0x80000000UL

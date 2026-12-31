@@ -1,0 +1,44 @@
+diff --git a/designs/Caliptra/src/caliptra-rtl/dma_testcase_generator.sv b/designs/Caliptra/src/caliptra-rtl/dma_testcase_generator.sv
+index ebe048f..642e319 100644
+--- a/designs/Caliptra/src/caliptra-rtl/dma_testcase_generator.sv
++++ b/designs/Caliptra/src/caliptra-rtl/dma_testcase_generator.sv
+@@ -28,7 +28,7 @@ module dma_testcase_generator (
+   `else
+ 
+   // Dynamic array to store test cases
+-  dma_transfer_randomizer#(MAX_SIZE_TO_CHECK) dma_xfers[];
++  dma_transfer_randomizer dma_xfers[];
+ 
+   //----------------------------------------------------------------
+   // main
+@@ -102,7 +102,7 @@ module dma_testcase_generator (
+           
+       // Generate and store test cases
+       for (int i = 0; i < num_iterations; i++) begin: gen_dma_tc
+-        dma_transfer_randomizer#(MAX_SIZE_TO_CHECK) dma_gen = new(total_testcase_bytes_to_check/4, verbosity);
++        dma_transfer_randomizer dma_gen = new(total_testcase_bytes_to_check/4, verbosity);
+         if (!dma_gen.randomize()) begin
+           $error("Randomization failed for dma_transfer_generator %d", i);
+         end
+@@ -197,7 +197,7 @@ module dma_testcase_generator (
+   end
+ 
+   // Task to provide the test cases
+-  function void get_dma_xfers(dma_transfer_randomizer#(MAX_SIZE_TO_CHECK) t[]);
++  function void get_dma_xfers(dma_transfer_randomizer t[]);
+     t = dma_xfers;
+   endfunction
+ 
+diff --git a/designs/Caliptra/src/caliptra-rtl/dma_transfer_randomizer.sv b/designs/Caliptra/src/caliptra-rtl/dma_transfer_randomizer.sv
+index a071768..2d07e8c 100644
+--- a/designs/Caliptra/src/caliptra-rtl/dma_transfer_randomizer.sv
++++ b/designs/Caliptra/src/caliptra-rtl/dma_transfer_randomizer.sv
+@@ -13,7 +13,7 @@
+ // limitations under the License.
+ //
+ 
+-class dma_transfer_randomizer #(parameter MAX_SIZE_TO_CHECK = 16384);
++class dma_transfer_randomizer;
+ 
+   // =============================================
+   // Class properties

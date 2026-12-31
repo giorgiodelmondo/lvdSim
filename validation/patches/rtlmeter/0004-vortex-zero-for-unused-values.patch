@@ -1,0 +1,150 @@
+diff --git a/designs/Vortex/src/VX_cache_bypass.sv b/designs/Vortex/src/VX_cache_bypass.sv
+--- a/designs/Vortex/src/VX_cache_bypass.sv
++++ b/designs/Vortex/src/VX_cache_bypass.sv
+@@ -167,7 +167,7 @@
+             mem_req_byteen_in_r = '0;
+             mem_req_byteen_in_r[req_wsel] = core_req_nc_sel_byteen;
+ 
+-            mem_req_data_in_r = 'x;
++            mem_req_data_in_r = '0;
+             mem_req_data_in_r[req_wsel] = core_req_nc_sel_data;
+         end
+ 
+diff --git a/designs/Vortex/src/VX_decode.sv b/designs/Vortex/src/VX_decode.sv
+--- a/designs/Vortex/src/VX_decode.sv
++++ b/designs/Vortex/src/VX_decode.sv
+@@ -112,7 +112,7 @@
+             3'h5: b_type = `INST_BR_GE;
+             3'h6: b_type = `INST_BR_LTU;
+             3'h7: b_type = `INST_BR_GEU;
+-            default: b_type = 'x;
++            default: b_type = '0;
+         endcase
+     end
+ 
+@@ -124,7 +124,7 @@
+             12'h002: s_type = `INST_OP_BITS'(`INST_BR_URET);
+             12'h102: s_type = `INST_OP_BITS'(`INST_BR_SRET);
+             12'h302: s_type = `INST_OP_BITS'(`INST_BR_MRET);
+-            default: s_type = 'x;
++            default: s_type = '0;
+         endcase
+     end
+ 
+@@ -153,8 +153,8 @@
+     always @(*) begin
+ 
+         ex_type   = '0;
+-        op_type   = 'x;
+-        op_args   = 'x;
++        op_type   = '0;
++        op_args   = '0;
+         rd_r      = '0;
+         rs1_r     = '0;
+         rs2_r     = '0;
+diff --git a/designs/Vortex/src/VX_fpu_fpnew.sv b/designs/Vortex/src/VX_fpu_fpnew.sv
+--- a/designs/Vortex/src/VX_fpu_fpnew.sv
++++ b/designs/Vortex/src/VX_fpu_fpnew.sv
+@@ -105,7 +105,7 @@
+     `UNUSED_VAR (fmt)
+ 
+     always @(*) begin
+-        fpu_op          = fpnew_pkg::operation_e'('x);
++        fpu_op          = fpnew_pkg::operation_e'('0);
+         fpu_rnd         = frm;
+         fpu_op_mod      = 0;
+         fpu_has_fflags  = 1;
+diff --git a/designs/Vortex/src/VX_gather_unit.sv b/designs/Vortex/src/VX_gather_unit.sv
+--- a/designs/Vortex/src/VX_gather_unit.sv
++++ b/designs/Vortex/src/VX_gather_unit.sv
+@@ -63,7 +63,7 @@
+     always @(*) begin
+         commit_out_valid = '0;
+         for (integer i = 0; i < `ISSUE_WIDTH; ++i) begin
+-            commit_out_data[i] = 'x;
++            commit_out_data[i] = '0;
+         end
+         for (integer i = 0; i < BLOCK_SIZE; ++i) begin
+             commit_out_valid[commit_in_isw[i]] = commit_in_valid[i];
+@@ -99,7 +99,7 @@
+         if (PID_BITS != 0) begin
+             always @(*) begin
+                 commit_tmask_r = '0;
+-                commit_data_r  = 'x;
++                commit_data_r  = '0;
+                 for (integer j = 0; j < NUM_LANES; ++j) begin
+                     commit_tmask_r[commit_tmp_if.data.pid * NUM_LANES + j] = commit_tmp_if.data.tmask[j];
+                     commit_data_r[commit_tmp_if.data.pid * NUM_LANES + j] = commit_tmp_if.data.data[j];
+diff --git a/designs/Vortex/src/VX_lsu_slice.sv b/designs/Vortex/src/VX_lsu_slice.sv
+--- a/designs/Vortex/src/VX_lsu_slice.sv
++++ b/designs/Vortex/src/VX_lsu_slice.sv
+@@ -449,7 +449,7 @@
+         `else
+             `INST_FMT_W:  rsp_data[i] = `XLEN'(signed'(rsp_data32));
+         `endif
+-            default: rsp_data[i] = 'x;
++            default: rsp_data[i] = '0;
+             endcase
+         end
+     end
+diff --git a/designs/Vortex/src/VX_mem_coalescer.sv b/designs/Vortex/src/VX_mem_coalescer.sv
+--- a/designs/Vortex/src/VX_mem_coalescer.sv
++++ b/designs/Vortex/src/VX_mem_coalescer.sv
+@@ -160,7 +160,7 @@
+ 
+     always @(*) begin
+         req_byteen_merged = '0;
+-        req_data_merged = 'x;
++        req_data_merged = '0;
+         for (integer i = 0; i < OUT_REQS; ++i) begin
+             for (integer j = 0; j < DATA_RATIO; ++j) begin
+                 if (current_pmask[i * DATA_RATIO + j]) begin
+diff --git a/designs/Vortex/src/VX_onehot_encoder.sv b/designs/Vortex/src/VX_onehot_encoder.sv
+--- a/designs/Vortex/src/VX_onehot_encoder.sv
++++ b/designs/Vortex/src/VX_onehot_encoder.sv
+@@ -91,7 +91,7 @@
+ 
+         if (REVERSE != 0) begin
+             always @(*) begin
+-                index_r = 'x;
++                index_r = '0;
+                 for (integer i = N-1; i >= 0; --i) begin
+                     if (data_in[i]) begin
+                         index_r = LN'(N-1-i);
+@@ -100,7 +100,7 @@
+             end
+         end else begin
+             always @(*) begin
+-                index_r = 'x;
++                index_r = '0;
+                 for (integer i = 0; i < N; ++i) begin
+                     if (data_in[i]) begin
+                         index_r = LN'(i);
+diff --git a/designs/Vortex/src/VX_priority_encoder.sv b/designs/Vortex/src/VX_priority_encoder.sv
+--- a/designs/Vortex/src/VX_priority_encoder.sv
++++ b/designs/Vortex/src/VX_priority_encoder.sv
+@@ -108,8 +108,8 @@
+         reg [N-1:0]  onehot_r;
+ 
+         always @(*) begin
+-            index_r  = 'x;
+-            onehot_r = 'x;
++            index_r  = '0;
++            onehot_r = '0;
+             for (integer i = N-1; i >= 0; --i) begin
+                 if (reversed[i]) begin
+                     index_r     = LN'(i);
+diff --git a/designs/Vortex/src/VX_rr_arbiter.sv b/designs/Vortex/src/VX_rr_arbiter.sv
+--- a/designs/Vortex/src/VX_rr_arbiter.sv
++++ b/designs/Vortex/src/VX_rr_arbiter.sv
+@@ -433,8 +433,8 @@
+         reg [NUM_REQS-1:0]      state;
+ 
+         always @(*) begin
+-            grant_index_r  = 'x;
+-            grant_onehot_r = 'x;
++            grant_index_r  = '0;
++            grant_onehot_r = '0;
+             for (integer i = 0; i < NUM_REQS; ++i) begin
+                 for (integer j = 0; j < NUM_REQS; ++j) begin
+                     if (state[i] && requests[(j + 1) % NUM_REQS]) begin

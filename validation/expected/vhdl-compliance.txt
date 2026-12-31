@@ -1,0 +1,14 @@
+# Tests of this collection which do not pass; every other test has to pass.
+WRONG | vhdl_2019.tb_access_types_to_protected_types_and_composites_of_protected_types.all
+WRONG | vhdl_2019.tb_all_interface_lists_can_be_ordered.all
+REFUSES | vhdl_2019.tb_anonymous_types.all
+REFUSES | vhdl_2019.tb_api_and_attributes_for_psl.PSL API tests (1076-2019 16.5.8)
+REFUSES | vhdl_2019.tb_api_and_attributes_for_psl.PSL attributes tests (1076-2019 16.2.7)
+REFUSES | vhdl_2019.tb_array_type_generics.all
+WRONG | vhdl_2019.tb_composites_of_protected_types.all
+WRONG | vhdl_2019.tb_composition_with_protected_types.all
+REFUSES | vhdl_2019.tb_extended_ranges.all
+REFUSES | vhdl_2019.tb_map_generics_on_subprogram_call.all
+REFUSES | vhdl_2019.tb_protected_types_with_generic_clause.all
+WRONG | vhdl_2019.tb_relax_library_requirement_on_configurations.all
+REFUSES | vhdl_2019.tb_sequential_declaration_regions.all
