@@ -17,9 +17,9 @@ the complete suites, without any failure.
 |---|---|---|
 | lvdsim on Linux (`ctest`) | 687 | 686 passed, 1 skipped |
 | lvdsim on Windows (`ctest`) | 670 | 669 passed, 1 skipped |
-| kernel, regression tests on Linux | 2106 | all passed |
-| kernel, regression tests on Windows | 2106 | 1941 passed, 165 that need a Unix shell or are for Linux only are skipped |
-| kernel, unit tests on Linux | 1317 checks | all passed |
+| kernel, regression tests on Linux | 2111 | all passed |
+| kernel, regression tests on Windows | 2111 | 1945 passed, 166 that need a Unix shell or are for Linux only are skipped |
+| kernel, unit tests on Linux | 1318 checks | all passed |
 
 The skipped test of lvdsim needs a kernel without one of our additions. Details of the kernel: [Kernel tests](kernel-tests.md).
 
