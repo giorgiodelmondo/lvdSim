@@ -708,7 +708,7 @@ bool SimWindow::startSimulation(const QStringList& vsimArgs) {
     const std::shared_ptr<WaveStore> storeBefore = store_;
     previousRecordedAll_ = sessionRecordsAll_;
     logRefused_ = false;
-    enterWaveSetup(lineBreakpointKey(vsimArgs), vsimArgs.isEmpty() ? QString() : vsimArgs.last());
+    enterWaveSetup(lineBreakpointKey(vsimArgs), designOf(vsimArgs));
     leaveWaveFile();
     wave_->clearEventMarkers(); // a new run (also a restart) has new reports
     store_ = std::make_shared<WaveStore>();

@@ -574,6 +574,14 @@ const std::vector<ToolSpec>& toolSpecs() {
 // ---------------------------------------------------------------------------------------------
 // Libraries and standards
 
+// The logical name of a library: one that is given by its directory has the name of the directory.
+std::string logicalName(std::string lib) {
+    while (lib.size() > 1 && (lib.back() == '/' || lib.back() == '\\'))
+        lib.pop_back();
+    const std::size_t slash = lib.find_last_of("/\\:");
+    return slash == std::string::npos || slash + 1 == lib.size() ? lib : lib.substr(slash + 1);
+}
+
 // Adds --work and --map arguments. Returns false (with plan.error set) if the work library is missing.
 bool addLibraryArgs(const std::string& work, const std::vector<std::string>& others, const Context& ctx,
                     Plan& plan, std::vector<std::string>& args) {
@@ -582,12 +590,12 @@ bool addLibraryArgs(const std::string& work, const std::vector<std::string>& oth
         plan.error = "library '" + work + "' not found; create it with: vlib " + work;
         return false;
     }
-    args.push_back("--work=" + work + ":" + *p);
+    args.push_back("--work=" + logicalName(work) + ":" + *p);
     for (const std::string& lib : others) {
         if (lower(lib) == lower(work))
             continue;
         if (const auto q = resolveLibrary(lib, ctx.libs, ctx.dirExists))
-            args.push_back("--map=" + lib + ":" + *q);
+            args.push_back("--map=" + logicalName(lib) + ":" + *q);
     }
     return true;
 }
@@ -1120,9 +1128,7 @@ Plan planVdir(std::vector<std::string> args, const Context& ctx) {
     }
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
-    // A library given by its directory is listed under the name of the directory.
-    const std::size_t slash = lib.find_last_of("/\\:");
-    call.args.push_back("--work=" + (slash == std::string::npos ? lib : lib.substr(slash + 1)) + ":" + *path);
+    call.args.push_back("--work=" + logicalName(lib) + ":" + *path);
     call.args.push_back("--list");
     plan.calls.push_back(std::move(call));
     return plan;

@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   processes now see only the values at the end of an `always_comb` or `always_latch` procedure.
 - SystemVerilog: a member of a structure parameter in the index of a driven variable (`assign o[i + Cfg.N] = ...`) was taken for a value that can change, with the wrong error
   that the variable has several sources.
+- `vsim`, `vcom` and `vlog`: a library given by its full path (`-lib C:/work/mylib`, also `-L`) stopped with "mkdir: The filename, directory name, or volume label syntax is incorrect".
+- The message about a wave window with too many rows named a plus argument in place of the design.
 
 ### Performance
 - Designs with large packed structures (thousands of bits) are simulated much faster: intermediate values no longer go through the garbage collector, and one member is replaced

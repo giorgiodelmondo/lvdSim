@@ -255,6 +255,16 @@ TEST_CASE("vcom libraries: -work, -work=, mappings and -L") {
     }
 }
 
+TEST_CASE("a library given by its directory has the name of the directory") {
+    const Context c = makeCtx({"C:/p/libs/mylib", "../rel/other", "D:/x/work/"});
+    auto p = planVsim({"-c", "-lib", "C:/p/libs/mylib", "-L", "../rel/other", "tb"}, c);
+    REQUIRE(p.ok());
+    const Args& a = p.calls.back().args;
+    CHECK(std::count(a.begin(), a.end(), "--work=mylib:C:/p/libs/mylib") == 1);
+    CHECK(std::count(a.begin(), a.end(), "--map=other:../rel/other") == 1);
+    CHECK(planVcom({"-work", "D:/x/work/", "a.vhd"}, c).calls[0].args[1] == "--work=work:D:/x/work/");
+}
+
 TEST_CASE("vcom arguments and unsupported options") {
     REQUIRE_FALSE(planVcom({}, makeCtx()).ok());
     REQUIRE_FALSE(planVcom({"-2008"}, makeCtx()).ok()); // no files
