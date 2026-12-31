@@ -70,7 +70,7 @@ code, which happens while the simulation goes on.
 | BlackParrot, 16 cores | 24,109 | 34 | 530 | 529 | 82 | not accepted | |
 | Caliptra | 4,869 | 15 | 77 | 233 | 3.2 | not accepted | |
 | HammerBlade 2x1 | 1,182 | 16 | 3.6 | 37 | 0.1 | not accepted | |
-| HummingbirdV2 E203 | 5,080 | 2.2 | 1.5 | 29 | 0.1 | see below | |
+| HummingbirdV2 E203 | 5,080 | 2.2 | 1.5 | 29 | 0.1 | not accepted | |
 | NVDLA | 2,400 | 57 | 34 | 874 | 2.5 | not accepted | |
 | OpenPiton, 1 core | 4,753 | 5.9 | 3.7 | not accepted | | not accepted | |
 | OpenPiton, 64 cores | 20,692 | 21 | 687 | not accepted | | not accepted | |
@@ -79,6 +79,10 @@ code, which happens while the simulation goes on.
 | VeeR EH2 | 2,325 | 3.5 | 30 | 36 | 0.1 | not accepted | |
 | VeeR EL2 | 2,229 | 2.9 | 9.6 | 15 | 0.1 | not accepted | |
 | XiangShan, small configuration | 4,804 | 2.5 | 89 | 484 | 3.2 | not accepted | |
+| XuanTie C906 | 3,325 | 4.4 | 3.6 | not accepted | | 4.8 | 149 |
+| XuanTie C910 | 4,469 | 5.5 | 63 | 325 | 2.8 | 18 | 299 |
+| XuanTie E902 | 5,392 | 1.5 | 2.5 | 20 | 0.1 | 1.5 | 3.5 |
+| XuanTie E906 | 9,816 | 5.2 | 8.1 | 36 | 0.1 | 2.9 | 12 |
 
 These tests are very short, which flatters lvdsim: in a longer one the time to build matters less and less, and Verilator wins clearly.
 
