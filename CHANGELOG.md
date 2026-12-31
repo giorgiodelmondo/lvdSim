@@ -29,6 +29,9 @@ All notable changes to this project are documented here. The format follows
   window shows them, and names without the first slash. They accepted only `/dut/x`.
 
 ### Fixed
+- **Verilog, wrong results**: a relative hierarchical name (`block[3].v`) in a task or function called from another instance could read or write the object with the same name in the
+  instance of the caller.
+- **Verilog, wrong results**: a port declared again as a net with a value (`output o; wire o = a & b;`) was not driven and stayed Z.
 - GUI: after 9 s of simulated time every `run` or pause ended with "Unreadable reply from the simulator" and the window did not show that the simulation had stopped.
 - VHDL: a parameter or the result of a function kept the bounds of the value it was given instead of those of its subtype, which stopped correct designs with an index error.
 - Verilog macros: arguments whose name starts with an underscore were not replaced after an operator (`!__rst_n`); strings with escaped quotes or on several lines as arguments.
