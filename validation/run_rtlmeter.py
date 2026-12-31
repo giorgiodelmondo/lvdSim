@@ -35,8 +35,8 @@ SETTINGS = {
 }
 
 # Memory needed by configurations which are larger than the others, in GB
-MEMORY = {"XiangShan:default": 45, "XiangShan:mini": 14, "HammerBlade:16x8": 24, "OpenPiton:16x16": 32, "OpenPiton:32x32": 64,
-          "OpenPiton:8x8": 20, "OpenPiton:4x4": 14, "BlackParrot:4x4": 32, "BlackParrot:2x2": 12, "NVDLA": 14}
+MEMORY = {"XiangShan:default": 24, "XiangShan:mini": 12, "HammerBlade:16x8": 24, "OpenPiton:16x16": 32, "OpenPiton:32x32": 64,
+          "OpenPiton:8x8": 12, "BlackParrot:4x4": 10, "NVDLA": 11}
 DEFAULT_MEMORY = 8
 
 

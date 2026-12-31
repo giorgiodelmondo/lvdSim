@@ -69,3 +69,24 @@ A test of `rtlmeter` with more than 25,000 clock cycles is a long one.
 Each result is kept in a file, so `--resume` skips what was already run with the same simulator.
 `--memory` gives the memory that all tests may use together (three quarters of the computer by default) and `--limit` the seconds for one test.
 A test that needs more memory than this is skipped with a note.
+
+## Comparison with other simulators
+
+```sh
+python validation/validate.py compare --filter VeeR   # after `run rtlmeter`
+```
+
+This runs the `rtlmeter` tests which passed here with Verilator and Icarus Verilog too, and writes the time to build, the time to run and the
+memory of each one to `build/validation/work/rtlmeter/compare.txt`.
+The simulators are taken from the path (on Windows from the path of the default WSL distribution) or from the folders in
+`LVDSIM_VALIDATION_VERILATOR` and `LVDSIM_VALIDATION_ICARUS`; one that is missing is left out.
+
+| Cell | Meaning |
+|---|---|
+| two times and the memory | the test passed; with Verilator the number of clock cycles is the same as here |
+| not accepted | the source was refused; the reason is in `compare/NAME/TOOL.build.log` |
+| other result | it ended after another number of clock cycles |
+| failed, too long, build stopped | an error status, or the limit of `--limit` seconds |
+
+The times of this simulator are those of the last run of the validation. For a fair comparison run the validation again with `-j 1`
+on a computer which does nothing else.

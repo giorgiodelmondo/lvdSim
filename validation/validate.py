@@ -4,6 +4,7 @@
 
   validate.py fetch [name...]          download each collection at the commit in collections.txt and apply our patches
   validate.py run [options] [name...]  run the collections and compare with validation/expected
+  validate.py compare [options]        run the tests of rtlmeter which passed with Verilator and Icarus too and compare the times
 
 The sources are never stored in this repository: they stay in the folder given with --dir (default build/validation).
 """
@@ -62,7 +63,7 @@ def fetch(base, name, url, commit, parts):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["fetch", "run"])
+    ap.add_argument("action", choices=["fetch", "run", "compare"])
     ap.add_argument("names", nargs="*")
     ap.add_argument("--dir", default=os.environ.get("LVDSIM_VALIDATION_DIR", os.path.join(common.ROOT, "build", "validation")))
     ap.add_argument("--filter", default="", help="regular expression on the test names")
@@ -80,6 +81,10 @@ def main():
     for n in names:
         if n not in table:
             raise SystemExit("unknown collection %s; known: %s" % (n, " ".join(table)))
+    if args.action == "compare":
+        import compare
+        src = fetch(base, "rtlmeter", *table["rtlmeter"])
+        return 0 if compare.compare(src, os.path.join(base, "work", "rtlmeter"), args) else 1
     good = True
     for n in names:
         src = fetch(base, n, *table[n])
