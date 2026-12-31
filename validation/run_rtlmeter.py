@@ -28,6 +28,8 @@ SETTINGS = {
     # Data crosses between two clocks made from the same one: the order of the two edges at the same time is free, so a transfer
     # may take one cycle of the slow clock more than with the simulator which gave the expected cycles
     "OpenTitan": {"options": ["--init-zero"], "tolerance": 0.01},
+    # The program "phil" saves registers which nothing has written yet, and the processor then stays undefined
+    "Servant": {"options": ["--init-zero"]},
     "Vortex": {"options": ["--init-zero"]},
     "XiangShan": {"defines": dict(CHISEL, RANDOMIZE_DELAY=0)},
     # Selects a field which its struct does not have; no configuration contains an instance of this module

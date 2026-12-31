@@ -17,34 +17,36 @@ export PATH
 unset QT_PLUGIN_PATH TCL_LIBRARY
 cd "$out/run"
 
-cat >count.vhd <<'EOF'
-library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
-entity count is
-    port (clk : in std_logic; q : out std_logic_vector(7 downto 0));
-end;
-architecture a of count is
-    signal n : unsigned(7 downto 0) := (others => '0');
-begin
-    n <= n + 1 when rising_edge(clk);
-    q <= std_logic_vector(n);
-end;
-EOF
-cat >tb.sv <<'EOF'
+cat >count.sv <<'EOF'
 `timescale 1ns/1ns
-module tb;
-  logic clk = 0;
-  wire [7:0] q;
+module count (input logic clk, output logic [7:0] q);
   real x = 0.0;
-  count u (.clk(clk), .q(q));
-  always #5 clk = ~clk;
-  always @(posedge clk) x = $sin(q / 10.0);
+  initial q = 0;
+  always @(posedge clk) begin
+    q <= q + 1;
+    x = $sin(q / 10.0);
+  end
   initial begin #1002; $display("q is %0d", q); end
 endmodule
 EOF
+cat >tb.vhd <<'EOF'
+library ieee; use ieee.std_logic_1164.all;
+entity tb is end;
+architecture a of tb is
+    component count is
+        port (clk : in std_logic; q : out std_logic_vector(7 downto 0));
+    end component;
+    signal clk : std_logic := '0';
+    signal q : std_logic_vector(7 downto 0);
+begin
+    clk <= not clk after 5 ns;
+    u : component count port map (clk => clk, q => q);
+end;
+EOF
 check() { grep -q "$1" "$2" || { echo "'$1' not found in $2:" >&2; cat "$2" >&2; exit 1; }; }
 vlib work
-vcom -2008 count.vhd
-vlog -sv tb.sv
+vlog -sv count.sv
+vcom -2008 tb.vhd
 vsim -c work.tb -do 'run 2 us; puts [clock format 0 -format %Y -gmt 1]; quit -f' >batch.txt 2>&1 || { cat batch.txt; exit 1; }
 check 'q is 100' batch.txt
 check 1970 batch.txt # the Tcl library and its modules
