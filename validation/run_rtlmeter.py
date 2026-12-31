@@ -226,7 +226,9 @@ def run(src, work, args):
             return results + [(SKIP, t["name"], "needs %d GB, see --memory" % memory) for t in todo]
         d = common.fresh(os.path.join(work, "t", c["name"].replace(":", ".")))
         with slots.take(memory):
+            start = time.monotonic()
             prepared, error = analyse(c, src, d)
+            analysis = round(time.monotonic() - start, 1)
         for t in todo:
             if error:
                 results.append((error[0], t["name"], error[1]))
@@ -236,6 +238,7 @@ def run(src, work, args):
             with slots.take(memory):
                 limit = args.limit or (LONG_LIMIT if not t["cycles"] or t["cycles"] > SHORT else SHORT_LIMIT)
                 outcome, text, detail = simulate(c, t, run_dir, memory, limit, prepared)
+            detail["analysis"] = analysis
             results.append(store.add(outcome, t["name"], text, detail))
         return results
 

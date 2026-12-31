@@ -94,7 +94,7 @@ def script_verilator(c, src, tests, jobs):
 
 def script_icarus(c, src, tests):
     q = shlex.quote
-    cmd = [program("icarus", "iverilog"), "-g2012", "-o", "sim.vvp", "-s", c["top"], "-s", "__rtlmeter_utils"]
+    cmd = [program("icarus", "iverilog"), "-g2012", "-gno-assertions", "-o", "sim.vvp", "-s", c["top"], "-s", "__rtlmeter_utils"]
     cmd += [q("-D%s=%s" % (k, "" if v is None else v)) for k, v in dict(c["defines"], __RTLMETER_MAIN_CLOCK=c["clock"]).items()]
     cmd += [q("-I" + there(p)) for p in sorted({os.path.dirname(f) for f in c["includes"]} | {os.path.join(src, "rtl")})]
     cmd += [q(there(f)) for f in run_rtlmeter.packages_first(c["sources"])] + ["utils.sv"]
@@ -141,7 +141,7 @@ def compare(src, work, opt):
             columns[tool], _ = shell("set +e\n" + script.replace("exit; }", "cp build.log %s; exit; }" % shlex.quote(
                 there(os.path.join(folder, tool + ".build.log")))), folder, tool, opt.limit or 3600)
         for i, (t, d) in enumerate(zip(tests, own)):
-            line = "%-40s %10s | %8.1f %8.1f %5.1f" % (t["name"], d.get("cycles", "-"), d.get("setup", 0), d.get("run", 0), d.get("memory", 0))
+            line = "%-40s %10s | %8.1f %8.1f %5.1f" % (t["name"], d.get("cycles", "-"), d.get("analysis", 0) + d.get("setup", 0), d.get("run", 0), d.get("memory", 0))
             for tool in TOOLS:
                 line += " | " + cell(columns.get(tool), i, d.get("cycles", 0), c["tolerance"])
             print("  " + line, flush=True)

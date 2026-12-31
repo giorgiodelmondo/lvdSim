@@ -88,5 +88,7 @@ The simulators are taken from the path (on Windows from the path of the default 
 | other result | it ended after another number of clock cycles |
 | failed, too long, build stopped | an error status, or the limit of `--limit` seconds |
 
-The times of this simulator are those of the last run of the validation. For a fair comparison run the validation again with `-j 1`
+The times of this simulator are those of the last run of the validation: *build* is the analysis of the sources and the elaboration, *run* contains the
+translation to machine code. For a fair comparison run the validation again with `-j 1`
 on a computer which does nothing else.
+The published results are in [Benchmarks and comparison](benchmarks.md).

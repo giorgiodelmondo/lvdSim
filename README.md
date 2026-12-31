@@ -94,6 +94,22 @@ vsim -c -do "run -all; quit" work.tb_counter
 
 The [tutorial](docs/tutorial.md) goes on from here, and there are more [examples](examples/README.md).
 
+## Tested with other people's designs
+
+Besides our own tests, we run public test collections and large open source designs, and compare the results with [Verilator](https://github.com/verilator/verilator) and
+[Icarus Verilog](https://github.com/steveicarus/iverilog).
+
+| What | Result |
+|---|---|
+| 17 processors, accelerators and systems on chip ([RTLMeter](https://github.com/verilator/rtlmeter)): OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptra, VeeR ... | all 17 simulate correctly, with the expected number of clock cycles |
+| VHDL tests of GHDL and VESTS | 4525 pass, 258 do not |
+| Verilog and SystemVerilog tests of Icarus Verilog | 3442 pass, 895 do not |
+| SystemVerilog tests of Verilator (plain simulations) | 1211 pass, 860 do not: mostly language features that we do not support yet |
+| VHDL-2008 and VHDL-2019 Compliance-Tests | 141 of 154 pass |
+
+**And the speed?** Verilator is much faster in long runs of synthesisable Verilog, and we recommend it for those. lvdsim is ready to simulate sooner, takes VHDL and mixed designs, and shows you what
+happens while it runs. Figures, conditions and what does not pass yet: [Benchmarks and comparison](docs/benchmarks.md).
+
 ## Is it for you?
 
 lvdsim is young (version 0.7) and we prefer to tell you now rather than after the download.
@@ -165,7 +181,8 @@ The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Q
 [Verilog coverage](docs/verilog-coverage.md) ·
 [Protocol](docs/protocol.md) ·
 [Packaging](docs/packaging.md) ·
-[Test coverage](docs/test-coverage.md)
+[Test coverage](docs/test-coverage.md) ·
+[Benchmarks](docs/benchmarks.md)
 
 ## Licence
 
