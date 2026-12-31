@@ -4,6 +4,9 @@
 [`.github/workflows/macos.yml`](../.github/workflows/macos.yml) on the machines of GitHub (Apple silicon, macOS 15). Nobody has used the program by
 hand on a Mac yet; reports are welcome. Intel Macs are not covered.
 
+The test suite of the kernel, all tests of lvdsim and the test of the package pass there. The machines of GitHub gave no Metal device to the window of
+the package test, which was drawn with QPainter: the GPU renderer in a window is not tested on macOS.
+
 The workflow is the reference for every step below. It is started by hand (Actions > macos > Run workflow, or
 `gh workflow run macos.yml -f kernel_ref=lvdsim`) and by a version tag, and has three jobs:
 
