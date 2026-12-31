@@ -56,6 +56,7 @@ jobs:
       - name: Test
         run: |
           set -o pipefail
+          export NVC_TEST_TIMEOUT=120 # seconds for one test: the machine is slow
           make -C build check 2>&1 | tee check.txt
       - name: Keep the output
         if: ${{ !cancelled() }}
