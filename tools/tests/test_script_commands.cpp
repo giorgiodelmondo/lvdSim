@@ -790,6 +790,8 @@ bool isRunning(long pid) {
     const bool running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
     CloseHandle(h);
     return running;
+#elif defined(__APPLE__)
+    return ::kill(static_cast<pid_t>(pid), 0) == 0;
 #else
     std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
     std::string text;

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "parse_real.hpp"
+
 #include <lvdwave/view_commands.hpp>
 #include <lvdwave/wave_commands.hpp>
 
@@ -77,7 +79,7 @@ R parseZoom(Words w) {
         c.kind = sub == "in" ? Kind::ZoomIn : Kind::ZoomOut;
         if (!w.empty()) {
             const std::string f = w.next();
-            const auto [end, ec] = std::from_chars(f.data(), f.data() + f.size(), c.factor);
+            const auto [end, ec] = parseReal(f.data(), f.data() + f.size(), c.factor);
             if (ec != std::errc{} || end != f.data() + f.size() || !(c.factor > 0.0) ||
                 !std::isfinite(c.factor))
                 return R::failure("wave zoom " + sub + ": bad factor '" + f + "'");

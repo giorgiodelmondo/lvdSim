@@ -149,6 +149,11 @@ TEST_CASE("findLibsScript looks beside the program, then upwards", "[vendor]") {
     CHECK(findLibsScript("C:/lvdsim", false, bundled) == "C:/lvdsim/scripts/libs/compile_libs.sh");
     CHECK(findLibsScript("C:/lvdsim/bin", false, bundled) ==
           "C:/lvdsim/scripts/libs/compile_libs.sh"); // Linux layout
+    const auto mac = [](const std::string& p) {
+        return p == "/Applications/lvdsim.app/Contents/Resources/scripts/libs/compile_libs.sh";
+    };
+    CHECK(findLibsScript("/Applications/lvdsim.app/Contents/MacOS", false, mac) ==
+          "/Applications/lvdsim.app/Contents/Resources/scripts/libs/compile_libs.sh");
     CHECK(findLibsScript("C:/lvdsim", true, [](const std::string&) { return false; }).empty());
 }
 

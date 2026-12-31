@@ -48,6 +48,9 @@ private slots:
         QCOMPARE(findProgramDocument(root.path(), "tutorial.md"), expected);          // Windows folder
         QCOMPARE(findProgramDocument(root.filePath("bin"), "tutorial.md"), expected); // bin/ next to docs/
         QVERIFY(findProgramDocument(root.filePath("deep/build/debug/bin"), "tutorial.md").isEmpty());
+        QVERIFY(root.mkpath("a.app/MacOS") && root.mkpath("a.app/Resources/docs") &&
+                writeFile(root.filePath("a.app/Resources/docs/x.md"), "# X\n"));
+        QVERIFY(!findProgramDocument(root.filePath("a.app/MacOS"), "x.md").isEmpty()); // macOS bundle
         QVERIFY(root.mkpath("deep/docs") && writeFile(root.filePath("deep/docs/tutorial.md"), "# T\n"));
         QVERIFY(!findProgramDocument(root.filePath("deep/build/debug/bin"), "tutorial.md").isEmpty());
     }

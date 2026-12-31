@@ -24,7 +24,7 @@ QString nvcVersionLine(const QString& output) {
 QString findProgramDocument(const QString& programDir, const QString& fileName) {
     if (programDir.isEmpty())
         return {};
-    for (const char* sub : {"docs", "../docs", "../../../docs"}) {
+    for (const char* sub : {"docs", "../docs", "../Resources/docs", "../../../docs"}) {
         const QFileInfo f(QDir(programDir).filePath(QLatin1String(sub)), fileName);
         if (f.isFile())
             return QDir::cleanPath(f.absoluteFilePath());

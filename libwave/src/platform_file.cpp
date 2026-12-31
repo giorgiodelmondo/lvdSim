@@ -135,6 +135,22 @@ std::size_t StreamFile::read(std::uint64_t offset, char* to, std::size_t count) 
 
 #else
 
+namespace {
+
+bool reserveSpace(int fd, std::size_t size) {
+#ifdef __APPLE__
+    fstore_t store{};
+    store.fst_flags = F_ALLOCATEALL;
+    store.fst_posmode = F_PEOFPOSMODE;
+    store.fst_length = static_cast<off_t>(size);
+    return fcntl(fd, F_PREALLOCATE, &store) == 0 && ftruncate(fd, static_cast<off_t>(size)) == 0;
+#else
+    return posix_fallocate(fd, 0, static_cast<off_t>(size)) == 0;
+#endif
+}
+
+} // namespace
+
 Mapping mapTemporaryFile(const std::string& folder, std::size_t size) {
     std::string name = (spillFolder(folder) / "lvdsim_wave_XXXXXX").string();
     const int fd = mkstemp(name.data());
@@ -143,7 +159,7 @@ Mapping mapTemporaryFile(const std::string& folder, std::size_t size) {
     unlink(name.c_str()); // the mapping keeps it
     void* p = MAP_FAILED;
     // Reserves the space: a write to a mapped page without disk space would end the program
-    if (posix_fallocate(fd, 0, static_cast<off_t>(size)) == 0)
+    if (reserveSpace(fd, size))
         p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     if (p == MAP_FAILED)
@@ -160,12 +176,19 @@ void releasePages(const Mapping& m, std::size_t size) noexcept {
 }
 
 bool punchHole(const std::string& path, std::uint64_t from, std::uint64_t to) noexcept {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
     const int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC);
     if (fd < 0)
         return false;
+#ifdef __linux__
     const bool ok = fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, static_cast<off_t>(from),
                               static_cast<off_t>(to - from)) == 0;
+#else
+    fpunchhole_t hole{}; // whole blocks of the file system only, else it fails
+    hole.fp_offset = static_cast<off_t>(from);
+    hole.fp_length = static_cast<off_t>(to - from);
+    const bool ok = fcntl(fd, F_PUNCHHOLE, &hole) == 0;
+#endif
     close(fd);
     return ok;
 #else

@@ -1,0 +1,17 @@
+lvdsim @VERSION@ for macOS (@ARCH@) - open source HDL simulation front end (NVC kernel, familiar simulator commands)
+
+PREVIEW: this package is built and tested on the machines of GitHub, nobody has used it by hand on a Mac yet. Please report
+what does not work: https://github.com/giorgiodelmondo/lvdSim/issues
+
+Needs macOS @MINIMUM@ or newer.
+
+Install: copy lvdsim.app to Applications. It is not notarised by Apple, so macOS refuses the first start. To allow it, open
+System Settings > Privacy & Security after that first attempt and choose "Open Anyway".
+
+Command line tools (vlib vmap vdir vdel vcom vlog vopt vsim lvdsim-cli lvdsim-gui) are inside the application:
+
+    export PATH="/Applications/lvdsim.app/Contents/MacOS:$PATH"
+
+Everything else is in lvdsim.app/Contents/Resources: docs, examples (copy them to a place where you can write), licenses.
+
+Licence: GPL-3.0-or-later. Every bundled library and its licence are listed in Contents/Resources/licenses.

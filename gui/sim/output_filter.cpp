@@ -64,7 +64,7 @@ FilteredOutput OutputFilter::feed(const QByteArray& chunk) {
     data.replace(QByteArray("\x01", 1), QByteArray());
     data.replace(QByteArray("\x02", 1), QByteArray());
     data.replace("\r\n", "\n");
-    auto show = [this, marker](QByteArray b) {
+    auto show = [this](QByteArray b) {
         for (qsizetype at = 0; hiddenPrompts_ > 0 && (at = b.indexOf(marker, at)) >= 0; --hiddenPrompts_)
             b.remove(at, 1);
         return decodeToolText(b.replace(QByteArray(1, marker), "% "));

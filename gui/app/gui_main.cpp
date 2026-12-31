@@ -27,6 +27,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCompleter>
+#include <QDir>
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -58,6 +59,10 @@ int main(int argc, char** argv) {
         }
     }
     QApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+    if (QDir::currentPath() == QLatin1String("/")) // started from the Finder: nothing can be written there
+        QDir::setCurrent(QDir::homePath());
+#endif
     lvd::gui::installPaletteRepair(app); // some desktop themes give black placeholder text on dark fields
     const gui::GuiOptions o = gui::parseGuiOptions(QCoreApplication::arguments().mid(1));
 

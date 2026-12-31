@@ -57,6 +57,14 @@ TEST_CASE("a bundled nvc is found one directory up (bin/ layout)") {
     REQUIRE(findBundledNvc((root / "bin").string()).has_value());
 }
 
+TEST_CASE("a bundled nvc is found in the resources of a macOS bundle") {
+    const fs::path contents = freshDir("mac") / "lvdsim.app" / "Contents";
+    touch(contents / "MacOS" / "placeholder");
+    touch(contents / "Resources" / "nvc" / "bin" / kNvcName);
+    touch(contents / "Resources" / "nvc" / "lib" / "std" / "_index");
+    REQUIRE(findBundledNvc((contents / "MacOS").string()).has_value());
+}
+
 TEST_CASE("an incomplete bundle is not used") {
     const fs::path noLib = freshDir("c");
     touch(noLib / "nvc" / "bin" / kNvcName);

@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# macOS (Apple silicon): builds the kernel from the NVC fork, runs its test suite, builds and tests lvdsim with its GUI, makes the
+# package and tries it on another machine that has no Homebrew. Started by hand, and for every version tag. The packages are
+# artifacts of the run; a release gets them by hand.
+
+name: macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: Branch, tag or commit of the NVC fork
+        default: lvdsim
+      kernel_suite:
+        description: Run the test suite of the kernel
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  KERNEL_REPOSITORY: giorgiodelmondo/nvc
+  KERNEL_REF: ${{ inputs.kernel_ref || 'lvdsim' }}
+  KERNEL_PACKAGES: llvm automake libffi pkgconf zstd readline tcl-tk@8
+  QT_VERSION: 6.11.1
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  kernel-suite:
+    name: kernel test suite
+    if: ${{ github.event_name == 'push' || inputs.kernel_suite }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.KERNEL_REPOSITORY }}
+          ref: ${{ env.KERNEL_REF }}
+          fetch-depth: 0
+      - name: Install dependencies
+        run: brew install $KERNEL_PACKAGES check
+      - name: Configure
+        run: |
+          ./autogen.sh
+          mkdir build && cd build
+          export PKG_CONFIG_PATH="$(brew --prefix tcl-tk@8)/lib/pkgconfig:$(brew --prefix libffi)/lib/pkgconfig"
+          ../configure --with-llvm="$(brew --prefix llvm)/bin/llvm-config" --enable-debug --disable-lto --enable-tcl \
+            CPPFLAGS="-I$(brew --prefix readline)/include" LDFLAGS="-L$(brew --prefix readline)/lib"
+      - name: Build
+        run: make -C build -j "$(sysctl -n hw.logicalcpu)" everything
+      - name: Test
+        run: |
+          set -o pipefail
+          make -C build check 2>&1 | tee check.txt
+      - name: Keep the output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-suite
+          path: check.txt
+
+  package:
+    name: build, test, package
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.KERNEL_REPOSITORY }}
+          ref: ${{ env.KERNEL_REF }}
+          fetch-depth: 0
+          path: kernel/nvc
+      - name: Install dependencies
+        run: brew install $KERNEL_PACKAGES cmake ninja xz
+
+      - name: Build the kernel
+        run: |
+          cd kernel/nvc
+          ./autogen.sh
+          mkdir build && cd build
+          export PKG_CONFIG_PATH="$(brew --prefix tcl-tk@8)/lib/pkgconfig:$(brew --prefix libffi)/lib/pkgconfig"
+          ../configure --with-llvm="$(brew --prefix llvm)/bin/llvm-config" --enable-tcl \
+            CPPFLAGS="-I$(brew --prefix readline)/include" LDFLAGS="-L$(brew --prefix readline)/lib"
+          make -j "$(sysctl -n hw.logicalcpu)"
+          ./bin/nvc -L lib --version
+
+      - name: Install Qt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install --quiet aqtinstall
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 -m qtshadertools -O "$HOME/Qt"
+          echo "QT_DIR=$HOME/Qt/$QT_VERSION/macos" >>"$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake --preset macos-release -DLVDSIM_BUILD_GUI=ON -DCMAKE_PREFIX_PATH="$QT_DIR"
+      - name: Build
+        run: cmake --build --preset macos-release
+      - name: Test
+        run: |
+          export LVDSIM_NVC="$PWD/kernel/nvc/build/bin/nvc" LVDSIM_NVC_LIBDIR="$PWD/kernel/nvc/build/lib"
+          QT_QPA_PLATFORM=offscreen ctest --preset macos-release -j "$(sysctl -n hw.logicalcpu)" --timeout 600
+
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: scripts/package-macos.sh --skip-build
+      - name: Keep the package
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: |
+            build/package/*.tar.xz
+            build/package/*.dmg
+          compression-level: 0
+          if-no-files-found: error
+
+  try-package:
+    name: try the package
+    needs: package
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: package
+      - name: Hide Homebrew
+        run: sudo mv /opt/homebrew /opt/homebrew-hidden
+      - name: Try
+        run: scripts/test-macos-package.sh package/*.tar.xz "$RUNNER_TEMP/try"
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: |
+            ${{ runner.temp }}/try/run/*.png
+            ${{ runner.temp }}/try/run/*.txt

@@ -265,6 +265,10 @@ std::string findLibsScript(const std::string& appDir, bool windows,
         const std::string candidate = slashes((dir / "scripts" / "libs" / name).generic_string());
         if (fileExists(candidate))
             return candidate;
+        const std::string inBundle = // Contents/Resources of a macOS bundle
+            slashes((dir / "Resources" / "scripts" / "libs" / name).generic_string());
+        if (fileExists(inBundle))
+            return inBundle;
         if (!dir.has_parent_path() || dir.parent_path() == dir)
             break;
         dir = dir.parent_path();

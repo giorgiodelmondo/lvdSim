@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "parse_real.hpp"
+
 #include <lvdwave/fst_loader.hpp>
 #include <lvdwave/vcd_loader.hpp>
 
@@ -572,8 +574,7 @@ private:
             const char* from = value_.data() + (value_.starts_with('+') ? 1 : 0);
             const char* to = value_.data() + value_.size();
             double v = 0.0;
-            if (const auto [end, ec] = std::from_chars(from, to, v);
-                ec == std::errc::invalid_argument || end != to)
+            if (const auto [end, ec] = parseReal(from, to, v); ec == std::errc::invalid_argument || end != to)
                 return fail("bad real value " + quoted(value_));
             else if (ec == std::errc::result_out_of_range) {
                 v = realOutOfRange(std::string_view(from, to));

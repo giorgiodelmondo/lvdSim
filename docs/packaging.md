@@ -1,6 +1,6 @@
 # Packaging
 
-Two reproducible packages, both self contained: no environment variables are needed. The tools find nvc,
+Reproducible packages for Windows and Linux and a preview for macOS, all self contained: no environment variables are needed. The tools find nvc,
 its libraries and the Tcl package relative to their own executable.
 
 First steps with a package (unzip, PATH, first design, GUI tour): [../README.md](../README.md) and [tutorial.md](tutorial.md).
@@ -738,3 +738,24 @@ only Core, Gui, Widgets, Network and Svg with their plugins are deployed, no GPL
 readline, zlib, zstd, ncurses, termcap, libiconv, expat, libxml2, winpthreads. nvc is a separate program under GPL-3.0; the
 fork changes are the branch `lvdsim` of `giorgiodelmondo/nvc` (commit in `build-info.txt`), which must accompany binary distribution as corresponding source, together with the lvdsim source.
 GNU readline (GPL-3) is linked into nvc, which is compatible with nvc's own licence.
+
+## macOS
+
+Preview, made by `scripts/package-macos.sh` in the workflow described in [building-macos.md](building-macos.md). `lvdsim.app` holds everything:
+
+```
+lvdsim.app/Contents/
+  MacOS/          lvdsim-gui, lvdsim-cli and its copies vlib vmap vdir vdel vcom vlog vopt vsim
+  Frameworks/ PlugIns/    Qt, from macdeployqt (+ the offscreen platform)
+  Resources/      nvc/{bin,lib,include}  tcl/compat  scripts/libs  docs  examples  licenses
+  Resources/nvc/lib/dylibs/   LLVM, libffi, zstd, readline, Tcl and what they need
+```
+
+- The programs look for `nvc`, `tcl`, `scripts` and `docs` in `../Resources` too.
+- The script copies every library that does not belong to macOS, changes the references to paths relative to the file, and stops when a reference to
+  the build machine is left.
+- The signature is an ad-hoc one. Without an Apple developer account the package cannot be notarised, and the user has to allow the first start in
+  System Settings > Privacy & Security.
+- The oldest macOS is the highest one that the programs ask for; it is written into `Info.plist` and `README.txt`. Libraries from Homebrew ask for the version
+  of the machine that builds the package.
+- Nothing is deleted: the script stops if the outputs exist.

@@ -6,10 +6,17 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <cerrno>
 #include <csignal>
+#include <cstdint>
 #include <fcntl.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+#endif
+#ifdef __APPLE__
+#include <climits>
+#include <mach-o/dyld.h>
+#include <sys/event.h>
 #endif
 #include <sys/wait.h>
 #include <unistd.h>
@@ -374,12 +381,48 @@ std::string environmentValue(const char* name) {
 
 namespace {
 
-// Called in a new process: the kernel ends it when `parent` ends, also when that is killed.
+#ifdef __APPLE__
+// Runs in a process of its own: ends `child` when `parent` ends. Only calls that are allowed after fork.
+[[noreturn]] void watchParent(pid_t parent, pid_t child) {
+    setsid(); // a Ctrl-C at the terminal is not for this process
+    for (int fd = 0; fd < 1024; ++fd)
+        close(fd); // a reader of the child's output waits until every copy of the pipe is closed
+    const int queue = kqueue();
+    struct kevent wanted[2];
+    EV_SET(&wanted[0], child, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
+    EV_SET(&wanted[1], parent, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
+    if (kevent(queue, &wanted[0], 1, nullptr, 0, nullptr) != 0)
+        _exit(0); // the child has ended already
+    if (kevent(queue, &wanted[1], 1, nullptr, 0, nullptr) == 0) {
+        struct kevent event;
+        int n;
+        do
+            n = kevent(queue, nullptr, 0, &event, 1, nullptr);
+        while (n < 0 && errno == EINTR);
+        if (n != 1 || event.ident == static_cast<uintptr_t>(child))
+            _exit(0);
+    }
+    kill(child, SIGKILL);
+    _exit(0);
+}
+#endif
+
+// Called in a new process: it is ended when `parent` ends, also when that is killed.
 void dieWithParent([[maybe_unused]] pid_t parent) {
 #ifdef __linux__
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     if (getppid() != parent) // it has ended already
         _exit(1);
+#elif defined(__APPLE__)
+    const pid_t child = getpid();
+    const pid_t between = fork(); // so that the watcher is not a child of the program that runs here
+    if (between == 0) {
+        if (fork() == 0)
+            watchParent(parent, child);
+        _exit(0);
+    }
+    if (between > 0)
+        waitpid(between, nullptr, 0);
 #endif
 }
 
@@ -505,11 +548,13 @@ bool ChildProcess::start(const std::vector<std::string>& argv, const ProcessOpti
         return false;
     }
     int errPipe[2];
-    if (pipe2(errPipe, O_CLOEXEC) != 0) {
+    if (pipe(errPipe) != 0) {
         close(out);
         *error = "pipe failed";
         return false;
     }
+    fcntl(errPipe[0], F_SETFD, FD_CLOEXEC);
+    fcntl(errPipe[1], F_SETFD, FD_CLOEXEC);
     const pid_t self = getpid();
     const pid_t pid = fork();
     if (pid < 0) {
@@ -596,11 +641,20 @@ void endWithParentProcess() {
 }
 
 std::string executablePath() {
+#ifdef __APPLE__
+    char given[4096];
+    std::uint32_t size = sizeof given;
+    char real[PATH_MAX];
+    if (_NSGetExecutablePath(given, &size) != 0 || realpath(given, real) == nullptr)
+        return {};
+    return real;
+#else
     char buf[4096];
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0)
         return {};
     return std::string(buf, static_cast<std::size_t>(n));
+#endif
 }
 
 #endif

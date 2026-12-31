@@ -62,6 +62,7 @@ std::string findCompatTcl() {
     if (!dir.empty()) {
         candidates.push_back(dir / "tcl" / "compat" / "lvdcompat.tcl");
         candidates.push_back(dir / ".." / "tcl" / "compat" / "lvdcompat.tcl");
+        candidates.push_back(dir / ".." / "Resources" / "tcl" / "compat" / "lvdcompat.tcl"); // macOS bundle
     }
 #ifdef LVDSIM_SOURCE_TCL_DIR
     candidates.emplace_back(fs::path(LVDSIM_SOURCE_TCL_DIR) / "lvdcompat.tcl");
@@ -80,7 +81,7 @@ std::optional<BundledNvc> findBundledNvc(const std::string& programDir) {
     if (programDir.empty())
         return std::nullopt;
     const fs::path base(programDir);
-    for (const fs::path& root : {base / "nvc", base / ".." / "nvc"}) {
+    for (const fs::path& root : {base / "nvc", base / ".." / "nvc", base / ".." / "Resources" / "nvc"}) {
         std::error_code ec;
         const fs::path lib = root / "lib";
         if (!fs::is_directory(lib / "std", ec) && !fs::is_regular_file(lib / "std", ec))

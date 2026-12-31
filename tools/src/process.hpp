@@ -41,8 +41,8 @@ std::vector<std::string> programArguments(int argc, char** argv);
 /// An environment variable in UTF-8, empty if unset.
 std::string environmentValue(const char* name);
 
-/// Linux: this process is ended when the one that started it ends. Nothing on Windows, where the job of the
-/// outermost vsim holds all the processes below it.
+/// Linux and macOS: this process is ended when the one that started it ends. Nothing on Windows, where the
+/// job of the outermost vsim holds all the processes below it.
 void endWithParentProcess();
 
 /// Full path of the running executable, or empty if unknown.
