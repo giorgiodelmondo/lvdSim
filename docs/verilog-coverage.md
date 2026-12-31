@@ -468,7 +468,7 @@ What does not work:
 - Nets in packages; an initial value in a package that depends on itself.
 - `let` with typed arguments, or used from a package; `randomize` with constraints, of arrays or of elements.
 - Patterns as an argument of a function that is declared later in the file: put the type in front (`t'{1, 2}`).
-- `const'` casts, `$dumpports`, `$system`.
+- `const'` casts, `$dumpports`; a hierarchical name in the initial value of a variable of a module.
 - Unpacked unions, classes with parameters, virtual interfaces, signals of clocking blocks (`cb.x`, `##n` as a statement), covergroups, checkers.
 - `$past`, `$rose`, `$fell`, `$stable`, `$sampled` and similar outside concurrent assertions and clocked `always` procedures: a message says so.
 - A constant function of a module that calls a function declared later in the module: a message says so.

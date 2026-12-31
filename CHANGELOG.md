@@ -8,8 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - SystemVerilog: assignment patterns assigned to part of a packed array (`a[7:4] = '{default: b}`), and the formal arguments of a `` `define `` on several lines without `\`.
+- Verilog: `$system`.
+- SystemVerilog: methods of an enumeration on a type parameter (`t.first()`, `t.num()`), assignment patterns for objects of other instances, an underscore after the base of a
+  number (`8'h_a5`) and a macro as its size (`` `W'h12 ``).
+- `vlog` finds the language of a file with another extension (`.vlib`, `.lib`) from its text.
 
 ### Fixed
+- **Verilog, wrong results**: a relative hierarchical name (`block[3].v`) in a task or function called from another instance could read or write the object with the same name in the
+  instance of the caller.
+- **Verilog, wrong results**: a port declared again as a net with a value (`output o; wire o = a & b;`) was not driven and stayed Z.
+- `$readmemh` and `$readmemb`: a finish address outside the memory is a warning and the words that fit are loaded; nothing was loaded before.
+- SystemVerilog: wrong errors for a member that a structure does not have in a generate block that is not used, for elements and members in hierarchical names
+  (`u.regs[2].data.value`), for `.*` when all the ports are connected and for a variable in its own initial value.
 - SystemVerilog: two `always_comb` procedures that assign a default value first and read the outputs of each other ran forever ("limit of 10000 delta cycles reached"). The other
   processes now see only the values at the end of an `always_comb` or `always_latch` procedure.
 - SystemVerilog: a member of a structure parameter in the index of a driven variable (`assign o[i + Cfg.N] = ...`) was taken for a value that can change, with the wrong error
@@ -20,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 ### Performance
 - Designs with large packed structures (thousands of bits) are simulated much faster: intermediate values no longer go through the garbage collector, and one member is replaced
   without a copy of the whole structure.
+- Windows: several simulations of a large design at the same time take much less memory from the system (1.6 GB in place of 9.7 GB for four copies of a CVA6 system).
 
 ## [0.7.1] - 2026-12-30
 
