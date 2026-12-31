@@ -11,8 +11,12 @@
 
 namespace lvd::gui {
 
-/// True when both name the same file: compared as absolute, cleaned paths, ignoring case on Windows.
+/// True when both name the same file: compared as absolute, cleaned paths, ignoring case on Windows. Files of
+/// the same name are also compared with the links of their folders followed.
 bool sameSourceFile(const QString& a, const QString& b);
+/// The name of a file below a folder. When the names do not show it, the links of both are followed; the
+/// result starts with ".." or is absolute when the file is elsewhere.
+QString pathBelow(const QString& folder, const QString& file);
 /// The absolute, cleaned form of a file name (relative names are taken from the current directory).
 QString absoluteSourcePath(const QString& file);
 
@@ -29,14 +33,14 @@ struct LineBreakpoint {
     int line = 0; ///< 1 based
     bool enabled = true;
     State state = State::Planned;
-    QVector<int> ids; ///< kernel ids (more than one if the same line was also added in the shell)
-    int hits = 0;     ///< stops counted by the kernel in this simulation
-    QString note;     ///< reason of a rejection
-    QString condition; ///< stops only when it is true; empty: always
-    int stopHits = 0;  ///< stops from this hit on; 0: at every one
-    QString command;   ///< commands run at a stop
+    QVector<int> ids;        ///< kernel ids (more than one if the same line was also added in the shell)
+    int hits = 0;            ///< stops counted by the kernel in this simulation
+    QString note;            ///< reason of a rejection
+    QString condition;       ///< stops only when it is true; empty: always
+    int stopHits = 0;        ///< stops from this hit on; 0: at every one
+    QString command;         ///< commands run at a stop
     bool fromScript = false; ///< a script set it: it does so again at the next start, so it is not stored
-    int sent = 0;      ///< times it was sent: tells the answer to the last one from those to earlier forms
+    int sent = 0; ///< times it was sent: tells the answer to the last one from those to earlier forms
     bool plain() const noexcept { return condition.isEmpty() && stopHits == 0 && command.isEmpty(); }
     /// "if total > 5, from hit 3, runs commands"; empty for a plain breakpoint.
     QString propertiesText() const;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/dialog_parts.hpp"
 
+#include "app/line_breakpoints.hpp"
+
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
@@ -63,7 +65,7 @@ QString below(const QString& path, const QString& base) {
     const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
     if (!QDir::isAbsolutePath(clean))
         return clean;
-    const QString rel = QDir(base.isEmpty() ? QDir::currentPath() : base).relativeFilePath(clean);
+    const QString rel = pathBelow(base.isEmpty() ? QDir::currentPath() : base, clean);
     return rel.startsWith(QLatin1String("..")) || QDir::isAbsolutePath(rel) ? clean : rel;
 }
 

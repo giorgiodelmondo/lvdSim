@@ -72,15 +72,17 @@ lvd::tools::Environment environment() {
 struct Demo {
     QTemporaryDir dir;
     QString before = QDir::currentPath();
+    QString here; // the temporary folder without links, as the program sees it
     explicit Demo(const QByteArray& project = kProject) {
         QDir::setCurrent(dir.path());
+        here = QDir::currentPath();
         put("tb.vhd", kBench);
         put("demo.lvdproj", project);
         put("next/other.lvdproj", "[project]\nname = other\n[library work]\nfile = ../tb.vhd\n"
                                   "[test only]\ntop = tb\n");
     }
     ~Demo() { QDir::setCurrent(before); }
-    QString file(const QString& name) const { return QDir(dir.path()).absoluteFilePath(name); }
+    QString file(const QString& name) const { return QDir(here).absoluteFilePath(name); }
 };
 
 struct Heard {

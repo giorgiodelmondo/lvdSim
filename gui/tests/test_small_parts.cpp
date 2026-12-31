@@ -270,7 +270,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!s.busy(), 20000);
         s.send("puts [file tail [pwd]]; puts [string match *tools* $env(PATH)]; puts \"a\\\\b\"");
         QTRY_VERIFY_WITH_TIMEOUT(!s.busy(), 20000);
-        QVERIFY2(said.contains(QFileInfo(d.dir.path()).fileName() + "\n1\n"), qPrintable(said));
+        QVERIFY2(said.contains(QFileInfo(QDir(d.dir.path()).canonicalPath()).fileName() + "\n1\n"),
+                 qPrintable(said));
         // the trace has both directions, one line each, control bytes as numbers
         const QByteArray raw = contents(trace);
         QVERIFY2(raw.contains(" us >> ") && raw.contains(" us << "), raw.constData());

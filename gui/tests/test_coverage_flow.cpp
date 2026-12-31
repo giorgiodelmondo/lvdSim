@@ -106,8 +106,9 @@ private slots:
         QVERIFY(w.simulationRunning());
         QVERIFY(w.waitUntilIdle());
         // An absolute database name for nvc: replies and a later change of the working directory agree on it.
-        QCOMPARE(w.sessionCoverageFile(), d.file("fsmtop.ncdb"));
-        QVERIFY(w.sessionArguments().contains("--cover-file=" + d.file("fsmtop.ncdb")));
+        const QString database = QDir::current().absoluteFilePath("fsmtop.ncdb");
+        QCOMPARE(w.sessionCoverageFile(), database);
+        QVERIFY(w.sessionArguments().contains("--cover-file=" + database));
         w.sendCommand("run 100 ns");
         QVERIFY(w.waitUntilIdle());
 
@@ -196,7 +197,7 @@ private slots:
         QVERIFY(!w.coverageEnabled());
         QVERIFY(w.startSimulation({"-coverage", "-lvdcoverfile", "cov dir/my run.ncdb", "work.FsmTop"}));
         QVERIFY(w.waitUntilIdle());
-        QCOMPARE(w.sessionCoverageFile(), d.file("cov dir/my run.ncdb"));
+        QCOMPARE(w.sessionCoverageFile(), QDir::current().absoluteFilePath("cov dir/my run.ncdb"));
         w.sendCommand("run 120 ns");
         QVERIFY(w.waitUntilIdle());
         QSignalSpy loaded(&w, &SimWindow::coverageLoaded);

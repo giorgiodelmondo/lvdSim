@@ -126,6 +126,31 @@ private slots:
     }
 
     // ---- line breakpoint list -------------------------------------------------------------------
+    void namesThroughALinkAreTheSameFile() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("real/src") && QDir(dir.path()).mkpath("other/src"));
+        const QString file = writeFile(dir, "real/src/t.vhd", kSource);
+        const QString twin = writeFile(dir, "other/src/t.vhd", kSource);
+        QVERIFY(!sameSourceFile(file, twin));
+        QVERIFY(!sameSourceFile(file, dir.filePath("real/src/none.vhd")));
+        QCOMPARE(pathBelow(dir.filePath("real"), file), QString("src/t.vhd"));
+        QCOMPARE(pathBelow(dir.filePath("real"), twin), QString("../other/src/t.vhd"));
+        QVERIFY(pathBelow(dir.filePath("real/src"), dir.filePath("real")).startsWith(".."));
+#ifndef Q_OS_WIN // links need a privilege there
+        QVERIFY(QFile::link(dir.filePath("real"), dir.filePath("link")));
+        const QString linked = dir.filePath("link/src/t.vhd");
+        QVERIFY(sameSourceFile(file, linked));
+        QVERIFY(!sameSourceFile(twin, linked));
+        LineBreakpointList l;
+        QCOMPARE(l.add(file, 7), 0);
+        QCOMPARE(l.add(linked, 7), 0); // already there
+        QCOMPARE(l.inFile(linked).size(), 1);
+        QCOMPARE(pathBelow(dir.filePath("link"), file), QString("src/t.vhd"));
+        QCOMPARE(pathBelow(dir.filePath("real"), linked), QString("src/t.vhd"));
+        QCOMPARE(pathBelow(dir.filePath("link"), dir.filePath("real/src/new.vhd")), QString("src/new.vhd"));
+#endif
+    }
+
     void listAddsRemovesAndComparesFiles() {
         QTemporaryDir dir;
         const QString f = writeFile(dir, "t.vhd", kSource);

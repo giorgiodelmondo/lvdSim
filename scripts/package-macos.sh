@@ -89,7 +89,8 @@ chmod -R u+w "$res/nvc"
 # ---- shared libraries of the kernel: copy what does not belong to macOS, refer to it relative to the file ----
 libs=$res/nvc/lib/dylibs
 isMachO() { file -b "$1" | grep -q '^Mach-O'; }
-references() { otool -L "$1" | tail -n +2 | sed -E 's/^[[:space:]]*(.*) \(compatibility.*$/\1/'; }
+# Only the lines with a version: files for several processors have a heading for each of them.
+references() { otool -L "$1" | sed -nE 's/^[[:space:]]+(.*) \(compatibility.*$/\1/p'; }
 rpaths() { otool -l "$1" | awk '/LC_RPATH/ {r = 1} r && $1 == "path" {print $2; r = 0}'; }
 findLibrary() { # reference, file that has it (at its original place)
     local dir p
@@ -128,7 +129,9 @@ bundle() { # file in the package, the same file at its original place, how it re
 }
 bundle "$res/nvc/bin/nvc" "$nvcBuild/bin/nvc" @loader_path/../lib/dylibs
 for f in "$res"/nvc/lib/siginit.*; do
-    if [ -f "$f" ]; then bundle "$f" "$nvcBuild/lib/$(basename "$f")" @loader_path/dylibs; fi
+    [ -f "$f" ] || continue
+    if [ -n "$(otool -D "$f" | tail -n +2)" ]; then install_name_tool -id "@loader_path/$(basename "$f")" "$f"; fi
+    bundle "$f" "$nvcBuild/lib/$(basename "$f")" @loader_path/dylibs
 done
 
 # ---- scripts, documents, examples ----

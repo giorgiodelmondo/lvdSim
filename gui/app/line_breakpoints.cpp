@@ -12,6 +12,8 @@
 #include <QSet>
 
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 
 namespace lvd::gui {
 
@@ -29,7 +31,37 @@ bool sameSourceFile(const QString& a, const QString& b) {
 #else
     constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
 #endif
-    return absoluteSourcePath(a).compare(absoluteSourcePath(b), cs) == 0;
+    const QFileInfo fa(absoluteSourcePath(a));
+    const QFileInfo fb(absoluteSourcePath(b));
+    if (fa.filePath().compare(fb.filePath(), cs) == 0)
+        return true;
+    // The simulator knows the real folder, the user may have come through a link (/tmp and /var on macOS).
+    // File systems of macOS give accented letters back in another form.
+    const auto name = [](const QFileInfo& f) {
+        return f.fileName().normalized(QString::NormalizationForm_C);
+    };
+    if (name(fa).compare(name(fb), Qt::CaseInsensitive) != 0)
+        return false;
+    std::error_code error;
+    return std::filesystem::equivalent(fa.filesystemFilePath(), fb.filesystemFilePath(), error) && !error;
+}
+
+QString pathBelow(const QString& folder, const QString& file) {
+    const auto elsewhere = [](const QString& p) {
+        return p == QLatin1String("..") || p.startsWith(QLatin1String("../")) || QDir::isAbsolutePath(p);
+    };
+    const QString path = absoluteSourcePath(file);
+    const QString rel = QDir(folder).relativeFilePath(path);
+    if (!elsewhere(rel))
+        return rel;
+    // The file itself may be new, or a link that keeps its name: only its folder is followed.
+    const QFileInfo fi(path);
+    const QString realFolder = QDir(folder).canonicalPath();
+    const QString realParent = QDir(fi.path()).canonicalPath();
+    if (realFolder.isEmpty() || realParent.isEmpty())
+        return rel;
+    const QString real = QDir(realFolder).relativeFilePath(QDir(realParent).filePath(fi.fileName()));
+    return elsewhere(real) ? rel : real;
 }
 
 QString LineBreakpoint::propertiesText() const {

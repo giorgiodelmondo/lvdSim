@@ -20,6 +20,7 @@
 #include <QDockWidget>
 #include <QMenu>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QtTest>
 
 #ifndef Q_OS_WIN
@@ -366,6 +367,7 @@ private slots:
         qputenv("XDG_DATA_HOME", QFile::encodeName(data.path()));
         // The library is written by the elaboration, the folder of the sources is not.
         QFile::setPermissions(o.d.dir.path(), QFile::ReadOwner | QFile::ExeOwner);
+        const QString place = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         const bool started = o.start({"-coverage", "work.t"});
         const QString database = w.sessionCoverageFile();
         w.stopSimulation();
@@ -374,8 +376,7 @@ private slots:
         before.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", before);
         QVERIFY(started);
         HAS(o.text(), "is not writable; the coverage database goes to");
-        QVERIFY2(database.startsWith(data.path()) && database.endsWith("coverage/t.ncdb"),
-                 qPrintable(database));
+        QVERIFY2(database.startsWith(place) && database.endsWith("coverage/t.ncdb"), qPrintable(database));
         QCOMPARE(w.coverageDatabases(), QStringList{database});
     }
 

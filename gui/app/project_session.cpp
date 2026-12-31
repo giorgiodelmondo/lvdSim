@@ -2,6 +2,7 @@
 #include "app/project_session.hpp"
 
 #include "app/file_writer.hpp"
+#include "app/line_breakpoints.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -285,7 +286,7 @@ int ProjectSession::addFiles(int library, const QStringList& files) {
     int added = 0;
     for (const QString& f : files) {
         const QString abs = QFileInfo(f).absoluteFilePath();
-        QString rel = QDir(dir_).relativeFilePath(abs);
+        QString rel = pathBelow(dir_, abs);
         if (rel.startsWith(QLatin1String("../../../")) || QDir::isAbsolutePath(rel))
             rel = abs; // far away (or another drive): keep it absolute
         const bool known = std::any_of(lib.files.begin(), lib.files.end(),

@@ -9,6 +9,7 @@
 #include "app/generics_table.hpp"
 #include "app/library_dialog.hpp"
 #include "app/library_pane.hpp"
+#include "app/line_breakpoints.hpp"
 #include "app/problems_pane.hpp"
 #include "app/project_session.hpp"
 #include "app/sim_window.hpp"
@@ -486,7 +487,7 @@ private slots:
         QVERIFY2(c->status()->text().contains("1 error"), qPrintable(c->status()->text()));
         QCOMPARE(w.problems()->count(), 1);
         w.problems()->activateRow(0);
-        QCOMPARE(w.source()->filePath(), QDir::current().absoluteFilePath(bad));
+        QVERIFY2(sameSourceFile(w.source()->filePath(), bad), qPrintable(w.source()->filePath()));
         // repaired and compiled again, from the menu entry's function
         put(bad, "entity e is end;\narchitecture a of e is\nbegin\nend;\n");
         QVERIFY(w.flow()->compileAgain());

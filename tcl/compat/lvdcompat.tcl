@@ -1092,19 +1092,21 @@ namespace eval ::lvd {
 
     proc remoteCall {words} {
         variable remote
+        variable remoteKey
         variable remoteTime
         variable resumed
         if {$remote eq {}} { return -code error "[lindex $words 0]: no design is loaded" }
         remoteSend CMD $words
-        set design $remote
+        # The key is new for every design; the name of a closed channel can come back for the next one.
+        set design $remoteKey
         while {1} {
             # quit -sim in a script called from here ends the wait, also when another design is loaded by now
-            lassign [expr {$remote eq $design ? [remoteEvent] : "closed"}] kind message
+            lassign [expr {$remote ne {} && $remoteKey eq $design ? [remoteEvent] : "closed"}] kind message
             switch -- $kind {
                 call {
                     lassign $message script remoteTime
                     set code [catch {uplevel #0 $script} result]
-                    if {$remote eq $design} { remoteSend RET [list $code $result] }
+                    if {$remote ne {} && $remoteKey eq $design} { remoteSend RET [list $code $result] }
                 }
                 stop { catch {puts $remote [list ::lvd::callback ::lvd::stopPrompt]} }
                 reply {
