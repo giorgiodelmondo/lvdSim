@@ -30,6 +30,8 @@ SETTINGS = {
     "OpenTitan": {"options": ["--init-zero"], "tolerance": 0.01},
     # The program "phil" saves registers which nothing has written yet, and the processor then stays undefined
     "Servant": {"options": ["--init-zero"]},
+    # The program "cmark_iccm" ends with a read of a memory word which nothing has written, and its error correction spreads that
+    "VeeR-EH1": {"options": ["--init-zero"]},
     "Vortex": {"options": ["--init-zero"]},
     "XiangShan": {"defines": dict(CHISEL, RANDOMIZE_DELAY=0)},
     # Selects a field which its struct does not have; no configuration contains an instance of this module
