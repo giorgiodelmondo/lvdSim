@@ -469,9 +469,7 @@ REFUSES | t_lparam_dep_iface7
 REFUSES | t_lparam_dep_iface8
 REFUSES | t_lparam_dep_iface9
 REFUSES | t_math_countbits_tri
-WRONG | t_math_postinc
 REFUSES | t_math_pow6
-WRONG | t_math_real_round
 WRONG | t_math_shortreal
 REFUSES | t_math_signed4
 REFUSES | t_mem_cond
@@ -525,7 +523,6 @@ REFUSES | t_param_override_pattern
 REFUSES | t_param_override_typedef
 REFUSES | t_param_resolve_args
 REFUSES | t_param_type5
-WRONG | t_param_type6
 REFUSES | t_param_type_dot
 REFUSES | t_param_type_from_iface_struct
 REFUSES | t_param_type_implicit
@@ -760,7 +757,6 @@ REFUSES | t_struct_init_trace
 REFUSES | t_struct_negate
 WRONG | t_struct_nest_uarray
 REFUSES | t_struct_pat
-WRONG | t_struct_unpacked_init
 REFUSES | t_struct_unpacked_init_param
 REFUSES | t_struct_with_param_class
 REFUSES | t_subclass_nonconstrained_enum
@@ -769,8 +765,6 @@ REFUSES | t_sys_file_autoflush
 REFUSES | t_sys_file_basic
 REFUSES | t_sys_file_basic_cover_expr
 WRONG | t_sys_file_basic_mcd
-WRONG | t_sys_file_eof
-WRONG | t_sys_file_zero
 REFUSES | t_sys_get_init_seed
 WRONG | t_sys_monitor_changes
 REFUSES | t_sys_psprintf
@@ -820,7 +814,6 @@ WRONG | t_typename_min
 REFUSES | t_udp_nonsequential
 WRONG | t_udp_sequential
 REFUSES | t_unbounded
-WRONG | t_unconnected
 REFUSES | t_union_soft
 REFUSES | t_union_unpacked
 WRONG | t_uniqueif

@@ -101,7 +101,6 @@ REFUSES | br_gh1497a
 REFUSES | br_gh1497b
 REFUSES | br_gh1548
 REFUSES | br_gh1549b
-WRONG | br_gh1554a
 REFUSES | br_gh156
 WRONG | br_gh1591a
 WRONG | br_gh1591b
@@ -147,7 +146,6 @@ REFUSES | br_gh553
 REFUSES | br_gh556
 ACCEPTS | br_gh60a
 REFUSES | br_gh782a
-WRONG | br_gh782c
 REFUSES | br_gh800
 ACCEPTS | br_gh840a
 ACCEPTS | br_gh840b
@@ -209,7 +207,6 @@ REFUSES | enum_in_struct
 ACCEPTS | enum_line_info
 ACCEPTS | enum_test3
 ACCEPTS | enum_test5
-WRONG | eofmt_percent
 REFUSES | escape1
 REFUSES | escaped_macro_name
 ACCEPTS | event_array
@@ -218,7 +215,6 @@ WRONG | final
 ACCEPTS | final_nested_block_task_fail
 WRONG | fmonitor2
 WRONG | fopen1
-WRONG | fopen2
 REFUSES | fork_join_dis
 WRONG | format
 WRONG | fread
@@ -282,7 +278,6 @@ REFUSES | non-polymorphic-abs
 REFUSES | paired_timing_gate_history
 ACCEPTS | par_mismatch
 REFUSES | param-width
-WRONG | param_string
 REFUSES | param_test3
 ACCEPTS | parameter_in_generate1
 REFUSES | parameter_named_empty
@@ -305,7 +300,6 @@ ACCEPTS | period_hdl_negative_limit_fail
 ACCEPTS | period_hdl_noedge_fail
 ACCEPTS | period_hdl_vector_fail
 WRONG | pic
-WRONG | plusargs_dec_underscore
 REFUSES | port-test2
 REFUSES | port_concat_coercion
 REFUSES | port_concat_output_coercion
@@ -328,7 +322,6 @@ REFUSES | pr1758122
 REFUSES | pr1787423
 REFUSES | pr1787423b
 WRONG | pr1787423c
-WRONG | pr1819452
 WRONG | pr1830834
 ACCEPTS | pr1862744b
 REFUSES | pr1864110a
@@ -538,7 +531,6 @@ WRONG | sformatf
 WRONG | signed_a
 REFUSES | specify6
 REFUSES | specify_01
-WRONG | specparam_range_list
 REFUSES | specparam_specify_reference_order
 REFUSES | specparam_wrapper_sdf
 WRONG | sscanf_u_oflow
@@ -568,7 +560,6 @@ ACCEPTS | sv_array_cassign_fail4
 ACCEPTS | sv_array_compare_fail
 REFUSES | sv_array_fixed_reduce
 REFUSES | sv_array_query_element
-WRONG | sv_array_query_param
 REFUSES | sv_array_query_select
 REFUSES | sv_assertion_label_disable
 ACCEPTS | sv_assertion_label_duplicate_fail
@@ -658,7 +649,6 @@ ACCEPTS | sv_default_argument_enum_function_fail
 ACCEPTS | sv_default_argument_enum_task_fail
 ACCEPTS | sv_default_argument_enum_type_fail
 ACCEPTS | sv_default_argument_enum_void_fail
-WRONG | sv_default_port_value1
 ACCEPTS | sv_default_port_value3
 WRONG | sv_deferred_assert1
 WRONG | sv_deferred_assert2
@@ -751,7 +741,6 @@ WRONG | sv_string6
 WRONG | sv_string_atox
 REFUSES | sv_string_char_assign_op
 ACCEPTS | sv_string_idx_err2
-WRONG | sv_string_param_select
 ACCEPTS | sv_task_call_order_event_fail
 ACCEPTS | sv_task_call_order_parameter_fail
 ACCEPTS | sv_task_call_order_variable_fail
@@ -831,7 +820,6 @@ REFUSES | sv_virtual_interface_array
 REFUSES | sv_virtual_interface_basic
 REFUSES | sv_virtual_interface_event
 REFUSES | sv_virtual_interface_null
-WRONG | sv_wildcard_import2
 ACCEPTS | sv_wildcard_import4
 ACCEPTS | sv_wildcard_port_duplicate_fail
 WRONG | sv_wildcard_port_order
@@ -871,7 +859,6 @@ WRONG | tranif0
 WRONG | tranif1
 ACCEPTS | uarray_ca_fail
 REFUSES | udp_ansi_initial_reg
-WRONG | uncon_drive
 ACCEPTS | undef_lval_select3b
 ACCEPTS | undef_lval_select3c
 ACCEPTS | undef_lval_select4b
@@ -896,7 +883,6 @@ REFUSES | vlog95_wrapper_delay
 WRONG | vpi_array_pattern_prefix
 WRONG | vpi_array_word_select_signedness
 WRONG | vpi_class_array_pattern_prefix
-WRONG | vpi_expression_real_signedness
 WRONG | vpi_part_select_range
 WRONG | vpi_queue_pattern_prefix
 REFUSES | vpi_short_package_fullname
