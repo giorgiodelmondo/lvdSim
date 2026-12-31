@@ -72,6 +72,13 @@ cp -r "$tclLib" "$stage/nvc/lib/tcl8.6"
 rm -f "$stage/nvc/lib/tcl8.6/tclAppInit.c"
 tclMods=$(ls -d /usr/share/tcltk/tcl8 2>/dev/null | head -1 || true)
 [ -n "$tclMods" ] && cp -r "$tclMods" "$stage/nvc/lib/tcl8"
+# Debian keeps the modules (msgcat, which "clock format" needs) in tcl8.6/tcl8 and finds them through a fixed path in /usr/share:
+# put them where Tcl looks relative to the program.
+if [ ! -d "$stage/nvc/lib/tcl8" ] && [ -d "$stage/nvc/lib/tcl8.6/tcl8" ]; then
+    mkdir -p "$stage/nvc/lib/tcl8"
+    mv "$stage/nvc/lib/tcl8.6/tcl8" "$stage/nvc/lib/tcl8/8.6"
+fi
+ls "$stage"/nvc/lib/tcl8/8.*/msgcat-*.tm >/dev/null 2>&1 || { echo "Tcl module msgcat not found in the package"; exit 1; }
 
 cp "$root/tcl/compat/lvdcompat.tcl" "$stage/tcl/compat/"
 cp "$root/scripts/libs/compile_libs.sh" "$root/scripts/libs/compile_libs.bat" "$stage/scripts/libs/"
