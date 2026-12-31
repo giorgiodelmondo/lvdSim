@@ -29,6 +29,10 @@ All notable changes to this project are documented here. The format follows
   window shows them, and names without the first slash. They accepted only `/dut/x`.
 
 ### Fixed
+- **Verilog, wrong results**: a static task with an `inout` argument that waits (`#`, `@`, `wait`) or calls another task did not receive the value of the argument. It worked in 0.3.
+- **Verilog, wrong results**: ones in place of zeros came in from the left when a 64-bit constant with the top bit set was shifted to the right by a constant (`'1 >> 48`,
+  `64'hF000_0000_0000_0000 >> 60`).
+- Linux: `vsim` and the window did not start on a system without Tcl 8.6 installed ("Can't find a usable init.tcl"). The package now uses its own Tcl library.
 - **Verilog, wrong results**: a relative hierarchical name (`block[3].v`) in a task or function called from another instance could read or write the object with the same name in the
   instance of the caller.
 - **Verilog, wrong results**: a port declared again as a net with a value (`output o; wire o = a & b;`) was not driven and stayed Z.

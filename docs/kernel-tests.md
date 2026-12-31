@@ -69,15 +69,15 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `2332b3d31` (2026-12-31, change sets 389 to 415, 422 and 423, version 0.7.1)
+### Commit `70aa91ac9` (2026-12-31, change sets 389 to 415, 422, 423 and 425 to 427, version 0.7.1)
 
-Checks on open-source designs and more tests; 2108 entries in `testlist.txt`. They run 94.8 % of the lines of the kernel, see [test coverage](test-coverage.md).
+Checks on open-source designs and more tests; 2111 entries in `testlist.txt`. They run 94.8 % of the lines of the kernel, see [test coverage](test-coverage.md).
 
 | | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
 |---|---|---|---|
-| regress | 1943 ok, 165 skipped (`disabled on windows`), 0 failed | 2108 ok, 0 failed | 2108 ok, 0 failed |
-| regress with `NVC_IDLE_SKIP=2` | 1943 ok, 165 skipped, 0 failed | not run | not run |
-| unit tests | not run (no fork support) | 1317 checks, 0 failures | run with the same command, 0 failures |
+| regress | 1945 ok, 166 skipped (`disabled on windows`), 0 failed | 2111 ok, 0 failed | 2111 ok, 0 failed |
+| regress with `NVC_IDLE_SKIP=2` | 1945 ok, 166 skipped, 0 failed | not run | not run |
+| unit tests | not run (no fork support) | 1318 checks, 0 failures | run with the same command, 0 failures |
 
 lvdsim against this kernel: 670 tests on Windows and 687 on Linux, 0 failed, 1 skipped on each.
 
