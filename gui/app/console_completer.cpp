@@ -238,7 +238,7 @@ QStringList ConsoleCompleter::builtinCommands() {
     QStringList l =
         words("help exit copyright find run step breakpoint stack locals restart examine exa force "
               "noforce deposit readmem echo describe processes "
-              "add delete log wave view radix configure transcript onerror onbreak onElabError "
+              "add delete log wave view radix configure transcript onerror onbreak onfinish onElabError "
               "quietly do when nowhen stop resume abort bp bd vcd quit "
               "vlib vmap vdir vdel vcom vlog vopt "
               "after append array break catch cd clock close concat continue dict encoding eof error "

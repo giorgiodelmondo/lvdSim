@@ -489,9 +489,9 @@ private:
     }
 
     void vsim(const std::vector<std::string>& args) {
-        static const std::set<std::string> withValue = {"-do",       "-lib",      "-L",       "-wlf",
-                                                        "-l",        "-t",        "-sv_seed", "-title",
-                                                        "-onfinish", "-suppress", "-g",       "-G"};
+        static const std::set<std::string> withValue = {
+            "-do",      "-lib",   "-work",     "-L",        "-wlf", "-l", "-t",
+            "-sv_seed", "-title", "-onfinish", "-suppress", "-g",   "-G"};
         Test t;
         std::vector<std::string> tops;
         std::vector<std::string> scripts; // the values of -do
@@ -533,7 +533,7 @@ private:
                     (t.commands.empty() ? "" : "; ") +
                     (scripts.size() > 1 && read(d) ? "do " + text::tclWord(rel(d)) : oneLineCommands(d));
         }
-        const std::string lib = optionValue(args, "-lib", "");
+        const std::string lib = optionValue(args, "-lib", optionValue(args, "-work", ""));
         for (const std::string& top : tops)
             t.top += (t.top.empty() ? "" : " ") +
                      ((lib.empty() || top.find('.') != std::string::npos) ? top : lib + "." + top);

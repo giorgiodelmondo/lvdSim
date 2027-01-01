@@ -358,10 +358,13 @@ const std::vector<OptSpec>& vcomOptions() {
         {"-novopt", 0, Use::AlreadySo},
         {"-noaccel", 1, Use::AlreadySo},
         {"+acc*", 0, Use::AlreadySo},
+        {"-vopt", 0, Use::NoEffect},
         {"-nocheck", 0, Use::NoEffect},
         {"-lint", 0, Use::NoEffect},
         {"-pedanticerrors", 0, Use::NoEffect},
         {"-suppress", 1, Use::NoEffect},
+        {"-stats", 0, Use::NoEffect},
+        {"-stats=*", 0, Use::NoEffect},
         {"-nowarn", 1, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
         {"-O0", 0, Use::NoEffect},
@@ -397,6 +400,8 @@ const std::vector<OptSpec>& vlogOptions() {
         {"-pedanticerrors", 0, Use::NoEffect},
         {"-timescale", 1, Use::NoEffect},
         {"-suppress", 1, Use::NoEffect},
+        {"-stats", 0, Use::NoEffect},
+        {"-stats=*", 0, Use::NoEffect},
         {"-nowarn", 1, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
         {"+nospecify", 0, Use::NoEffect},
@@ -427,6 +432,8 @@ const std::vector<OptSpec>& voptOptions() {
         {"-debug", 0, Use::AlreadySo},
         {"+acc*", 0, Use::AlreadySo},
         {"-suppress", 1, Use::NoEffect},
+        {"-stats", 0, Use::NoEffect},
+        {"-stats=*", 0, Use::NoEffect},
         {"+cover", 0, Use::NoEffect},
         {"+cover=*", 0, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
@@ -450,6 +457,7 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-view", 1, Use::Handled, nullptr,
          "<file>  show a finished waveform (FST or VCD) in the GUI, without a simulation; repeatable"},
         {"-lib", 1, Use::Handled, nullptr, "<lib>  library of the design unit (default work)"},
+        {"-work", 1, Use::Handled, nullptr, "<lib>  the same as -lib"},
         {"-L", 1, Use::Handled, nullptr, "<lib>  make another library visible"},
         {"-l", 1, Use::Handled, nullptr,
          "<file>  also write everything that is printed to a file (batch mode)"},
@@ -511,6 +519,8 @@ const std::vector<OptSpec>& vsimOptions() {
         {"-wlfdeleteonquit", 0, Use::NoEffect},
         {"-displaymsgmode", 1, Use::NoEffect},
         {"-suppress", 1, Use::NoEffect},
+        {"-stats", 0, Use::NoEffect},
+        {"-stats=*", 0, Use::NoEffect},
         {"+cover", 0, Use::NoEffect},
         {"+cover=*", 0, Use::NoEffect},
         {"+nowarn*", 0, Use::NoEffect},
@@ -582,10 +592,23 @@ std::string logicalName(std::string lib) {
     return slash == std::string::npos || slash + 1 == lib.size() ? lib : lib.substr(slash + 1);
 }
 
-// Adds --work and --map arguments. Returns false (with plan.error set) if the work library is missing.
+// Plans the directory of a new library, with the marker NVC looks for; without it NVC warns that the
+// directory is not a library.
+void createLibrary(const std::string& name, Plan& plan) {
+    plan.directories.push_back(name);
+    plan.keepFiles.push_back({name + "/_NVC_LIB", "lvdsim\n"});
+    plan.message += "Creating library '" + name + "'.\n";
+}
+
+// Adds --work and --map arguments. A missing work library is created for a compiler that got -work; else the
+// result is false (with plan.error set).
 bool addLibraryArgs(const std::string& work, const std::vector<std::string>& others, const Context& ctx,
-                    Plan& plan, std::vector<std::string>& args) {
-    const auto p = resolveLibrary(work, ctx.libs, ctx.dirExists);
+                    Plan& plan, std::vector<std::string>& args, bool create = false) {
+    auto p = resolveLibrary(work, ctx.libs, ctx.dirExists);
+    if (!p && create) {
+        createLibrary(work, plan);
+        p = work;
+    }
     if (!p) {
         plan.error = "library '" + work + "' not found; create it with: vlib " + work;
         return false;
@@ -596,6 +619,15 @@ bool addLibraryArgs(const std::string& work, const std::vector<std::string>& oth
             continue;
         if (const auto q = resolveLibrary(lib, ctx.libs, ctx.dirExists))
             args.push_back("--map=" + logicalName(lib) + ":" + *q);
+    }
+    // The libraries recorded with vmap are visible without -L. One in the current directory is found by nvc
+    // (environment.cpp).
+    for (const auto& [name, path] : ctx.libs.entries()) {
+        const auto isThis = [&n = name](const std::string& l) { return lower(logicalName(l)) == lower(n); };
+        if (isThis("work") || isThis(work) || std::any_of(others.begin(), others.end(), isThis))
+            continue;
+        if (ctx.dirExists(path))
+            args.push_back("--map=" + name + ":" + path);
     }
     return true;
 }
@@ -672,7 +704,8 @@ std::vector<std::string> withOptimizedNames(const std::vector<std::string>& args
         if (!stands)
             continue;
         const std::vector<std::string> words = text::splitWords(*stands);
-        const std::string library = !given.library.empty() ? given.library : p.value("-lib");
+        const std::string library =
+            !given.library.empty() ? given.library : p.value("-lib", p.value("-work"));
         if (!library.empty() && !sameLibrary(library, libraryOfOptimized(words), ctx))
             continue; // a unit of that name in another library
         const auto at = out.erase(out.begin() + static_cast<std::ptrdiff_t>(p.positionalAt[k]));
@@ -1063,10 +1096,7 @@ Plan planVlib(std::vector<std::string> args, const Context& ctx) {
         if (ctx.dirExists(name)) {
             plan.message += "Library '" + name + "' already exists.\n";
         } else {
-            plan.directories.push_back(name);
-            // The marker NVC looks for; without it NVC warns that the directory is not a library.
-            plan.keepFiles.push_back({name + "/_NVC_LIB", "lvdsim\n"});
-            plan.message += "Creating library '" + name + "'.\n";
+            createLibrary(name, plan);
         }
     }
     return plan;
@@ -1186,7 +1216,7 @@ Plan planVcom(std::vector<std::string> args, const Context& ctx) {
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
     call.args.push_back("--std=" + std);
-    if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args))
+    if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args, p.has("-work")))
         return plan;
     call.args.push_back("-a");
     call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
@@ -1218,7 +1248,7 @@ Plan planVlog(std::vector<std::string> args, const Context& ctx) {
 
     NvcCall call;
     call.args = ctx.nvcGlobalArgs;
-    if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args))
+    if (!addLibraryArgs(p.value("-work", "work"), p.allValues("-L"), ctx, plan, call.args, p.has("-work")))
         return plan;
     call.args.push_back("-a");
     call.args.insert(call.args.end(), p.nvcOptions.begin(), p.nvcOptions.end());
@@ -1372,7 +1402,8 @@ Plan planVsim(std::vector<std::string> args, const Context& ctx) {
         return plan;
     }
     const DesignUnitName& first = units.front();
-    const std::string lib = !first.library.empty() ? first.library : p.value("-lib", "work");
+    const std::string lib =
+        !first.library.empty() ? first.library : p.value("-lib", p.value("-work", "work"));
     for (const DesignUnitName& u : units) {
         if (!u.library.empty() && u.library != lib) {
             plan.error = "design units '" + lib + "." + first.unit + "' and '" + u.library + "." + u.unit +

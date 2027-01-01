@@ -104,8 +104,8 @@ SimChoices simChoices(const std::vector<std::string>& words) {
                                          [&](const auto& k) { return name == k.second; });
         if (name == "-L" && value) {
             c.searchLibraries.push_back(g[1]);
-        } else if (name == "-lib" && value) {
-            if (seen.insert(name).second)
+        } else if ((name == "-lib" || name == "-work") && value) { // -lib counts more, in any order
+            if (seen.count("-lib") == 0 && seen.insert(name).second)
                 lib = g[1];
         } else if (name == "-coverage") {
             c.coverage = true;
@@ -160,7 +160,7 @@ SimChoices simChoices(const std::vector<std::string>& words) {
     }
     // As vsim: the library of the first unit, else -lib, is the one of all units that name none.
     const std::string first = units.empty() ? std::string() : parseDesignUnit(units.front()).library;
-    c.library = !first.empty() ? first : seen.count("-lib") != 0 ? lib : c.library;
+    c.library = !first.empty() ? first : seen.count("-lib") + seen.count("-work") != 0 ? lib : c.library;
     for (const std::string& u : units) {
         const DesignUnitName n = parseDesignUnit(u);
         const std::string plain = n.library.empty() && u.front() != '.' ? u : u.substr(n.library.size() + 1);

@@ -706,6 +706,25 @@ TEST_CASE("commands without effect say so once") {
     }
 }
 
+TEST_CASE("onfinish tells its mode and refuses others") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("u.vhd", kFinite);
+    REQUIRE(sb.run("vcom", {"-work", "cells", "-vopt", "-stats=none", "u.vhd"}).exitCode == 0);
+    auto r = sb.run("vsim", {"-work", "cells", "-onfinish", "stop", "-c", "-do",
+                             "onfinish stop; onfinish exit; onfinish ask; puts \"mode [onfinish]\"; "
+                             "puts \"bad [catch {onfinish never}]\"; run -all; puts after; exit",
+                             "u"});
+    INFO(r.output);
+    CHECK(r.exitCode == 0);
+    CHECK(r.output.find("mode stop") != std::string::npos);
+    CHECK(r.output.find("bad 1") != std::string::npos);
+    CHECK(r.output.find("after") != std::string::npos);
+    const std::string note = "** Note: (lvdsim) onfinish has no effect";
+    CHECK(r.output.find(note) != std::string::npos);
+    CHECK(r.output.find(note) == r.output.rfind(note));
+}
+
 TEST_CASE("run -all stops when the design finishes") {
     Sandbox sb;
     REQUIRE_NVC(sb);
@@ -736,6 +755,33 @@ TEST_CASE("compile errors and missing libraries fail") {
 
     auto noDesign = sb.run("vsim", {"-c", "-do", "quit -f", "work.missing"});
     REQUIRE(noDesign.exitCode != 0);
+}
+
+TEST_CASE("library clauses find local and mapped libraries without -L") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("p.vhd", "package p is constant c : integer := 7; end;\n");
+    sb.write("q.vhd", "package q is constant d : integer := 5; end;\n");
+    sb.write("t.vhd",
+             "library near, far;\nentity t is end;\narchitecture a of t is\nbegin\n"
+             "  process begin report \"sum \" & integer'image(near.p.c + far.q.d); wait; end process;\n"
+             "end;\n");
+    auto near = sb.run("vcom", {"-work", "near", "p.vhd"}); // creates the library
+    INFO(near.output);
+    REQUIRE(near.exitCode == 0);
+    CHECK(near.output.find("Creating library 'near'") != std::string::npos);
+    CHECK(sb.run("vcom", {"-work", "near", "p.vhd"}).output.find("Creating") == std::string::npos);
+    REQUIRE(sb.run("vlib", {"elsewhere"}).exitCode == 0);
+    REQUIRE(sb.run("vmap", {"far", "elsewhere"}).exitCode == 0);
+    REQUIRE(sb.run("vcom", {"-work", "far", "q.vhd"}).exitCode == 0);
+    REQUIRE(sb.run("vlib", {"work"}).exitCode == 0);
+    auto com = sb.run("vcom", {"t.vhd"});
+    INFO(com.output);
+    REQUIRE(com.exitCode == 0);
+    auto sim = sb.run("vsim", {"-c", "-do", "run -all; quit -f", "t"});
+    INFO(sim.output);
+    CHECK(sim.exitCode == 0);
+    CHECK(sim.output.find("sum 12") != std::string::npos);
 }
 
 TEST_CASE("libraries can live elsewhere through lvdsim.ini and vmap") {

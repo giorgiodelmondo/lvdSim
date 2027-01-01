@@ -247,6 +247,30 @@ TEST_CASE("vcom libraries: -work, -work=, mappings and -L") {
         REQUIRE(p.calls[0].args ==
                 Args{"--std=08", "--work=work:work", "--map=unisim:/u/unisim", "-a", "a.vhd"});
     }
+    SECTION("the libraries of lvdsim.ini are visible without -L if they exist") {
+        Context c = makeCtx({"work", "/u/unisim", "libs/w"});
+        c.libs.set("unisim", "/u/unisim");
+        c.libs.set("gone", "/u/gone");
+        c.libs.set("work", "libs/w");
+        REQUIRE(planVcom({"a.vhd"}, c).calls[0].args ==
+                Args{"--std=08", "--work=work:libs/w", "--map=unisim:/u/unisim", "-a", "a.vhd"});
+        REQUIRE(planVcom({"-L", "UNISIM", "a.vhd"}, c).calls[0].args ==
+                Args{"--std=08", "--work=work:libs/w", "--map=UNISIM:/u/unisim", "-a", "a.vhd"});
+        REQUIRE(planVcom({"-work", "unisim", "a.vhd"}, c).calls[0].args ==
+                Args{"--std=08", "--work=unisim:/u/unisim", "-a", "a.vhd"});
+    }
+    SECTION("-work creates a missing library") {
+        for (const auto& p : {planVcom({"-work", "cells", "a.vhd"}, makeCtx({})),
+                              planVlog({"-work", "cells", "a.v"}, makeCtx({}))}) {
+            REQUIRE(p.ok());
+            CHECK(p.directories == Args{"cells"});
+            REQUIRE(p.keepFiles.size() == 1);
+            CHECK(p.keepFiles[0].path == "cells/_NVC_LIB");
+            CHECK(p.message == "Creating library 'cells'.\n");
+            CHECK(std::count(p.calls[0].args.begin(), p.calls[0].args.end(), "--work=cells:cells") == 1);
+        }
+        CHECK_FALSE(planVsim({"-c", "-lib", "cells", "top"}, makeCtx({})).ok());
+    }
     SECTION("a missing work library is reported with the fix") {
         auto p = planVcom({"a.vhd"}, makeCtx({}));
         REQUIRE_FALSE(p.ok());
@@ -1055,7 +1079,7 @@ TEST_CASE("strict mode: an unknown option is an error of every tool") {
 
 TEST_CASE("vlog says which argument file it cannot read") {
     CHECK(planVlog({"-f", "gone.f", "a.v"}, makeCtx()).error == "cannot read argument file 'gone.f'");
-    CHECK(planVlog({"-work", "lost", "a.v"}, makeCtx()).error.find("library 'lost' not found") == 0);
+    CHECK(planVlog({"a.v"}, makeCtx({})).error.find("library 'work' not found") == 0);
     CHECK(planVlog({"-sv"}, makeCtx()).error == "no Verilog source files given");
 }
 
@@ -1099,4 +1123,15 @@ TEST_CASE("vsim without a design names every option that waits for the script") 
     CHECK(p.logFile == "run.log");
     REQUIRE(p.warnings.size() == 1);
     CHECK(p.warnings[0].find("in the script: -L +FAST") != std::string::npos);
+}
+
+TEST_CASE("vsim -work is -lib") {
+    const Context c = makeCtx({"work", "cells"});
+    const auto p = planVsim({"-c", "-work", "cells", "top"}, c);
+    REQUIRE(p.ok());
+    CHECK(p.warnings.empty());
+    CHECK(p.calls.back().args == planVsim({"-c", "-lib", "cells", "top"}, c).calls.back().args);
+    CHECK_FALSE(planVsim({"-c", "-work", "lost", "top"}, c).ok());
+    CHECK(planVcom({"-vopt", "-stats=none", "a.vhd"}, c).warnings ==
+          Args{"(lvdsim) accepted without effect: -vopt -stats=none"});
 }

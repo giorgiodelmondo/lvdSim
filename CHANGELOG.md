@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `vcom`, `vlog` and `vsim`: a VHDL `library` clause finds the libraries recorded with `vmap` and those in the current directory without `-L`, and `vcom -work name` and `vlog -work name` create
+  the library if it does not exist. The scripts of UVVM rely on both.
+- `vsim -work name` is the same as `-lib name`; `onfinish`, `-stats` and `vcom -vopt` are accepted.
+
 ## [0.7.3] - 2027-01-01
 
 ### Added

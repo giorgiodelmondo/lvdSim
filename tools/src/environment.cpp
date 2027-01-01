@@ -139,6 +139,9 @@ Environment discoverEnvironment() {
     const std::string libDir = !envVar("LVDSIM_NVC_LIBDIR").empty() ? envVar("LVDSIM_NVC_LIBDIR")
                                : useBundled                         ? bundled->libDir
                                                                     : std::string();
+    // A library that a source names and that has no mapping is a directory of this name in the current one.
+    // nvc looks in the last -L first, so this one does not hide the standard libraries.
+    c.nvcGlobalArgs.insert(c.nvcGlobalArgs.end(), {"-L", "."});
     if (!libDir.empty()) {
         c.nvcGlobalArgs.push_back("-L");
         c.nvcGlobalArgs.push_back(libDir);

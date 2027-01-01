@@ -40,8 +40,9 @@ visible, no optimisation step) are silent. The tables below call the first kind 
 A library is a directory. A name resolves through the `[Library]` section of `lvdsim.ini`, otherwise to a
 directory of that name in the current directory. `vlib` creates the directory and the marker file NVC expects.
 `vmap name path` records a mapping, `vmap name` shows it, `vmap` lists all. `-work lib` selects the library to
-compile into (default `work`) and `-L lib` makes another one visible. A missing work library is an error that
-names the fix (`vlib work`), as other simulators do.
+compile into (default `work`). `vcom` and `vlog` create the library given with `-work` if it does not exist; a missing `work`
+is an error that names the fix (`vlib work`). The libraries of `lvdsim.ini` and the directories in the current one are
+visible to `library` clauses without an option; `-L lib` is for a library somewhere else in the search order of Verilog modules.
 
 ### vlib, vmap, vdir, vdel
 
@@ -71,7 +72,7 @@ names the fix (`vlib work`), as other simulators do.
 | `-l file` | wrapped: everything that is printed also goes to the file |
 | `+notimingchecks` | accepted with a note: timing checks are switched off with `vsim +notimingchecks` |
 | `-quiet -novopt -nologo -noaccel x`, `+acc*` | already so |
-| `-nocheck -lint -pedanticerrors -suppress n -nowarn n -O0..-O5`, `+nowarn*` | no effect |
+| `-nocheck -lint -pedanticerrors -suppress n -nowarn n -stats -stats=* -vopt -O0..-O5`, `+nowarn*` | no effect |
 | `+cover`, `+cover=<letters>` | accepted with a note: nvc selects coverage when the design is elaborated, so nothing is recorded at compile time and no per-library setting is kept; the note names the equivalent `vsim -coverage -lvdcover <letters>` |
 | anything else | warning (error with `-strict`) |
 
@@ -93,7 +94,7 @@ from VHDL-2008.
 | `-mfcu` | wrapped (`--single-unit`): the files of one call are one compilation unit, macros and declarations outside modules of one file are known in the next |
 | `-l file`, `+notimingchecks` | as vcom |
 | `-quiet -novopt -nologo -sfcu`, `+acc*` | already so |
-| `-incr -lint -pedanticerrors -timescale x -suppress n -nowarn n -vopt -v2k5 -O0..-O5`, `+nowarn*`, `+nospecify` | no effect |
+| `-incr -lint -pedanticerrors -timescale x -suppress n -nowarn n -stats -stats=* -vopt -v2k5 -O0..-O5`, `+nowarn*`, `+nospecify` | no effect |
 | `+cover`, `+cover=<letters>` | as vcom |
 | `-y dir`, `-v file` | unsupported |
 
@@ -125,7 +126,7 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | several `-do` | wrapped: all of them run, in the order given, in batch mode and in the GUI, as if one script ran them with `do`: they share variables, and `quit`, `abort` or an error in one ends the rest. An `onbreak` or `onerror` set in one does not hold for the next |
 | no `-do` | wrapped: interactive `nvc -i` shell |
 | `-view [name=]file` | wrapped: shows a finished waveform in the GUI, without a simulation. FST and VCD (told apart by their contents); repeatable, the files after the first are datasets, with `name` or one made of the file name; `-do` runs a script of `add wave` and similar commands on it. No library is needed. An error together with `-c` or a design unit |
-| `-lib lib`, `-L lib` | wrapped |
+| `-lib lib` (also `-work lib`), `-L lib` | wrapped |
 | `-g<name>=<value>`, `-G<name>=<value>` (also `-g name=value`) | wrapped, also in the GUI (see "Generic overrides" below): a plain `-gNAME` becomes `nvc -e --generic-default=*.NAME=...` (every instance without a generic-map value, and the top level), a plain `-GNAME` becomes `-g*.NAME=...` (every instance), a name with a path becomes `-g<path>.NAME=...` (that instance); needs the fork (change set 10). For the same name `-G` wins over `-g`, otherwise the last one wins. Hierarchical names `/top/inst/NAME` or `inst/NAME` become `inst.NAME`, generate iterations included (`/tb/gen(1)/u/NAME` becomes `gen(1).u.NAME`). Values: integers, reals, enumeration literals, `x"A5"` as nvc reads them; `"text"` loses its outer quotes (`""` inside is one quote); based integers `16#FF#` are converted to decimal. A malformed override is an error, a value of the wrong type fails the elaboration |
 | `-wlf file` | wrapped: waveform written as `file.fst` (`.wlf` is replaced); needs the fork |
 | `-lvdwave file` | extension: waveform file written exactly as named; needs the fork |
@@ -147,7 +148,7 @@ With `-c` or `-batch` vsim runs in batch mode. Without it vsim opens the GUI (`l
 | `-nosva` | wrapped (`nvc -e --no-assertions`): the concurrent assertions of the design are not checked, and there is no warning about those that are not supported |
 | `-l file` | wrapped in batch mode: everything that is printed (lvdsim's own messages, nvc, the script) also goes to the file; with it, standard error of nvc is merged into standard output. A file that cannot be written is an error. In the GUI a warning |
 | `-quiet -novopt -vopt -voptargs=* -voptargs x -nolog -nowlf`, `+acc`, `+acc=*`, `+access`, `+access+*` | already so |
-| `-t x -sv_seed n -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n`, `+nowarn*` | no effect |
+| `-t x -sv_seed n -msgmode x -title x -onfinish x -assertdebug -wlfdeleteonquit -displaymsgmode x -suppress n -stats -stats=*`, `+nowarn*` | no effect |
 | `+cover`, `+cover=*`, `+delay_mode_path`, `+delay_mode_distributed`, `+delay_mode_unit`, `+delay_mode_zero`, `+mindelays`, `+typdelays`, `+maxdelays`, `+transport_int_delays`, `+transport_path_delays`, `+pulse_e/*`, `+pulse_r/*`, `+pulse_int_e/*`, `+pulse_int_r/*`, `+sdf_verbose`, `+sdf_nocheck_celltype`, `+nosdferror`, `+nosdfwarn`, `+no_notifier`, `+no_neg_tchk`, `+no_tchk_msg`, `+define+*`, `+incdir+*`, `+libext+*` | no effect; they are taken out and do not reach the design |
 | every other `+NAME`, `+NAME=value` | wrapped (kernel fork): plus arguments for the design, read there with `$test$plusargs` and `$value$plusargs`; see "Plus arguments" below |
 
@@ -283,6 +284,7 @@ These have no counterpart in the classic command set; they work on a project fil
 | `wave`, `WaveRestoreZoom`, `WaveRestoreCursors`, `configure` in batch mode; `configure` of anything but `wave` | accepted | no effect, with a note |
 | `log [-r] pattern...`, `add log ...` | wrapped | records the signals from the present time on: for the waveform file or stream of `vsim -wlf`, `-lvdwave`, `-lvdlive` and for the GUI. Patterns as for `add wave` (with or without the top level, `*`, `?`, records with all their elements, `count[7:0]` or `count`); a name that differs only in case is found when no name matches exactly. `-r` (`-rec`, `-recursive`) goes through everything below. Port filters `-in`, `-out`, `-inout`, `-internal`, `-ports` add up. `-howmany` returns the number of signals, otherwise the result is empty. `-optcells`, `-quiet`, `-nofilter` are ignored, other options are an error. lvdsim extensions: `-all`, `log -status` (`all`, `some`, `none`); `log` alone lists what is recorded. No match gives a warning. See "Which signals are recorded" below |
 | `nolog [-r] pattern...` | wrapped | stops recording, with the same patterns and options; what was recorded stays. A signal shown in the GUI stays in its window |
+| `onfinish ask\|stop\|exit\|final` | accepted | no effect: when the design finishes the run ends and the script goes on, which is `stop`. The other three say so in one `** Note: (lvdsim) ...` line per session. `onfinish` alone gives `stop` |
 | `onElabError` | accepted | no effect; it says so in one `** Note: (lvdsim) ...` line per session, however often it is called |
 | `onbreak [{commands}]`, `onerror [{commands}]` | wrapped | what a script does after a break or an error, see "Breaks and errors in scripts" below. `{}` removes the commands; without an argument the present ones are returned |
 | `resume`, `abort` | wrapped | in the commands of `onbreak` and `onerror`: the script goes on with the next command; all running scripts end |

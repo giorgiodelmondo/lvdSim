@@ -94,7 +94,8 @@ TEST_CASE("the environment variables decide what is used") {
     CHECK(e.guiExe == "/opt/gui");
     CHECK(e.processOptions().pathPrepend == std::vector<std::string>{"/opt/dll"});
     CHECK(e.ctx.libs.pathOf("unisim") == "/v/unisim");
-    CHECK(e.ctx.nvcGlobalArgs == std::vector<std::string>{"-L", "/opt/lib", "-M", "64m", "-H", "1g"});
+    CHECK(e.ctx.nvcGlobalArgs ==
+          std::vector<std::string>{"-L", ".", "-L", "/opt/lib", "-M", "64m", "-H", "1g"});
     CHECK(fs::equivalent(e.ctx.compatTcl, d.file("tcl/lvdcompat.tcl")));
     CHECK(e.ctx.defaultStd == "02");
     CHECK(e.ctx.strict);
@@ -111,7 +112,7 @@ TEST_CASE("without environment variables nvc comes from the PATH, with a larger 
     const Environment e = discoverEnvironment();
     CHECK_FALSE(e.nvc.empty());
     CHECK(e.ctx.libs.entries().empty());
-    CHECK(e.ctx.nvcGlobalArgs == std::vector<std::string>{"-M", kDefaultNvcUnitHeap, "-H", "1g"});
+    CHECK(e.ctx.nvcGlobalArgs == std::vector<std::string>{"-L", ".", "-M", kDefaultNvcUnitHeap, "-H", "1g"});
     CHECK_FALSE(e.ctx.strict);
     CHECK_FALSE(e.ctx.stdIsSet);
     CHECK(e.processOptions().pathPrepend.empty());

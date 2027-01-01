@@ -1599,6 +1599,12 @@ proc configure {args} {
     if {$::lvd::gui && [lindex $args 0] eq "wave"} { ::lvd::notify configure {*}$args; return }
     ::lvd::note configure "configure wave sets the columns of the wave window in the GUI, there is nothing else to set"
 }
+proc onfinish {{mode {}}} {
+    if {$mode ni {{} ask stop exit final}} { return -code error "usage: onfinish ?ask|stop|exit|final?" }
+    if {$mode eq {}} { return stop }
+    if {$mode ne "stop"} { ::lvd::note onfinish "when the design finishes the run ends and the script goes on" }
+    return
+}
 proc onElabError {args} { ::lvd::note onElabError "vsim ends with an error status when the elaboration fails" }
 
 # radix <name> sets the radix of examine without -radix; radix alone tells it.

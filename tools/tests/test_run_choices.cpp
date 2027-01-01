@@ -67,6 +67,8 @@ TEST_CASE("nothing a vsim command asks for gets lost in the choices", "[choices]
     CHECK(c.tops == Args{"tb", "libb.cfg", "glbl"});
     CHECK(vsimWords(c) == Args{"liba.tb", "libb.cfg", "liba.glbl"});
     CHECK(vsimWords(simChoices({"-lib", "l", "tb", "x.u"})) == Args{"l.tb", "x.u"});
+    CHECK(vsimWords(simChoices({"-work", "l", "tb"})) == Args{"l.tb"});
+    CHECK(vsimWords(simChoices({"-work", "k", "-lib", "l", "-work", "m", "tb"})) == Args{"l.tb"});
     CHECK(vsimWords(simChoices({"-lib", "my.lib", "tb"})) == Args{"-lib", "my.lib", "tb"});
     CHECK(vsimWords(simChoices({"tb(rtl)"})) == Args{"work.tb(rtl)"});
     CHECK(vsimWords(simChoices({"-lvdcoverfile", "a.ncdb", "-lvdcover", "sb", "tb"})) ==
