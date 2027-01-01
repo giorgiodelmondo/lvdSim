@@ -4,14 +4,14 @@ What lvdsim does with tests and designs that other people wrote, and how it comp
 [Verilator](https://github.com/verilator/verilator) and [Icarus Verilog](https://github.com/steveicarus/iverilog).
 All of it can be repeated: the sources are public, their commits are pinned, and one command runs them ([Validation](validation.md)).
 
-Measured on 2026-12-31 with the development version after 0.7.1.
+Measured on 2026-12-31 (correctness) and 2027-01-01 (speed) with the development version after 0.7.1.
 
 ## In short
 
 - All 17 processors, accelerators and systems on chip of RTLMeter simulate correctly, up to 64 cores, with the number of clock cycles that
   the benchmark expects.
 - 9500 tests of the collections of Icarus Verilog, Verilator, GHDL, VHDL Compliance-Tests and LogikBench pass. About 2000 do not; the table below says why.
-- **Verilator runs a finished model far faster than lvdsim**, from about ten to more than a hundred times on most of these designs. It needs longer to build it, so a short test is often over sooner here. For
+- **Verilator runs a finished model far faster than lvdsim**, 4 to 37 times in our long tests. It needs longer to build it, so a short test is often over sooner here. For
   long runs of clocked, synthesisable Verilog, use Verilator.
 - lvdsim covers other needs: VHDL and mixed designs, four-state values, delays and timing, a debugger and live waveforms.
 
@@ -58,46 +58,49 @@ largest configurations (for example OpenPiton with 256 cores), have not been run
 
 ## Speed
 
-> **Preliminary.** The times of lvdsim were taken while up to ten other simulations ran on the same computer, and *build* does not contain its analysis of the
-> sources. They will be replaced by a measurement on an idle computer. Use them for the order of magnitude only.
+One simulation at a time, in the night of 2027-01-01. The short tests ran twice with lvdsim and the table has the second pass. Most run times of the two passes differ by less than 10%, a few by up to 26%.
+Some desktop programs were running too; with lvdsim, the load of the whole computer, averaged over ten minutes, stayed below 15%.
 
-Seconds to build the model and to run the shortest test (`hello`) of each design. For lvdsim, *build* is the elaboration, and the run contains the translation to machine
+Seconds to build the model and to run the shortest test (`hello`) of each design. For lvdsim, *build* is the analysis of the sources and the elaboration, and the run contains the translation to machine
 code, which happens while the simulation goes on.
 
 | Design | Clock cycles | lvdsim build | run | Verilator build | run | Icarus build | run |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| BlackParrot, 1 core | 5,481 | 26 | 17 | 74 | 0.2 | not accepted | |
-| BlackParrot, 16 cores | 24,109 | 34 | 530 | 529 | 82 | not accepted | |
-| Caliptra | 4,869 | 15 | 77 | 233 | 3.2 | not accepted | |
-| HammerBlade 2x1 | 1,182 | 16 | 3.6 | 37 | 0.1 | not accepted | |
-| HummingbirdV2 E203 | 5,080 | 2.2 | 1.5 | 29 | 0.1 | not accepted | |
-| NVDLA | 2,400 | 57 | 34 | 874 | 2.5 | not accepted | |
-| OpenPiton, 1 core | 4,753 | 5.9 | 3.7 | not accepted | | not accepted | |
-| OpenPiton, 64 cores | 20,692 | 21 | 687 | not accepted | | not accepted | |
-| Servant, QERV | 16,560 | 0.03 | 0.5 | 3.2 | under 0.1 | 0.1 | 0.6 |
-| VeeR EH1 | 1,044 | 0.7 | 3.0 | 11 | under 0.1 | not accepted | |
-| VeeR EH2 | 2,325 | 3.5 | 30 | 36 | 0.1 | not accepted | |
-| VeeR EL2 | 2,229 | 2.9 | 9.6 | 15 | 0.1 | not accepted | |
-| XiangShan, small configuration | 4,804 | 2.5 | 89 | 484 | 3.2 | not accepted | |
-| XuanTie C906 | 3,325 | 4.4 | 3.6 | not accepted | | 4.8 | 149 |
-| XuanTie C910 | 4,469 | 5.5 | 63 | 325 | 2.8 | 18 | 299 |
-| XuanTie E902 | 5,392 | 1.5 | 2.5 | 20 | 0.1 | 1.5 | 3.5 |
-| XuanTie E906 | 9,816 | 5.2 | 8.1 | 36 | 0.1 | 2.9 | 12 |
+| BlackParrot, 1 core | 5,481 | 13 | 7.8 | 31 | 0.2 | not accepted | |
+| BlackParrot, 16 cores | 24,109 | 22 | 245 | 386 | 48 | not accepted | |
+| Caliptra | 4,869 | 8.1 | 46 | 163 | 2.6 | not accepted | |
+| HammerBlade 2x1 | 1,182 | 5.4 | 1.4 | 24 | 0.1 | not accepted | |
+| HummingbirdV2 E203 | 5,080 | 1.7 | 0.9 | 19 | under 0.1 | not accepted | |
+| NVDLA | 2,400 | 9.4 | 6.4 | 686 | 2.5 | not accepted | |
+| OpenPiton, 1 core | 4,753 | 2.0 | 1.4 | not accepted |  | not accepted | |
+| OpenPiton, 64 cores | 20,692 | 14 | 335 | not accepted |  | not accepted | |
+| OpenTitan | 103,025 | 16 | 62 | 107 | 16 | not accepted | |
+| Servant, SERV | 53,738 | 0.1 | 0.5 | 3.3 | under 0.1 | 0.2 | 0.6 |
+| Servant, QERV | 16,560 | 0.1 | 0.3 | 3.3 | under 0.1 | 0.2 | 0.6 |
+| VeeR EH1 | 1,044 | 0.4 | 1.5 | 10 | under 0.1 | not accepted | |
+| VeeR EH2 | 2,325 | 2.0 | 15 | 32 | 0.1 | not accepted | |
+| VeeR EL2 | 2,229 | 1.3 | 4.5 | 15 | 0.1 | not accepted | |
+| Vortex, smallest configuration | 40,897 | 2.4 | 6.8 | not accepted |  | not accepted | |
+| XiangShan, small configuration | 4,804 | 6.4 | 47 | 404 | 1.6 | not accepted | |
+| XuanTie C906 | 3,325 | 2.1 | 1.7 | not accepted |  | 3.2 | 105 |
+| XuanTie C910 | 4,469 | 4.4 | 16 | 197 | 2.5 | 16 | 173 |
+| XuanTie E902 | 5,392 | 1.2 | 1.6 | 12 | under 0.1 | 1.0 | 2.1 |
+| XuanTie E906 | 9,816 | 2.2 | 3.5 | 22 | 0.1 | 2.3 | 6.8 |
 
 These tests are very short, which flatters lvdsim: in a longer one the time to build matters less and less, and Verilator wins clearly.
 
-Speed of lvdsim in long tests, where building and translating no longer count:
+Long tests, without the time to build. Here Verilator is between 4 and 37 times faster:
 
-| Test | Clock cycles | Seconds | Cycles per second |
-|---|---:|---:|---:|
-| `Servant:serv:dhry` | 115,529,887 | 510 | 227,000 |
-| `HummingbirdV2-E203:default:cmark` | 1,052,628 | 220 | 4,800 |
-| `HammerBlade:2x1:amoadd` | 7,801,052 | 1,761 | 4,400 |
-| `OpenPiton:1x1:fib` | 1,704,395 | 433 | 3,900 |
-| `VeeR-EH1:default:cmark` | 11,077,032 | 5,114 | 2,200 |
-| `BlackParrot:1x1:dhry` | 2,783,858 | 6,273 | 440 |
-| `OpenTitan:default:cmark` | 865,727 | 2,983 | 290 |
-| `Caliptra:default:mlkem` | 299,402 | 4,270 | 70 |
+| Test | Clock cycles | lvdsim, seconds | lvdsim, cycles per second | Verilator, seconds | Icarus, seconds |
+|---|---:|---:|---:|---:|---:|
+| `Servant:serv:dhry` | 115,529,887 | 327 | 354,000 | 18 | 1,197 |
+| `OpenPiton:1x1:fib` | 1,704,395 | 198 | 8,600 | not accepted | not accepted |
+| `HammerBlade:2x1:amoadd` | 7,801,052 | 953 | 8,180 | 80 | not accepted |
+| `HummingbirdV2-E203:default:cmark` | 1,052,628 | 136 | 7,720 | 14 | not accepted |
+| `VeeR-EH1:default:cmark` | 11,077,032 | 2,032 | 5,450 | 54 | not accepted |
+| `BlackParrot:1x1:dhry` | 2,783,858 | 1,702 | 1,640 | 155 | not accepted |
+| `OpenTitan:default:cmark` | 865,727 | 572 | 1,510 | 143 | not accepted |
+| `Caliptra:default:mlkem` | 299,402 | 1,604 | 190 | 160 | not accepted |
 
 ## How to read the comparison
 
