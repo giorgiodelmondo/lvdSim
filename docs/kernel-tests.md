@@ -78,7 +78,9 @@ Tests of the public collections that did not pass: wrong results, valid code tha
 | regress | 2115 ok, 182 skipped (`disabled on windows`), 0 failed | 2297 ok, 0 failed | 2297 ok, 0 failed |
 | unit tests | not run (no fork support) | 1321 checks, 0 failures | 1321 checks, 0 failures |
 
-lvdsim against this kernel: 675 tests on Windows and 692 on Linux, 0 failed, 1 skipped on each.
+The suite also passes on macOS 15 (Apple silicon) in the workflow [`macos.yml`](../.github/workflows/macos.yml): 2297 ok, 0 failed, 1269 unit checks.
+
+lvdsim against this kernel: 675 tests on Windows, 692 on Linux and 682 on macOS, 0 failed, 1 skipped on each.
 
 ### Commit `fcb303903` (2027-01-01, change sets 416 to 445, version 0.7.2)
 
