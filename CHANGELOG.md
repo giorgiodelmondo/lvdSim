@@ -6,14 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2027-01-01
+
 ### Added
+- **macOS on Apple silicon, as a preview**: the simulator, the commands and the window, as a disk image and as an archive. The programs are not signed by Apple; see
+  [Building on macOS](docs/building-macos.md).
+- **A validation command** ([docs/validation.md](docs/validation.md)): it downloads public test collections (RTLMeter, LogikBench, and the suites of Icarus Verilog, Verilator, GHDL and
+  VHDL Compliance-Tests) at fixed commits, runs them and compares with the expected results. What passes, and the speed next to Verilator and Icarus Verilog, is in [docs/benchmarks.md](docs/benchmarks.md).
+- `--init-zero` at elaboration: Verilog variables without an initial value start at zero, for designs written for a simulator with two states.
+- SystemVerilog: the `process` class (`self`, `status`, `kill`, `await`), slices of arrays of interfaces, constant `$sformatf`, `$root` at the start of a name, macro names made of several parts.
 - SystemVerilog: assignment patterns assigned to part of a packed array (`a[7:4] = '{default: b}`), and the formal arguments of a `` `define `` on several lines without `\`.
-- Verilog: `$system`.
 - SystemVerilog: methods of an enumeration on a type parameter (`t.first()`, `t.num()`), assignment patterns for objects of other instances, an underscore after the base of a
   number (`8'h_a5`) and a macro as its size (`` `W'h12 ``).
+- Verilog: `$system`; `$readmemh`, `$readmemb` and `$writememh` of dynamic arrays and of local variables; nets and variables used before their declaration, with a warning.
+- VHDL: PSL declarations in an entity, `assume` and `restrict` without a comment, `process (all)` with an allocator, protected methods through external names, more forms of aggregates with
+  `others`, user attributes of subprograms, use clauses in a block configuration, `disconnect all` and `disconnect others`.
 - `vlog` finds the language of a file with another extension (`.vlib`, `.lib`) from its text.
 
+### Changed
+- Verilog: events for the same time run in the order in which they were scheduled, and combinational `always` procedures start before the `initial` ones. A design that depends on an order which the
+  language leaves open can give another result than before.
+- Verilog: the default sequence of `$random` is the one of the standard. `--seed` changes it.
+- Verilog: writing to an invalid file descriptor is a warning.
+
 ### Fixed
+- **Verilog, wrong results** found with public test suites, among them: integers beside a real operand, `repeat` with an unknown or very large count, `?:` with strings, delays to X, part selects of
+  single-bit vectors, strengths of three-state gates, delayed nets of `$setuphold` and `$recrem`, `inout` ports with another width, `$sscanf` and `$readmem` of more than 64 bits in a loop,
+  `!=` with NaN, unsized literals of more than 32 bits, supply vectors, ports signed only in their net declaration, and large negative numbers printed with `%f`.
+- **Verilog, wrong results**: a procedure with more than 65,535 intermediate values, as some generators write them, was computed wrongly.
+- **VHDL, wrong results** found with public test suites, among them: aggregates as targets that overlap their value, `'value` and `read` of numbers, formats of `to_string`, unary operators as
+  conversions in port maps, `'active` and `'transaction` through ports, defaults such as `now`, generics of nested packages and the initial value of `'delayed`.
+- **Crashes**: too many nested calls in VHDL are an error with a message; signals of more than 700 MB; `vcom`, `vlog` and `vsim` stopped with an internal error on many more valid and wrong sources of
+  the public suites.
 - `$readmemh` and `$readmemb`: a finish address outside the memory is a warning and the words that fit are loaded; nothing was loaded before.
 - SystemVerilog: wrong errors for a member that a structure does not have in a generate block that is not used, for elements and members in hierarchical names
   (`u.regs[2].data.value`), for `.*` when all the ports are connected and for a variable in its own initial value.
@@ -23,10 +47,13 @@ All notable changes to this project are documented here. The format follows
   that the variable has several sources.
 - `vsim`, `vcom` and `vlog`: a library given by its full path (`-lib C:/work/mylib`, also `-L`) stopped with "mkdir: The filename, directory name, or volume label syntax is incorrect".
 - The message about a wave window with too many rows named a plus argument in place of the design.
+- GUI: a source file reached through a link is the same file as the original, for breakpoints and projects.
 
 ### Performance
 - Designs with large packed structures (thousands of bits) are simulated much faster: intermediate values no longer go through the garbage collector, and one member is replaced
   without a copy of the whole structure.
+- Generate blocks share their code between the instances of a module: a 16-core OpenPiton needs 2.1 GB in place of 9.7 GB, and half of the time.
+- Very large procedures need much less memory to translate: 1.3 GB in place of 61 GB for a procedure of 100,000 lines.
 - Windows: several simulations of a large design at the same time take much less memory from the system (1.6 GB in place of 9.7 GB for four copies of a CVA6 system).
 
 ## [0.7.1] - 2026-12-30

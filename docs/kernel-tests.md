@@ -69,6 +69,19 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `fcb303903` (2027-01-01, change sets 416 to 445, version 0.7.2)
+
+Results and crashes found with public test collections, large designs and macOS; 2220 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
+|---|---|---|---|
+| regress | 2048 ok, 172 skipped (`disabled on windows`), 0 failed | 2220 ok, 0 failed | 2220 ok, 0 failed |
+| unit tests | not run (no fork support) | 1321 checks, 0 failures | 1321 checks, 0 failures |
+
+The suite also passes on macOS 15 (Apple silicon) in the workflow [`macos.yml`](../.github/workflows/macos.yml), with the commit before this one, which only changes the version number.
+
+lvdsim against this kernel: 675 tests on Windows and 692 on Linux, 0 failed, 1 skipped on each.
+
 ### Commit `70aa91ac9` (2026-12-31, change sets 389 to 415, 422, 423 and 425 to 427, version 0.7.1)
 
 Checks on open-source designs and more tests; 2111 entries in `testlist.txt`. They run 94.8 % of the lines of the kernel, see [test coverage](test-coverage.md).

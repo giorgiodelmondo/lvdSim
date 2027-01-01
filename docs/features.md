@@ -62,9 +62,9 @@ Everything lvdsim does, in detail, and what does not work yet. The short version
 
 ## Status and limitations
 
-lvdsim is at version 0.7.1. What does not work yet:
+lvdsim is at version 0.7.2. What does not work yet:
 
-- **Platforms**: Windows and Linux
+- **Platforms**: Windows and Linux; macOS on Apple silicon is a preview, tested on the machines of GitHub only ([docs/building-macos.md](building-macos.md)).
 - **No sandbox**: a design or a `.do` script runs with your rights and can read and write files and start programs. Run only those you trust.
 - **SystemVerilog** covers RTL code and simple testbenches: `logic`, `always_ff`, `always_comb`, enums, packed structs and arrays, packages, casts,
   `inside`, `foreach`, functions with output arguments, generate, tasks, the usual system tasks, unpacked arrays and structs, interfaces and modports,

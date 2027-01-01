@@ -168,7 +168,7 @@ cmake --build --preset linux-release -j"$(nproc)"
 
 The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Qt), `gui` (Qt 6 Widgets), `tools` (the commands), `tcl` (the command layer) and `kernel`.
 
-**Tests.** 687 tests run 98 % of the lines of our code, and 2111 regression tests plus 1318 unit checks run 95 % of those of the simulation kernel
+**Tests.** 692 tests run 98 % of the lines of our code, and 2220 regression tests plus 1321 unit checks run 95 % of those of the simulation kernel
 ([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).
 
 **Documentation:**

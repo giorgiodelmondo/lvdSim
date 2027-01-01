@@ -1,7 +1,7 @@
 # Test coverage
 
-How much of the code is run by the automated tests. Measured on 2026-12-30 for version 0.7.1 with `gcc --coverage` on Debian 13, from clean counts and with one run of
-the complete suites, without any failure.
+How much of the code is run by the automated tests. Measured with `gcc --coverage` on Debian 13, from clean counts: lvdsim on 2026-12-30 for version 0.7.1, the kernel on
+2027-01-01 for version 0.7.2. The counts of the tests are those of version 0.7.2.
 
 | Code | Lines run | Branches taken |
 |---|---|---|
@@ -9,17 +9,17 @@ the complete suites, without any failure.
 | `tools` (commands, projects, regressions) | 98.5 % (6599 of 6697) | 63.9 % |
 | `gui` | 97.8 % (25491 of 26055) | 57.6 % |
 | **lvdsim, all of the above** | **98.1 %** (38795 of 39536) | 60.8 % |
-| **Simulation kernel** (our fork of NVC) | **94.8 %** (124854 of 131642) | 81.1 % |
+| **Simulation kernel** (our fork of NVC) | **94.7 %** (127305 of 134409) | 81.1 % |
 
 ## The tests
 
 | Suite | Tests | Result |
 |---|---|---|
-| lvdsim on Linux (`ctest`) | 687 | 686 passed, 1 skipped |
-| lvdsim on Windows (`ctest`) | 670 | 669 passed, 1 skipped |
-| kernel, regression tests on Linux | 2111 | all passed |
-| kernel, regression tests on Windows | 2111 | 1945 passed, 166 that need a Unix shell or are for Linux only are skipped |
-| kernel, unit tests on Linux | 1318 checks | all passed |
+| lvdsim on Linux (`ctest`) | 692 | 691 passed, 1 skipped |
+| lvdsim on Windows (`ctest`) | 675 | 674 passed, 1 skipped |
+| kernel, regression tests on Linux | 2220 | all passed |
+| kernel, regression tests on Windows | 2220 | 2048 passed, 172 that need a Unix shell or are for Linux only are skipped |
+| kernel, unit tests on Linux | 1321 checks | all passed |
 
 The skipped test of lvdsim needs a kernel without one of our additions. Details of the kernel: [Kernel tests](kernel-tests.md).
 
