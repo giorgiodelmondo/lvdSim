@@ -69,6 +69,17 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
+### Commit `818bc1edf` (2027-01-01, change sets 446 to 500, version 0.7.3)
+
+Tests of the public collections that did not pass: wrong results, valid code that was refused, and missing checks; 2296 entries in `testlist.txt`.
+
+| | Windows (MSYS2 MINGW64) | Linux (WSL Debian 13) | Linux with `--enable-debug` |
+|---|---|---|---|
+| regress | 2114 ok, 182 skipped (`disabled on windows`), 0 failed | 2296 ok, 0 failed | 2296 ok, 0 failed |
+| unit tests | not run (no fork support) | 1321 checks, 0 failures | 1321 checks, 0 failures |
+
+lvdsim against this kernel: 675 tests on Windows and 692 on Linux, 0 failed, 1 skipped on each.
+
 ### Commit `fcb303903` (2027-01-01, change sets 416 to 445, version 0.7.2)
 
 Results and crashes found with public test collections, large designs and macOS; 2220 entries in `testlist.txt`.

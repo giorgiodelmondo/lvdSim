@@ -1,7 +1,7 @@
 # Test coverage
 
 How much of the code is run by the automated tests. Measured with `gcc --coverage` on Debian 13, from clean counts: lvdsim on 2026-12-30 for version 0.7.1, the kernel on
-2027-01-01 for version 0.7.2. The counts of the tests are those of version 0.7.2.
+2027-01-01 for version 0.7.2. The counts of the tests are those of version 0.7.3.
 
 | Code | Lines run | Branches taken |
 |---|---|---|
@@ -17,8 +17,8 @@ How much of the code is run by the automated tests. Measured with `gcc --coverag
 |---|---|---|
 | lvdsim on Linux (`ctest`) | 692 | 691 passed, 1 skipped |
 | lvdsim on Windows (`ctest`) | 675 | 674 passed, 1 skipped |
-| kernel, regression tests on Linux | 2220 | all passed |
-| kernel, regression tests on Windows | 2220 | 2048 passed, 172 that need a Unix shell or are for Linux only are skipped |
+| kernel, regression tests on Linux | 2296 | all passed |
+| kernel, regression tests on Windows | 2296 | 2114 passed, 182 that need a Unix shell or are for Linux only are skipped |
 | kernel, unit tests on Linux | 1321 checks | all passed |
 
 The skipped test of lvdsim needs a kernel without one of our additions. Details of the kernel: [Kernel tests](kernel-tests.md).

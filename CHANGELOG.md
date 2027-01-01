@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2027-01-01
+
 ### Added
 - VHDL: an architecture can be analysed after the unit which names it.
 - Verilog: `uwire` is a keyword of Verilog-2005, and a net of this type with two drivers for a bit is an error.
