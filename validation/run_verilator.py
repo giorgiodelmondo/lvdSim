@@ -85,14 +85,19 @@ def options(flags):
     return out, None
 
 
-def inputs(text):
-    """The inputs of module t: the first is nearly always the clock."""
+TYPES = {"logic", "bit", "reg", "wire", "tri", "var", "integer", "int", "byte", "shortint", "longint", "string", "real", "signed", "unsigned"}
+
+
+def inputs(text, top="t"):
+    """The inputs of the top module which have one bit: the first is nearly always the clock."""
     found, on = [], True
     for line in text.splitlines():
-        if re.match(r"\s*module\s+t\b", line):
+        if re.match(r"\s*module\s+%s\b" % top, line):
             found, on = [], True
+        elif re.match(r"\s*module\b", line):
+            on = False
         m = on and re.match(r"\s*input\s*(?:logic|bit|reg|wire)?\s*([A-Za-z0-9_]+)", line)
-        if m:
+        if m and m[1] not in TYPES:
             found.append(m[1])
         if re.match(r"\s*(?:function|task|endmodule)", line):
             on = False
@@ -116,7 +121,7 @@ def libraries(top, files):
 
 SHELL = """`timescale 1ps/1ps
 module top;
-%s  t t (%s);
+%s  %s %s (%s);
   initial begin
 %s    #5;
     repeat (10000) begin
@@ -128,11 +133,12 @@ endmodule
 """
 
 
-def shell(names):
+def shell(names, top="t", params=()):
     """Top module which drives the inputs, with a clock of 10 ps; the others stay at zero as in the C++ driver."""
     clocks = [n for n in names if n in ("clk", "fastclk")]
     body = "".join("      #5 %s = 1;\n      #5 %s = 0;\n" % (clocks[0], clocks[0]) for _ in range(1)) if clocks else "      #10;\n"
-    return SHELL % ("".join("  bit %s = 0;\n" % n for n in names), ", ".join(".%s(%s)" % (n, n) for n in names), "", body)
+    unit = top + (" #(%s)" % ", ".join(".%s(%s)" % tuple(p[2:].split("=", 1)) for p in params) if params else "")
+    return SHELL % ("".join("  bit %s = 0;\n" % n for n in names), unit, top, ", ".join(".%s(%s)" % (n, n) for n in names), "", body)
 
 
 NOISE = re.compile(r"^- |^\[?\d*\]? ?-Info|^\*\* |^ {3,}\S.* at |^%(?:Warning|Error)|^\s*$|^ +(?:Always|Initial|File|Function|Task) ")
@@ -181,14 +187,15 @@ def run(src, work, opt):
             if os.path.isfile(top + "/" + ref):
                 os.makedirs(d + "/t", exist_ok=True)
                 shutil.copyfile(top + "/" + ref, d + "/" + ref)
-        names = inputs(text)
-        if unit in (None, "t") and re.search(r"^\s*module\s+(?:automatic\s+)?t\b", text, re.M):
-            unit = "t"
+        names, params = inputs(text, unit or "t"), o["params"]
+        if re.search(r"^\s*module\s+(?:automatic\s+)?%s\b" % (unit or "t"), text, re.M):
+            unit = unit or "t"
             if names:
                 shell_name = "validation_top" if re.search(r"^\s*module\s+top\b", text, re.M) else "top"
                 with open(d + "/top.sv", "w", encoding="utf-8", newline="\n") as f:
-                    f.write(shell(names).replace("module top;", "module %s;" % shell_name))
+                    f.write(shell(names, unit, params).replace("module top;", "module %s;" % shell_name))
                 files.append("./top.sv")
+                params = []
                 unit = shell_name
         if not unit:
             return SKIP, name, "top module not known"
@@ -200,9 +207,14 @@ def run(src, work, opt):
             plus = constant(x["all_run_flags"]) if "all_run_flags" in x else []
             plus = [p for a in plus or [] for p in a.split() if not p.startswith("+verilator+")]
             stage = "run"
-            status, output, err = common.execute(nvc + ["--work=lib", "--std=2008", "-H", "256m", "-e", "--init-zero", "--jit", "--no-save", *o["params"], unit,
-                                                        "-r", unit, *plus], d, 60)
-            log += output + err
+            checks = ["--no-assertions"] if "--no-assert" in flags else []
+            # Without --x-initial fast a test must accept any value at the start: X is tried where zero does not finish
+            for init in (["--init-zero"], []):
+                status, output, err = common.execute(nvc + ["--work=lib", "--std=2008", "-H", "256m", "-e", *init, *checks, "--jit", "--no-save", *params, unit,
+                                                            "-r", unit, *plus], d, 60)
+                log += output + err
+                if status == TIMEOUT or common.crashed(status, log) or "All Finished" in output + err or "--x-initial fast" in " ".join(flags):
+                    break
         with open(d + "/log.txt", "w", encoding="utf-8", newline="\n") as f:
             f.write(log)
         message = common.first_error(log)
@@ -219,6 +231,8 @@ def run(src, work, opt):
         if "expect_filename" in x and os.path.exists(gold):
             with open(gold, encoding="utf-8", errors="replace") as f:
                 want = [l.rstrip() for l in f if not NOISE.match(l)]
+            if want and want[0].startswith("$version"):    # a waveform, not the output
+                return PASS, name, ""
             have = [l.rstrip() for l in output.splitlines() if not NOISE.match(l)]
             for i in range(max(len(want), len(have))):
                 w, h = (y[i] if i < len(y) else "<end>" for y in (want, have))

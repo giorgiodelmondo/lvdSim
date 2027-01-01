@@ -31,11 +31,12 @@ def main():
     if any(a.startswith("--has-feature") for a in args):
         sys.exit(1)
     norun = level = False
-    std, work, psl, relaxed, expect, units = "1993", "work", False, True, False, []
+    std, work, psl, relaxed, expect, units = "1993", "work", False, False, False, []
     glob, elab, sim, libs = [], [], [], ["-L", "."]
     for a in args[1:]:
         if a.startswith("--std="):
             std = STD.get(a[6:], "2008")
+            relaxed = relaxed or a[6:] == "93c"
         elif a.startswith("--work="):
             work = a[7:].lower()
         elif a.startswith("-P"):
@@ -44,6 +45,10 @@ def main():
             psl = True
         elif a == "--expect-failure":
             expect = True
+        elif a == "-frelaxed":
+            relaxed = True
+        elif a == "-o":
+            end(common.SKIP, "option of GHDL", SKIPPED)
         elif a.startswith("--stop-time="):
             m = re.fullmatch(r"(\d+)\s*([a-z]+)", a[12:])
             sim.append("--stop-time=" + (m.group(1) + m.group(2) if m else a[12:]))
@@ -61,7 +66,7 @@ def main():
         elif a in ("-c", "-m", "-i") or a.startswith(("--vpi", "--vhpi", "--wave", "--vcd", "--fst", "--dump", "--disp", "--coverage", "-ftest-coverage", "--psl-report",
                          "--reprint", "--read-wave", "--write-wave", "--warn-reserved", "--xref", "--time-resolution", "--help", "-Wl,", "-Werror")):
             end(common.SKIP, "option of GHDL", SKIPPED)
-        elif not a.startswith("-"):
+        elif a[:1] not in ("-", "+"):
             units.append(a)
     if mode == "--remove":
         for d in (work, work + "." + STD.get("08", "")):
@@ -75,10 +80,11 @@ def main():
     base = nvc + ["-H", "256m"] + glob + ["--std=" + std, "--work=" + work] + libs
     cmds = []
     if mode == "-a":
-        cmds.append(base + ["-a"] + (["--psl"] if psl else []) + ["--relaxed"] * relaxed + units)
+        # What must be refused is judged by the rules of the standard
+        cmds.append(base + ["-a"] + (["--psl"] if psl else []) + ["--relaxed"] * (relaxed or not expect) + units)
     else:
         top = units[0] + ("-" + units[1] if len(units) > 1 else "")
-        if mode != "-r":
+        if mode != "-r" or elab:
             cmds.append(base + ["-e", "--jit"] + elab + [top])
         if mode != "-e" and not norun:
             cmds.append(base + ["-r"] + sim + [top])
@@ -90,7 +96,7 @@ def main():
         sys.stderr.write(err)
         if status:
             break
-    where = "analysis" if mode == "-a" else "elaboration" if c is cmds[0] and mode != "-r" else "run"
+    where = "analysis" if mode == "-a" else "elaboration" if c is cmds[0] and (mode != "-r" or elab) else "run"
     if common.crashed(status, text):
         end(common.CRASH, common.first_error(text), 1)
     if status == common.TIMEOUT:

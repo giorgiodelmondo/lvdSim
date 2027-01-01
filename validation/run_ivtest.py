@@ -55,6 +55,30 @@ def tests(src):
     return list(found.values())
 
 
+def included(text, folders):
+    """The text with the files it includes."""
+    def read(m):
+        for d in folders:
+            if os.path.isfile(d + "/" + m[1]):
+                with open(d + "/" + m[1], encoding="latin-1") as f:
+                    return included(f.read(), folders)
+        return m[0]
+    return re.sub(r'^\s*`include\s+"([^"]+)"', read, text, flags=re.M)
+
+
+def nested(text):
+    """Names of the modules which are declared inside another one."""
+    depth, found = 0, set()
+    for m in re.finditer(r"\b(?:(endmodule|endprogram)\b|(?<!extern )(?:module|macromodule|program)\s+(?:automatic\s+|static\s+)?(\w+))", text):
+        if m[1]:
+            depth -= 1
+        else:
+            if depth > 0:
+                found.add(m[2])
+            depth += 1
+    return found if depth == 0 else set()
+
+
 def roots(text):
     """Modules which no other module instantiates, as Icarus picks its top level modules."""
     text = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
@@ -62,7 +86,23 @@ def roots(text):
     mods = re.findall(r"^\s*(?:\(\*.*?\*\)\s*)*(?:module|macromodule|program)\s+(?:automatic\s+|static\s+)?(\w+|\\\S+)", text, re.M)
     used = {m for m in mods if re.search(r"(?<![\w$.])%s(?:\s*#\s*(?:\(|\d)|\s+\w+\s*(?:\[[^;]*?\]\s*)*\(|\s+\\\S+\s*\()" % re.escape(m),
                                          re.sub(r"\b(?:module|macromodule|program|endmodule\s*:)\s+(?:automatic\s+|static\s+)?%s\b" % re.escape(m), " ", text))}
+    used |= nested(text)
+    # A module with a parameter without default is no top level module, 1800 6.20.1
+    used |= {m for m in mods if re.search(r"\bmodule\s+%s\s*#\s*\(\s*parameter\s+\w+\s*[,)]" % re.escape(m), text)}
     return [m + " " * m.startswith("\\") for m in dict.fromkeys(mods) if m not in used]
+
+
+def library(folder, text):
+    """Files of a library folder which hold the modules that the text uses."""
+    found, todo = [], [text]
+    while todo:
+        for name in dict.fromkeys(re.findall(r"^\s*(\w+)\b", todo.pop(), re.M)):
+            path = "%s/%s.v" % (folder, name)
+            if os.path.isfile(path) and path not in found:
+                found.append(path)
+                with open(path, encoding="latin-1") as f:
+                    todo.append(f.read())
+    return found
 
 
 # Messages of the two simulators themselves; only the output of the test is compared
@@ -95,7 +135,8 @@ def run(src, work, opt):
         for ref in set(re.findall(r'"(?:\./)?((?:ivltests|contrib)/[\w./-]+)"', text)):
             if os.path.isfile(top + "/" + ref):
                 shutil.copyfile(top + "/" + ref, os.path.join(d, ref))
-        opts, extra, tops, vers = [], [], [], "1364-2005"
+        # Without an option Icarus reads Verilog-2005 with the type logic
+        opts, extra, more, tops, vers = [], [], [], [], "1800-2005" if re.search(r"^\s*logic\b", text, re.M) else "1364-2005"
         args = iter(t["args"])
         for a in args:
             if a in KEYWORDS:
@@ -106,16 +147,23 @@ def run(src, work, opt):
                 tops.append(a[2:])
             elif a.startswith(("-D", "-I")):
                 opts.append(a.replace("-I", "-I" + top + "/") if a[1] == "I" else a)
+            elif a.startswith("-y"):
+                lib = top + "/" + a[2:]
+                more += [f for f in library(lib, text) if f != path]
+            elif re.search(r"\.s?v$", a) and a[0] != "-":
+                more.append(top + "/" + a)
             elif a.startswith("-P"):
                 extra += ["-g", a[2:].split(".", 1)[-1]]
         if "-gspecify" not in t["args"]:
             extra_e = ["--no-specify"]
         else:
             extra_e = []
+        if "-gno-assertions" in t["args"]:
+            extra_e.append("--no-assertions")
         unit = [] if "-u" in t["args"] else ["--single-unit"]
-        cmd = nvc + ["--work=lib", "--std=2008", "-a", "--keywords=" + vers, "-I" + top + "/ivltests", "-I" + top, *unit, *opts, "./" + t["source"]]
+        cmd = nvc + ["--work=lib", "--std=2008", "-a", "--keywords=" + vers, "-I" + top + "/ivltests", "-I" + top, *unit, *opts, "./" + t["source"], *more]
         # A design with several top modules gets a wrapper
-        tops = tops or roots(text)
+        tops = tops or roots(included(text, [top, top + "/ivltests"]))
         if len(tops) > 1:
             with open(d + "/wrap.sv", "w", encoding="latin-1", newline="\n") as f:
                 f.write("module validation_wrapper;\n" + "".join("  %s %s ();\n" % (m, m) for m in tops) + "endmodule\n")
@@ -128,8 +176,10 @@ def run(src, work, opt):
             status, out, err = common.execute(nvc + ["--work=lib", "--std=2008", "-e", *extra_e, *extra, tops[0]], d, 60)
             log += out + err
         stage = "analysis" if not tops or status else "run"
-        if status == 0 and tops and t["kind"] not in ("CO", "CN", "CE"):
-            status, text_out, err = common.execute(nvc + ["--work=lib", "--std=2008", "-r", tops[0], *t["plus"]], d, 60)
+        # Some errors are found when the design is loaded
+        if status == 0 and tops and t["kind"] not in ("CO", "CN"):
+            plus = [p for p in t["plus"] if p[0] == "+"]
+            status, text_out, err = common.execute(nvc + ["--work=lib", "--std=2008", "-r", "--stop-delta=1000000", tops[0], *plus], d, 10 if t["kind"] == "CE" else 60)
             log += text_out + err
         with open(d + "/log.txt", "w", encoding="utf-8", newline="\n") as f:
             f.write(log)
@@ -137,7 +187,7 @@ def run(src, work, opt):
         if common.crashed(status, log):
             return CRASH, name, message
         if status == TIMEOUT:
-            return TIMEOUT, name, stage
+            return (ACCEPTS, name, "") if stage == "run" and t["kind"] == "CE" else (TIMEOUT, name, stage)
         if t["kind"] == "CE":
             return (PASS, name, "") if status else (ACCEPTS, name, "")
         if stage == "analysis" and status:

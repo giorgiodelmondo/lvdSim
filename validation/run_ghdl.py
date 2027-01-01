@@ -32,7 +32,8 @@ def uses_files(path):
 def last_entity(text):
     text = re.sub(r"--[^\n]*", "", text)
     ents = re.findall(r"^\s*entity\s+(\w+)\s+is\b", text, re.I | re.M)
-    return ents[-1] if ents else None
+    free = [e for e in ents if not re.search(r"\b(?:component\s+|entity\s+work\s*\.\s*)%s\b" % e, text, re.I)]
+    return (free or ents or [None])[-1]
 
 
 def run(src, work, opt):
@@ -53,7 +54,9 @@ def run(src, work, opt):
             if not os.path.exists("%s/%s" % (d, to)) and os.path.exists("%s/%s" % (folder, frm)):
                 shutil.copyfile("%s/%s" % (folder, frm), "%s/%s" % (d, to))
         cmd = nvc + ["--std=1993", "--work=" + o.get("LIBRARY", "work").lower(), "-L", "."]
-        status, out, err = common.execute(cmd + ["-a", "--relaxed", path], d, 40)
+        # What must be refused is judged by the rules of the standard
+        relaxed = [] if mode == "ana_err" else ["--relaxed"]
+        status, out, err = common.execute(cmd + ["-a", *relaxed, path], d, 40)
         log, stage = out + err, "analysis"
         top = o.get("ENTITY") or last_entity(text)
         if status == 0 and mode in ("run", "sim_err") and top:
@@ -121,8 +124,12 @@ def run(src, work, opt):
         if os.path.exists(d + "/outcomes.txt"):
             with open(d + "/outcomes.txt", encoding="utf-8") as f:
                 steps = [[p.strip() for p in line.split("|", 2)] for line in f]
+        # The script stops at a command which fails, except where it waits for the failure
+        done = status == 0 and "Test successful" in out
         for kind in WORST:
             for s in steps:
+                if done and kind == REFUSES:
+                    continue
                 if s[0] == kind:
                     return [(kind, full, "%s: %s" % (s[1], s[2]))]
         if any(s[0] == SKIP for s in steps) or not steps:
