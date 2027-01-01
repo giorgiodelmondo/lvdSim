@@ -69,7 +69,7 @@ Do not build from `/mnt/d`. Clone the branch from the local kernel clone into th
 
 ## Results
 
-### Commit `9e25613ba` (2027-01-01, change sets 446 to 500, version 0.7.3)
+### Commit `9e25613ba` (2027-01-01, change sets 446 to 501, version 0.7.3)
 
 Tests of the public collections that did not pass: wrong results, valid code that was refused, and missing checks; 2296 entries in `testlist.txt`.
 
