@@ -19,7 +19,6 @@ All notable changes to this project are documented here. The format follows
   other timing controls in `always_ff`.
 - Verilog: a first port without a direction (`module m(wire a)`) is `inout`, as the standard says. When it is connected to a variable or an expression it is still an input, with a warning.
 - Verilog: `generate begin : name` is a scope, so the hierarchical names of what it contains start with `name`. A labelled statement is a scope too and appears in `%m`.
-- Verilog: a hierarchical integral value assigned to a string needs a cast.
 - Verilog: `$writememh` and `$writememb` of an associative array write the addresses; `%E` and `%G` print upper case; `` `resetall `` resets the time scale.
 
 ### Fixed
