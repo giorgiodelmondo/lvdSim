@@ -249,7 +249,7 @@ data\lvdsim-gui.ini and compiled libraries in data\libraries (nothing in the reg
     if (Test-Path -LiteralPath (Join-Path $stage 'portable.txt')) { Fail 'portable.txt in the installer payload' }
     Write-Host '  installer payload has no portable.txt'
     $products = @(Get-ChildItem -LiteralPath (Join-Path $stage 'examples') -Recurse -File |
-                  Where-Object { $_.Extension -notin '.md', '.bat', '.sh', '.do', '.vhd', '.v', '.sv' })
+                  Where-Object { $_.Extension -notin '.md', '.bat', '.sh', '.do', '.vhd', '.v', '.sv', '.py' })
     if ($products.Count) { Fail "the examples in the package contain a generated file: $($products[0].FullName)" }
     Write-Host '  examples present, sources and scripts only'
 
