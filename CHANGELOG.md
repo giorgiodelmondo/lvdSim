@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- VHDL: an architecture can be analysed after the unit which names it.
+- Verilog: `uwire` is a keyword of Verilog-2005, and a net of this type with two drivers for a bit is an error.
+
+### Changed
+- Verilog: code which breaks a rule of the language and gave a wrong result is now an error: two values for one key of an assignment pattern, enumeration values which do not fit in the type, a variable
+  with the name of its function, constants connected to output ports, an `extern` method with another signature, `always_ff` without an event control.
+- Verilog: code which breaks a rule but works as intended gets a warning: named port connections after ordered ones, replication counts of zero or less, integers assigned to an enumeration without a cast,
+  other timing controls in `always_ff`.
+
+### Fixed
+- VHDL, wrong results without a message: lengths of nested elements, parts of a signal connected directly between ports, association of single elements of a port, index ranges of signals.
+- VHDL: intermediate results outside the range of an integer or real type are valid (`7 + 7 - 7` with `range 0 to 10`).
+- VHDL: valid code that was refused: calls chosen by the name that follows them, `'element` and `'base` of a subtype, component names and use clauses in configurations, operator symbols as prefix, relative
+  external names in a subprogram.
+- Verilog, wrong results: a `force` over a procedural `assign`, `disable` of a block executed by several processes, delayed signals of `$setuphold` and `$recrem`, values of an enumeration and large counts of
+  `next` and `prev`, `unique if` with more than one true condition, repeat counts with many bits, module paths of an `inout` port, `final` procedures after `$finish`, a port which is twice in the list of ports.
+- Verilog: an escaped instance name such as `\a.b ` is no longer taken for instance `b` inside `a`, and macro names joined with an argument work after `` `ifdef ``, `` `define `` and `` `undef ``.
+- Verilog: a normal message in place of an internal error for vectors which are too large, a package and a module with the same name, and a package used as an instance.
+
 ## [0.7.2] - 2027-01-01
 
 ### Added
