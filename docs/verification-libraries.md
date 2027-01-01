@@ -1,19 +1,25 @@
-# OSVVM, UVVM and cocotb
+# OSVVM, UVVM, VUnit and cocotb
 
 The verification libraries run with lvdsim without changes to them. They are not part of the packages: download them from their projects, each
 has its own licence.
 
-What was tried on 2027-01-01, with the kernel of version 0.7.3:
+What was tried on 2027-01-01, with the kernel of the coming version (0.7.3 and the corrections listed under "Unreleased" in the [change log](../CHANGELOG.md)):
 
 | | Windows | Linux |
 |---|---|---|
 | OSVVM 2026.09, its own tests | 456 of 456 | 456 of 456 |
 | UVVM 2026.12.17, libraries | all compile | all compile |
 | UVVM, demos of the UART and of the interrupt controller | pass | UART passes |
+| UVVM, its own tests (HDLRegression 1.8.2), 26 components | 21 pass, 1 in part, 4 need other files | 20 pass, 2 in part, 4 need other files |
+| VUnit (revision 5d6ff35), its own acceptance tests | 47 pass, 6 skipped, 1 expected failure | 47 pass, 6 skipped, 1 expected failure |
 | cocotb 2.1.0, its own tests, VHDL top | 561 pass, 10 fail on purpose, 40 skipped | 562 pass, 10 fail on purpose, 40 skipped |
 
 On Linux the results are the same as with an unmodified NVC. On Windows one test of cocotb less starts, because its makefile replaces the variable
-`PYTHONPATH` that the Python of a virtual environment needed there. Not tried: UVVM's own test suite, cocotb with a Verilog top, macOS.
+`PYTHONPATH` that the Python of a virtual environment needed there. Not tried: cocotb with a Verilog top, macOS.
+
+About the tests of UVVM: `avalon_mm`, `ethernet`, `i2c` and `spi` use cores of other projects that UVVM does not include. `uvvm_util` compares its log with a stored one and finds the lines
+of processes that run at the same time in another order, which the VHDL standard leaves open. One test of `spec_cov` fails on Linux, with an unmodified NVC too. The tests that VUnit skips
+are for Verilog and for another simulator.
 
 ## The simulator inside
 
@@ -76,6 +82,18 @@ vmap uvvm_vvc_framework   /path/to/uvvm_libs/vsim/uvvm_vvc_framework
 vcom -2008 my_tb.vhd
 vsim -c -do "run -all; quit" my_tb
 ```
+
+## VUnit
+
+VUnit knows NVC and finds it on `PATH`. Name it, so that VUnit does not choose another simulator of the computer:
+
+```sh
+pip install vunit_hdl
+export VUNIT_SIMULATOR=nvc       # set VUNIT_SIMULATOR=nvc in a Windows command prompt
+python run.py
+```
+
+Only VHDL: VUnit does not use NVC for Verilog.
 
 ## cocotb
 

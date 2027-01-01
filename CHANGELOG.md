@@ -7,10 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- [Guide for OSVVM, UVVM and cocotb](docs/verification-libraries.md) and the example `cocotb`.
+- [Guide for OSVVM, UVVM, VUnit and cocotb](docs/verification-libraries.md) and the example `cocotb`.
 
 ### Fixed
 - Windows: a run that records a waveform could stop for ever at its start when the temporary folder (`TMP`) cannot be written.
+- VHDL: a text file whose last line has no line feed stopped the simulation with "read past the end of file" (since 0.7.0).
+- VHDL: with a generic on the command line (`-g`, `-G`) or an SDF file, the bindings of a configuration were ignored and the architecture analysed last was used.
 
 ### Changed
 - `vcom`, `vlog` and `vsim`: a VHDL `library` clause finds the libraries recorded with `vmap` and those in the current directory without `-L`, and `vcom -work name` and `vlog -work name` create

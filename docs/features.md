@@ -82,7 +82,7 @@ lvdsim is at version 0.7.3. What does not work yet:
   bit selects are skipped with a warning ([docs/sdf.md](sdf.md)).
 - **Debugger**: locals of functions and of procedures that cannot wait are not shown and cannot be used in the condition of a breakpoint;
   Verilog variables are read with `examine` rather than Locals.
-- **OSVVM, UVVM and cocotb** work without changes to them on Windows and Linux: [what was tried and how to use them](verification-libraries.md). Not tried: the test suite of UVVM itself,
+- **OSVVM, UVVM, VUnit and cocotb** work without changes to them on Windows and Linux: [what was tried and how to use them](verification-libraries.md). Not tried:
   cocotb with a Verilog top, macOS.
 - **Kernel features still open**: runtime dump control; reloading a recompiled design without a new process;
   encrypted IP (IEEE 1735) is out of scope.
