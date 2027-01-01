@@ -784,6 +784,33 @@ TEST_CASE("library clauses find local and mapped libraries without -L") {
     CHECK(sim.output.find("sum 12") != std::string::npos);
 }
 
+TEST_CASE("Verilog modules come only from the libraries given with -L") {
+    Sandbox sb;
+    REQUIRE_NVC(sb);
+    sb.write("a.v", "module leaf; initial $display(\"leaf of A\"); endmodule\n");
+    sb.write("b.v", "module leaf; initial $display(\"leaf of B\"); endmodule\n");
+    sb.write("t.v", "module top; leaf u(); endmodule\n");
+    for (const char* lib : {"la", "lb", "work"})
+        REQUIRE(sb.run("vlib", {lib}).exitCode == 0);
+    REQUIRE(sb.run("vmap", {"la", "la"}).exitCode == 0);
+    REQUIRE(sb.run("vmap", {"lb", "lb"}).exitCode == 0);
+    REQUIRE(sb.run("vlog", {"-work", "la", "a.v"}).exitCode == 0);
+    REQUIRE(sb.run("vlog", {"-work", "lb", "b.v"}).exitCode == 0);
+    REQUIRE(sb.run("vlog", {"t.v"}).exitCode == 0);
+    const auto leaf = [&](const std::vector<std::string>& libs) {
+        std::vector<std::string> args = {"-c", "-do", "run -all; quit -f"};
+        args.insert(args.end(), libs.begin(), libs.end());
+        args.push_back("top");
+        const auto r = sb.run("vsim", args);
+        const bool a = r.output.find("leaf of A") != std::string::npos;
+        const bool b = r.output.find("leaf of B") != std::string::npos;
+        return a && b ? "both" : a ? "A" : b ? "B" : r.exitCode != 0 ? "error" : "none";
+    };
+    CHECK(leaf({"-L", "la"}) == std::string("A"));
+    CHECK(leaf({"-L", "lb"}) == std::string("B"));
+    CHECK(leaf({}) == std::string("error"));
+}
+
 TEST_CASE("libraries can live elsewhere through lvdsim.ini and vmap") {
     Sandbox sb;
     REQUIRE_NVC(sb);

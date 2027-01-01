@@ -96,7 +96,7 @@ for d in "$root"/examples/*/; do
     cp -r "$d/src" "$ex/"
     chmod +x "$ex"/*.sh
 done
-extra=$(find "$stage/examples" -type f ! -name '*.md' ! -name '*.bat' ! -name '*.sh' ! -name '*.do' ! -name '*.vhd' ! -name '*.v' ! -name '*.sv' | head -1)
+extra=$(find "$stage/examples" -type f ! -name '*.md' ! -name '*.bat' ! -name '*.sh' ! -name '*.do' ! -name '*.vhd' ! -name '*.v' ! -name '*.sv' ! -name '*.py' | head -1)
 [ -z "$extra" ] || { echo "generated file in the packaged examples: $extra"; exit 1; }
 
 # Documents: the Help menu opens docs/tutorial.md and docs/command-compat.md, which link to the others.

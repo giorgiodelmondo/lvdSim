@@ -14,6 +14,7 @@ files) runs the previous behaviour without a window: it simulates and prints the
 | `vivado_unisim/` | A comparator on a real-valued input feeding Xilinx unisim primitives (IBUF, BUFG, FDRE) and a Verilog edge counter. Needs the unisim sources from your own Vivado installation. |
 | `xpm_unisim/` | A VHDL design with Xilinx Verilog primitives (IBUF, BUFG, FDRE, LUT6, SRL16E) and XPM blocks (`xpm_cdc_single`, `xpm_cdc_gray`, `xpm_fifo_sync`), and a Verilog testbench with RAMB18E1. `glbl` as second top level. Needs Vivado's Verilog unisim and XPM sources. |
 | `stress_10k/` | A stress test: 118 lanes of VHDL, Verilog, SystemVerilog and Xilinx unisim cells plus unimacro blocks, about 10 000 signals, 20 ms of simulated time at 50 MHz. Needs Vivado's unisim and unimacro sources. |
+| `cocotb/` | A VHDL counter tested from Python with [cocotb](../docs/verification-libraries.md). No window. Needs Python with cocotb 2. |
 
 Two more folders: `altera_mf/` (Altera megafunctions and LPM from VHDL, libraries from your own Quartus installation, see
 [altera_mf/README.md](altera_mf/README.md)) and `reports/` (reports of every severity and a Verilog `$display`, for the transcript links and the

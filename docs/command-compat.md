@@ -42,7 +42,7 @@ directory of that name in the current directory. `vlib` creates the directory an
 `vmap name path` records a mapping, `vmap name` shows it, `vmap` lists all. `-work lib` selects the library to
 compile into (default `work`). `vcom` and `vlog` create the library given with `-work` if it does not exist; a missing `work`
 is an error that names the fix (`vlib work`). The libraries of `lvdsim.ini` and the directories in the current one are
-visible to `library` clauses without an option; `-L lib` is for a library somewhere else in the search order of Verilog modules.
+visible to VHDL `library` clauses without an option. Verilog modules, and the default binding of components, use only the work library and those given with `-L lib`.
 
 ### vlib, vmap, vdir, vdel
 

@@ -2,3 +2,5 @@ work/
 unisim/
 *.fst
 lvdsim.ini
+sim_build/
+results.xml

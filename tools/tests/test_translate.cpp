@@ -253,7 +253,7 @@ TEST_CASE("vcom libraries: -work, -work=, mappings and -L") {
         c.libs.set("gone", "/u/gone");
         c.libs.set("work", "libs/w");
         REQUIRE(planVcom({"a.vhd"}, c).calls[0].args ==
-                Args{"--std=08", "--work=work:libs/w", "--map=unisim:/u/unisim", "-a", "a.vhd"});
+                Args{"--std=08", "--work=work:libs/w", "--lazy-map=unisim:/u/unisim", "-a", "a.vhd"});
         REQUIRE(planVcom({"-L", "UNISIM", "a.vhd"}, c).calls[0].args ==
                 Args{"--std=08", "--work=work:libs/w", "--map=UNISIM:/u/unisim", "-a", "a.vhd"});
         REQUIRE(planVcom({"-work", "unisim", "a.vhd"}, c).calls[0].args ==

@@ -620,14 +620,15 @@ bool addLibraryArgs(const std::string& work, const std::vector<std::string>& oth
         if (const auto q = resolveLibrary(lib, ctx.libs, ctx.dirExists))
             args.push_back("--map=" + logicalName(lib) + ":" + *q);
     }
-    // The libraries recorded with vmap are visible without -L. One in the current directory is found by nvc
-    // (environment.cpp).
+    // The libraries recorded with vmap are visible to VHDL library clauses without -L. They are opened only
+    // when a source names them: else their modules and entities would be bound to instances that no -L
+    // allows. One in the current directory is found by nvc in the same way (environment.cpp).
     for (const auto& [name, path] : ctx.libs.entries()) {
         const auto isThis = [&n = name](const std::string& l) { return lower(logicalName(l)) == lower(n); };
         if (isThis("work") || isThis(work) || std::any_of(others.begin(), others.end(), isThis))
             continue;
         if (ctx.dirExists(path))
-            args.push_back("--map=" + name + ":" + path);
+            args.push_back("--lazy-map=" + name + ":" + path);
     }
     return true;
 }

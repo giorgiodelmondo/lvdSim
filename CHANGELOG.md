@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- [Guide for OSVVM, UVVM and cocotb](docs/verification-libraries.md) and the example `cocotb`.
+
+### Fixed
+- Windows: a run that records a waveform could stop for ever at its start when the temporary folder (`TMP`) cannot be written.
+
 ### Changed
 - `vcom`, `vlog` and `vsim`: a VHDL `library` clause finds the libraries recorded with `vmap` and those in the current directory without `-L`, and `vcom -work name` and `vlog -work name` create
   the library if it does not exist. The scripts of UVVM rely on both.

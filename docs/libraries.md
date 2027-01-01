@@ -52,7 +52,7 @@ vcom -2008 -explicit -L unisim -L unimacro design.vhd
 vsim -c -L unisim -L unimacro -do "run -all" work.top
 ```
 
-Libraries are visible to a design only with `-L` (see `docs/command-compat.md`). The compiled libraries depend on the NVC build that made
+`library` clauses of VHDL find the mapped libraries without `-L`; Verilog modules are looked up only in the libraries given with `-L` (see `docs/command-compat.md`). The compiled libraries depend on the NVC build that made
 them: after rebuilding or updating `nvc` (a changed library format gives "serialised format digest ... should be reanalysed") run the
 script again.
 
@@ -231,4 +231,4 @@ Pure parts (detection, argument list, script location, output parsing) are in `t
 
 ## OSVVM and UVVM
 
-Deferred. They are not part of this script and no flow for them exists yet (planned, not implemented).
+They are not part of this script: see [OSVVM, UVVM and cocotb](verification-libraries.md).
