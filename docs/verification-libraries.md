@@ -3,7 +3,7 @@
 The verification libraries run with lvdsim without changes to them. They are not part of the packages: download them from their projects, each
 has its own licence.
 
-What was tried on 2027-01-01, with the kernel of the coming version (0.7.3 and the corrections listed under "Unreleased" in the [change log](../CHANGELOG.md)):
+What was tried on 2027-01-01, with version 0.7.3:
 
 | | Windows | Linux |
 |---|---|---|

@@ -6,20 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- [Guide for OSVVM, UVVM, VUnit and cocotb](docs/verification-libraries.md) and the example `cocotb`.
-- Tools > Compile libraries and `scripts/libs/compile_libs` compile UVVM.
-
-### Fixed
-- Windows: a run that records a waveform could stop for ever at its start when the temporary folder (`TMP`) cannot be written.
-- VHDL: a text file whose last line has no line feed stopped the simulation with "read past the end of file" (since 0.7.0).
-- VHDL: with a generic on the command line (`-g`, `-G`) or an SDF file, the bindings of a configuration were ignored and the architecture analysed last was used.
-
-### Changed
-- `vcom`, `vlog` and `vsim`: a VHDL `library` clause finds the libraries recorded with `vmap` and those in the current directory without `-L`, and `vcom -work name` and `vlog -work name` create
-  the library if it does not exist. The scripts of UVVM rely on both.
-- `vsim -work name` is the same as `-lib name`; `onfinish`, `-stats` and `vcom -vopt` are accepted.
-
 ## [0.7.3] - 2027-01-01
 
 ### Added
@@ -28,6 +14,8 @@ All notable changes to this project are documented here. The format follows
 - Verilog: modules, packages and primitives whose names differ only in case (`m` and `M`) can be in one library.
 - Verilog: port expressions in the list of ports (`.p(a)`, `{a, b}`, `a[3:2]`), hierarchical names of static variables in blocks and subroutines, a label before a statement as the name of its block, events
   declared in tasks, `defparam` of a parameter of the same module, `randomize()` of a class without random members, `fork` in functions of a package, `$unit` subroutines declared after the module.
+- [Guide for OSVVM, UVVM, VUnit and cocotb](docs/verification-libraries.md) and the example `cocotb`.
+- Tools > Compile libraries and `scripts/libs/compile_libs` compile UVVM.
 
 ### Changed
 - The version line of the simulator inside begins with the version of NVC it is based on, `nvc 1.24-devel (lvdsim-kernel 0.7.3)`, so that OSVVM, cocotb and VUnit accept it without changes.
@@ -38,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 - Verilog: a first port without a direction (`module m(wire a)`) is `inout`, as the standard says. When it is connected to a variable or an expression it is still an input, with a warning.
 - Verilog: `generate begin : name` is a scope, so the hierarchical names of what it contains start with `name`. A labelled statement is a scope too and appears in `%m`.
 - Verilog: `$writememh` and `$writememb` of an associative array write an address after a gap in place of unknown values; `%E` and `%G` print upper case; `` `resetall `` resets the time scale.
+- `vcom`, `vlog` and `vsim`: a VHDL `library` clause finds the libraries recorded with `vmap` and those in the current directory without `-L`, and `vcom -work name` and `vlog -work name` create
+  the library if it does not exist. The scripts of UVVM rely on both.
+- `vsim -work name` is the same as `-lib name`; `onfinish`, `-stats` and `vcom -vopt` are accepted.
 
 ### Fixed
 - VHDL, wrong results without a message: lengths of nested elements, parts of a signal connected directly between ports, association of single elements of a port, index ranges of signals.
@@ -50,6 +41,9 @@ All notable changes to this project are documented here. The format follows
   `$sscanf`, partial words in `$fread`, deferred assertions stopped by `disable`, keys of assignment patterns, static variables in constant functions.
 - Verilog: an escaped instance name such as `\a.b ` is no longer taken for instance `b` inside `a`, and macro names joined with an argument work after `` `ifdef ``, `` `define `` and `` `undef ``.
 - Verilog: a normal message in place of an internal error for vectors which are too large, a package and a module with the same name, and a package used as an instance.
+- Windows: a run that records a waveform could stop for ever at its start when the temporary folder (`TMP`) cannot be written.
+- VHDL: a text file whose last line has no line feed stopped the simulation with "read past the end of file" (since 0.7.0).
+- VHDL: with a generic on the command line (`-g`, `-G`) or an SDF file, the bindings of a configuration were ignored and the architecture analysed last was used.
 
 ## [0.7.2] - 2027-01-01
 
