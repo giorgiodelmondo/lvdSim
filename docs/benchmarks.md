@@ -4,13 +4,13 @@ What lvdsim does with tests and designs that other people wrote, and how it comp
 [Verilator](https://github.com/verilator/verilator) and [Icarus Verilog](https://github.com/steveicarus/iverilog).
 All of it can be repeated: the sources are public, their commits are pinned, and one command runs them ([Validation](validation.md)).
 
-Measured on 2026-12-31 (correctness) and 2027-01-01 (speed) with the development version after 0.7.1.
+Measured on 2027-01-01: the test collections with the development version after 0.7.2, the speed with the one before it, and the large designs with both.
 
 ## In short
 
 - All 17 processors, accelerators and systems on chip of RTLMeter simulate correctly, up to 64 cores, with the number of clock cycles that
   the benchmark expects.
-- 9500 tests of the collections of Icarus Verilog, Verilator, GHDL, VHDL Compliance-Tests and LogikBench pass. About 2000 do not; the table below says why.
+- 9800 tests of the collections of Icarus Verilog, Verilator, GHDL, VHDL Compliance-Tests and LogikBench pass. About 1700 do not; the table below says why.
 - **Verilator runs a finished model far faster than lvdsim**, 4 to 37 times in our long tests. It needs longer to build it, so a short test is often over sooner here. For
   long runs of clocked, synthesisable Verilog, use Verilator.
 - lvdsim covers other needs: VHDL and mixed designs, four-state values, delays and timing, a debugger and live waveforms.
@@ -19,10 +19,10 @@ Measured on 2026-12-31 (correctness) and 2027-01-01 (speed) with the development
 
 | Collection | Pass | Wrong result | Source not accepted | Error not reported | Stopped | Not run |
 |---|---:|---:|---:|---:|---:|---:|
-| Icarus Verilog (`ivtest`) | 3442 | 195 | 357 | 342 | 1 | 352 |
-| Verilator (`test_regress`, plain simulations) | 1211 | 137 | 722 | | 1 | 2830 |
-| GHDL, with the VESTS suite | 4525 | 21 | 129 | 108 | | 195 |
-| VHDL Compliance-Tests (VHDL-2008 and 2019) | 141 | 5 | 8 | | | |
+| Icarus Verilog (`ivtest`) | 3602 | 163 | 278 | 293 | 1 | 352 |
+| Verilator (`test_regress`, plain simulations) | 1272 | 99 | 699 | | 1 | 2830 |
+| GHDL, with the VESTS suite | 4586 | 18 | 91 | 83 | | 200 |
+| VHDL Compliance-Tests (VHDL-2008 and 2019) | 143 | 5 | 6 | | | |
 | LogikBench | 229 | | 1 | | | 20 |
 
 - *Wrong result* also counts tests that expect the behaviour of one simulator: an order of events that the language leaves open, a text format, two-state values.
@@ -40,21 +40,21 @@ the expected one. *Longest test* is the longest one that we ran to its end.
 
 | Design | What it is | Tests passed | Longest test, clock cycles |
 |---|---|---:|---:|
-| BlackParrot | RISC-V multicore, 1 to 16 cores | 4 | 2,783,858 |
-| Caliptra | root of trust | 4 | 299,402 |
+| BlackParrot | RISC-V multicore, 1 to 16 cores | 5 | 2,783,858 |
+| Caliptra | root of trust | 5 | 299,402 |
 | HammerBlade | manycore accelerator | 2 | 7,801,052 |
-| HummingbirdV2 E203 | small RISC-V system | 5 | 23,034,498 |
-| NVDLA | accelerator for neural networks | 1 | 2,400 |
-| OpenPiton | manycore, 1 to 64 cores | 7 | 1,704,395 |
-| OpenTitan | secure microcontroller | 3 | 865,727 |
-| Servant (SERV, QERV) | bit-serial RISC-V | 6 | 115,529,887 |
-| VeeR EH1, EH2, EL2 | RISC-V cores | 10 | 11,077,032 |
-| Vortex | RISC-V GPU, smallest configuration | 1 | 40,897 |
-| XiangShan | out-of-order RISC-V core | 3 | 10,389 |
-| XuanTie C906, C910, E902, E906 | RISC-V cores | 4 | 9,816 |
+| HummingbirdV2 E203 | small RISC-V system | 6 | 23,034,498 |
+| NVDLA | accelerator for neural networks | 6 | 157,951 |
+| OpenPiton | manycore, 1 to 64 cores | 10 | 1,704,395 |
+| OpenTitan | secure microcontroller | 5 | 865,727 |
+| Servant (SERV, QERV) | bit-serial RISC-V | 8 | 122,144,087 |
+| VeeR EH1, EH2, EL2 | RISC-V cores | 45 | 11,338,857 |
+| Vortex | RISC-V GPU, two small configurations | 4 | 4,186,488 |
+| XiangShan | out-of-order RISC-V core | 7 | 352,165 |
+| XuanTie C906, C910, E902, E906 | RISC-V cores | 12 | 55,492,725 |
 
-Two more tests were stopped by our limits, not by an error: `VeeR-EH1:hiperf:cmark` after three hours and `XiangShan:mini-chisel3:hello` at 14.5 GB of memory. The remaining long tests of the collection, and the
-largest configurations (for example OpenPiton with 256 cores), have not been run.
+Not passed: `HammerBlade:16x8`, whose model has one memory of 2,147,483,648 bits, more than the largest object that lvdsim supports (805,306,368 bits). `OpenPiton:16x16:fib`, with 256 cores, was stopped by
+our limit of 40 minutes. The largest configurations of some designs have not been run.
 
 ## Speed
 

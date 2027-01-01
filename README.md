@@ -101,16 +101,16 @@ Besides our own tests, we run public test collections and large open source desi
 [Icarus Verilog](https://github.com/steveicarus/iverilog).
 
 **Large designs.** All 17 processors, accelerators and systems on chip of [RTLMeter](https://github.com/verilator/rtlmeter) simulate correctly, with the expected number of clock cycles:
-OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptra, VeeR, XuanTie and others. So far 107 of their test programs have passed, the longest with 122 million clock cycles.
+OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptra, VeeR, XuanTie and others. So far 115 of their test programs have passed, the longest with 122 million clock cycles.
 
 **Language tests.**
 
 | Collection | Pass | Do not pass |
 |---|---:|---:|
-| VHDL: GHDL and VESTS | 4525 | 258 |
-| VHDL-2008 and VHDL-2019: Compliance-Tests | 141 | 13 |
-| Verilog and SystemVerilog: Icarus Verilog | 3442 | 895 |
-| SystemVerilog: Verilator, plain simulations | 1211 | 860, mostly language features that we do not support yet |
+| VHDL: GHDL and VESTS | 4586 | 192 |
+| VHDL-2008 and VHDL-2019: Compliance-Tests | 143 | 11 |
+| Verilog and SystemVerilog: Icarus Verilog | 3602 | 735 |
+| SystemVerilog: Verilator, plain simulations | 1272 | 799, mostly language features that we do not support yet |
 | Verilog: LogikBench | 229 | 1 |
 
 **Our own tests**, run before every release:
