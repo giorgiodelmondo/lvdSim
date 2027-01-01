@@ -100,16 +100,46 @@ The [tutorial](docs/tutorial.md) goes on from here, and there are more [examples
 Besides our own tests, we run public test collections and large open source designs, and compare the results with [Verilator](https://github.com/verilator/verilator) and
 [Icarus Verilog](https://github.com/steveicarus/iverilog).
 
-| What | Result |
-|---|---|
-| 17 processors, accelerators and systems on chip ([RTLMeter](https://github.com/verilator/rtlmeter)): OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptra, VeeR ... | all 17 simulate correctly, with the expected number of clock cycles |
-| VHDL tests of GHDL and VESTS | 4525 pass, 258 do not |
-| Verilog and SystemVerilog tests of Icarus Verilog | 3442 pass, 895 do not |
-| SystemVerilog tests of Verilator (plain simulations) | 1211 pass, 860 do not: mostly language features that we do not support yet |
-| VHDL-2008 and VHDL-2019 Compliance-Tests | 141 of 154 pass |
+**Large designs.** All 17 processors, accelerators and systems on chip of [RTLMeter](https://github.com/verilator/rtlmeter) simulate correctly, with the expected number of clock cycles:
+OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptra, VeeR, XuanTie and others. So far 107 of their test programs have passed, the longest with 122 million clock cycles.
 
-**And the speed?** Verilator is much faster in long runs of synthesisable Verilog, and we recommend it for those. lvdsim is ready to simulate sooner, takes VHDL and mixed designs, and shows you what
-happens while it runs. Figures, conditions and what does not pass yet: [Benchmarks and comparison](docs/benchmarks.md).
+**Language tests.**
+
+| Collection | Pass | Do not pass |
+|---|---:|---:|
+| VHDL: GHDL and VESTS | 4525 | 258 |
+| VHDL-2008 and VHDL-2019: Compliance-Tests | 141 | 13 |
+| Verilog and SystemVerilog: Icarus Verilog | 3442 | 895 |
+| SystemVerilog: Verilator, plain simulations | 1211 | 860, mostly language features that we do not support yet |
+| Verilog: LogikBench | 229 | 1 |
+
+**Our own tests**, run before every release:
+
+| | Windows | Linux | macOS (preview) |
+|---|---:|---:|---:|
+| Simulation kernel | 2048 | 2220 | 2220 |
+| lvdsim | 675 | 692 | 682 |
+
+None fails; one test of lvdsim is skipped on each system, and the kernel tests left out on Windows need a Unix shell or are for Linux only. The tests run 98 % of the lines of lvdsim and 95 % of those of the kernel ([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).
+
+### Speed
+
+Seconds to build the model + seconds to simulate, one simulation at a time on the same computer (lvdsim on Windows, the other two in its Linux subsystem):
+
+| Test | Clock cycles | lvdsim | Verilator | Icarus Verilog |
+|---|---:|---:|---:|---:|
+| NVDLA, `hello` | 2,400 | **9 + 6** | 686 + 3 | not accepted |
+| XiangShan (small), `hello` | 4,804 | **6 + 47** | 404 + 2 | not accepted |
+| XuanTie C910, `hello` | 4,469 | **4 + 16** | 197 + 3 | 16 + 173 |
+| OpenTitan, CoreMark | 865,727 | 16 + 572 | **105 + 143** | not accepted |
+| HummingbirdV2 E203, CoreMark | 1,052,628 | 2 + 136 | **19 + 14** | not accepted |
+| VeeR EH1, CoreMark | 11,077,032 | under 1 + 2,032 | **11 + 54** | not accepted |
+| Servant (SERV), Dhrystone | 115,529,887 | under 1 + 327 | **3 + 18** | under 1 + 1,197 |
+
+Verilator is 4 to 37 times faster in long runs of synthesisable Verilog, and we recommend it for those. lvdsim is ready to simulate sooner, so short tests are often over first here; it takes VHDL and
+mixed designs, and shows you what happens while it runs. *Not accepted* is about the versions we used (Verilator 5.032, Icarus Verilog 12.0) and the sources as RTLMeter has them.
+
+All the figures, the conditions and what does not pass yet: [Benchmarks and comparison](docs/benchmarks.md). To repeat them: [Validation](docs/validation.md).
 
 ## Is it for you?
 
@@ -167,9 +197,6 @@ cmake --build --preset linux-release -j"$(nproc)"
 </details>
 
 The parts are kept apart on purpose: `libwave` (waveforms, plain C++20 without Qt), `gui` (Qt 6 Widgets), `tools` (the commands), `tcl` (the command layer) and `kernel`.
-
-**Tests.** 692 tests run 98 % of the lines of our code, and 2220 regression tests plus 1321 unit checks run 95 % of those of the simulation kernel
-([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).
 
 **Documentation:**
 [Tutorial](docs/tutorial.md) ·
