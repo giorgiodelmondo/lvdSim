@@ -179,7 +179,7 @@ def run(src, work, opt):
         # Some errors are found when the design is loaded
         if status == 0 and tops and t["kind"] not in ("CO", "CN"):
             plus = [p for p in t["plus"] if p[0] == "+"]
-            status, text_out, err = common.execute(nvc + ["--work=lib", "--std=2008", "-r", "--stop-delta=1000000", tops[0], *plus], d, 10 if t["kind"] == "CE" else 60)
+            status, text_out, err = common.execute(nvc + ["--work=lib", "--std=2008", "-r", "--stop-delta=65535", tops[0], *plus], d, 10 if t["kind"] == "CE" else 60)
             log += text_out + err
         with open(d + "/log.txt", "w", encoding="utf-8", newline="\n") as f:
             f.write(log)
