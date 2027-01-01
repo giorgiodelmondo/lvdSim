@@ -9,12 +9,18 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - VHDL: an architecture can be analysed after the unit which names it.
 - Verilog: `uwire` is a keyword of Verilog-2005, and a net of this type with two drivers for a bit is an error.
+- Verilog: port expressions in the list of ports (`.p(a)`, `{a, b}`, `a[3:2]`), hierarchical names of static variables in blocks and subroutines, a label before a statement as the name of its block, events
+  declared in tasks, `defparam` of a parameter of the same module, `randomize()` of a class without random members, `fork` in functions of a package, `$unit` subroutines declared after the module.
 
 ### Changed
 - Verilog: code which breaks a rule of the language and gave a wrong result is now an error: two values for one key of an assignment pattern, enumeration values which do not fit in the type, a variable
   with the name of its function, constants connected to output ports, an `extern` method with another signature, `always_ff` without an event control.
 - Verilog: code which breaks a rule but works as intended gets a warning: named port connections after ordered ones, replication counts of zero or less, integers assigned to an enumeration without a cast,
   other timing controls in `always_ff`.
+- Verilog: a first port without a direction (`module m(wire a)`) is `inout`, as the standard says. When it is connected to a variable or an expression it is still an input, with a warning.
+- Verilog: `generate begin : name` is a scope, so the hierarchical names of what it contains start with `name`. A labelled statement is a scope too and appears in `%m`.
+- Verilog: a hierarchical integral value assigned to a string needs a cast.
+- Verilog: `$writememh` and `$writememb` of an associative array write the addresses; `%E` and `%G` print upper case; `` `resetall `` resets the time scale.
 
 ### Fixed
 - VHDL, wrong results without a message: lengths of nested elements, parts of a signal connected directly between ports, association of single elements of a port, index ranges of signals.
@@ -23,6 +29,8 @@ All notable changes to this project are documented here. The format follows
   external names in a subprogram.
 - Verilog, wrong results: a `force` over a procedural `assign`, `disable` of a block executed by several processes, delayed signals of `$setuphold` and `$recrem`, values of an enumeration and large counts of
   `next` and `prev`, `unique if` with more than one true condition, repeat counts with many bits, module paths of an `inout` port, `final` procedures after `$finish`, a port which is twice in the list of ports.
+- Verilog, wrong results: the conditions of `$setuphold` and `$recrem` were ignored, arrays of gates which drive the same net, `$printtimescale` of another module, `%t` of values above 64 bits, `%t` in
+  `$sscanf`, partial words in `$fread`, deferred assertions stopped by `disable`, keys of assignment patterns, static variables in constant functions.
 - Verilog: an escaped instance name such as `\a.b ` is no longer taken for instance `b` inside `a`, and macro names joined with an argument work after `` `ifdef ``, `` `define `` and `` `undef ``.
 - Verilog: a normal message in place of an internal error for vectors which are too large, a package and a module with the same name, and a package used as an instance.
 
