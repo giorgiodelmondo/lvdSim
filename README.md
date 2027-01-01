@@ -117,7 +117,7 @@ OpenTitan, XiangShan, BlackParrot, OpenPiton with up to 64 cores, NVDLA, Caliptr
 
 | | Windows | Linux | macOS (preview) |
 |---|---:|---:|---:|
-| Simulation kernel | 2114 | 2296 | 2220 |
+| Simulation kernel | 2115 | 2297 | 2220 |
 | lvdsim | 675 | 692 | 682 |
 
 None fails; one test of lvdsim is skipped on each system, and the kernel tests left out on Windows need a Unix shell or are for Linux only. The tests run 98 % of the lines of lvdsim and 95 % of those of the kernel ([how it is measured](docs/test-coverage.md), [kernel results](docs/kernel-tests.md)).

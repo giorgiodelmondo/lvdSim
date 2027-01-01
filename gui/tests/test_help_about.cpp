@@ -89,7 +89,7 @@ private slots:
         AboutDialog* a = w.showAbout();
         QVERIFY(!a->nvcVersionKnown()); // asked in the background
         QTRY_VERIFY_WITH_TIMEOUT(a->nvcVersionKnown(), 15000);
-        QVERIFY2(a->nvcLabel()->text().startsWith("lvdsim-kernel "), qPrintable(a->nvcLabel()->text()));
+        QVERIFY2(a->nvcLabel()->text().contains("(lvdsim-kernel "), qPrintable(a->nvcLabel()->text()));
         QVERIFY(!a->nvcLabel()->text().contains("Copyright")); // the version line only
         const QString text = a->text();
         for (const QString& s : {programVersion(), QString(qVersion()), QString("GPL-3.0-or-later"),

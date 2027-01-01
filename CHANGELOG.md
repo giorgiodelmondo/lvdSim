@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
   declared in tasks, `defparam` of a parameter of the same module, `randomize()` of a class without random members, `fork` in functions of a package, `$unit` subroutines declared after the module.
 
 ### Changed
+- The version line of the simulator inside begins with the version of NVC it is based on, `nvc 1.24-devel (lvdsim-kernel 0.7.3)`, so that OSVVM, cocotb and VUnit accept it without changes.
 - Verilog: code which breaks a rule of the language and gave a wrong result is now an error: two values for one key of an assignment pattern, enumeration values which do not fit in the type, a variable
   with the name of its function, constants connected to output ports, an `extern` method with another signature, `always_ff` without an event control.
 - Verilog: code which breaks a rule but works as intended gets a warning: named port connections after ordered ones, replication counts of zero or less, integers assigned to an enumeration without a cast,

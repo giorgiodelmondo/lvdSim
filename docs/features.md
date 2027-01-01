@@ -82,7 +82,8 @@ lvdsim is at version 0.7.3. What does not work yet:
   bit selects are skipped with a warning ([docs/sdf.md](sdf.md)).
 - **Debugger**: locals of functions and of procedures that cannot wait are not shown and cannot be used in the condition of a breakpoint;
   Verilog variables are read with `examine` rather than Locals.
-- **OSVVM, UVVM and cocotb** are untested; their flows were deferred.
+- **OSVVM, UVVM and cocotb** were tried on Linux with the simulator inside (`nvc`), without changes to them: the 456 tests of OSVVM 2026.09 pass, all libraries of UVVM 2026.12.17 compile and
+  its UART demo passes, and the examples and tests of cocotb 2.1 with a VHDL top give the same results as with NVC. Not tried yet: Windows, the use through `vcom` and `vsim`, cocotb with a Verilog top.
 - **Kernel features still open**: runtime dump control; reloading a recompiled design without a new process;
   encrypted IP (IEEE 1735) is out of scope.
 - **GPU renderer**: tested on Direct3D 11 only (on Linux it is untested and falls back to QPainter in WSL); on high-DPI screens it is

@@ -1286,7 +1286,7 @@ TEST_CASE("version and help of every tool") {
         INFO(v.output);
         CHECK(v.exitCode == 0);
         CHECK(v.output.find(std::string(tool) + " (lvdsim) " LVD_VERSION) == 0);
-        CHECK(v.output.find("\nlvdsim-kernel ") != std::string::npos);
+        CHECK(v.output.find(" (lvdsim-kernel ") != std::string::npos);
         const auto h = sb.run(tool, {"--help"});
         CHECK(h.exitCode == 0);
         CHECK(h.output.find(std::string("usage: ") + tool) == 0);

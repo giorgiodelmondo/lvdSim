@@ -17,8 +17,8 @@ How much of the code is run by the automated tests. Measured with `gcc --coverag
 |---|---|---|
 | lvdsim on Linux (`ctest`) | 692 | 691 passed, 1 skipped |
 | lvdsim on Windows (`ctest`) | 675 | 674 passed, 1 skipped |
-| kernel, regression tests on Linux | 2296 | all passed |
-| kernel, regression tests on Windows | 2296 | 2114 passed, 182 that need a Unix shell or are for Linux only are skipped |
+| kernel, regression tests on Linux | 2297 | all passed |
+| kernel, regression tests on Windows | 2297 | 2115 passed, 182 that need a Unix shell or are for Linux only are skipped |
 | kernel, unit tests on Linux | 1321 checks | all passed |
 
 The skipped test of lvdsim needs a kernel without one of our additions. Details of the kernel: [Kernel tests](kernel-tests.md).
