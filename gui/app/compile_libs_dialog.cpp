@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compile_libs_dialog.hpp"
+
 #include "app/portable_mode.hpp"
 
 #include <QApplication>
@@ -38,6 +39,7 @@
 namespace lvd::gui {
 
 using lvd::tools::Vendor;
+using lvd::tools::vendorKey;
 
 namespace {
 
@@ -60,10 +62,6 @@ QStringList toQt(const std::vector<std::string>& v) {
     for (const std::string& s : v)
         r << QString::fromStdString(s);
     return r;
-}
-
-const char* vendorKey(Vendor v) {
-    return v == Vendor::Xilinx ? "xilinx" : "altera";
 }
 
 QString nativePath(const QString& p) {
@@ -148,6 +146,7 @@ void CompileLibsDialog::buildUi() {
     vendorCombo_ = new QComboBox;
     vendorCombo_->addItem(tr("Xilinx Vivado"), static_cast<int>(Vendor::Xilinx));
     vendorCombo_->addItem(tr("Altera Quartus (Intel FPGA)"), static_cast<int>(Vendor::Altera));
+    vendorCombo_->addItem(tr("UVVM (verification library)"), static_cast<int>(Vendor::Uvvm));
     form->addRow(tr("&Vendor:"), vendorCombo_);
 
     installCombo_ = new QComboBox;
@@ -389,10 +388,12 @@ void CompileLibsDialog::saveSettings() const {
 
 void CompileLibsDialog::browseInstall() {
     const QString start = installDir().isEmpty() ? QDir::homePath() : installDir();
-    const QString d = QFileDialog::getExistingDirectory(
-        this,
-        vendor() == Vendor::Xilinx ? tr("Vivado installation folder") : tr("Quartus installation folder"),
-        start);
+    const QString d =
+        QFileDialog::getExistingDirectory(this,
+                                          vendor() == Vendor::Xilinx ? tr("Vivado installation folder")
+                                          : vendor() == Vendor::Uvvm ? tr("UVVM folder")
+                                                                     : tr("Quartus installation folder"),
+                                          start);
     if (!d.isEmpty())
         installCombo_->setCurrentText(d);
 }
@@ -468,6 +469,9 @@ bool CompileLibsDialog::start() {
         setSummary(
             vendor() == Vendor::Xilinx
                 ? tr("'%1' does not look like a Vivado installation (no data/vhdl/src/unisims inside).")
+                      .arg(installDir())
+            : vendor() == Vendor::Uvvm
+                ? tr("'%1' does not look like UVVM (no script/component_list.txt and uvvm_util inside).")
                       .arg(installDir())
                 : tr("'%1' does not look like a Quartus installation (no eda/sim_lib inside).")
                       .arg(installDir()),

@@ -74,6 +74,9 @@ bash UVVM/script/compile_all.sh vsim uvvm_libs                                 #
 bash UVVM/bitvis_uart/script/compile_all_and_simulate.sh vsim uvvm_libs        # and a demo
 ```
 
+The window Tools > Compile libraries and `scripts/libs/compile_libs` compile them as well ([how](libraries.md#uvvm-and-osvvm)); simulations started from the GUI then find them without
+further settings.
+
 The note that `-suppress` and other options have no effect is harmless. To use the libraries in a project, map those that you need; a `library` clause then finds them without `-L`:
 
 ```sh

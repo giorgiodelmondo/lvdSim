@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - [Guide for OSVVM, UVVM, VUnit and cocotb](docs/verification-libraries.md) and the example `cocotb`.
+- Tools > Compile libraries and `scripts/libs/compile_libs` compile UVVM.
 
 ### Fixed
 - Windows: a run that records a waveform could stop for ever at its start when the temporary folder (`TMP`) cannot be written.

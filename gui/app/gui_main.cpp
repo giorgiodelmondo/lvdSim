@@ -158,10 +158,8 @@ int main(int argc, char** argv) {
 
     if (o.showDialog == "compile-libs") {
         gui::CompileLibsDialog* d = w.showCompileLibraries();
-        if (o.dialogVendor.compare("altera", Qt::CaseInsensitive) == 0)
-            d->setVendor(tools::Vendor::Altera);
-        else if (o.dialogVendor.compare("xilinx", Qt::CaseInsensitive) == 0)
-            d->setVendor(tools::Vendor::Xilinx);
+        if (!o.dialogVendor.isEmpty())
+            d->setVendor(tools::vendorFromKey(o.dialogVendor.toLower().toStdString()));
         if (!o.dialogInstall.isEmpty())
             d->setInstallDir(o.dialogInstall);
         if (!o.dialogOut.isEmpty())

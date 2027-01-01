@@ -27,10 +27,10 @@ class QVBoxLayout;
 namespace lvd::gui {
 
 /// Tools > Compile libraries: runs scripts/libs/compile_libs.{bat,sh} for the Xilinx (Vivado) or Altera
-/// (Quartus) simulation libraries as a child process and shows its output live. The script and its sources
-/// stay where they are; compiled libraries go to the output folder only. The dialog never blocks the event
-/// loop; Cancel kills the whole process tree (taskkill /T on the process id on Windows, the process group
-/// elsewhere).
+/// (Quartus) simulation libraries or those of UVVM as a child process and shows its output live. The script
+/// and its sources stay where they are; compiled libraries go to the output folder only. The dialog never
+/// blocks the event loop; Cancel kills the whole process tree (taskkill /T on the process id on Windows, the
+/// process group elsewhere).
 class CompileLibsDialog : public QDialog {
     Q_OBJECT
 public:

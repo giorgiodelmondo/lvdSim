@@ -129,7 +129,20 @@ const std::vector<LibraryChoice>& libraryChoices(Vendor vendor) {
         {"altera_verilog",
          "Verilog models (altera_ver, sgate_ver; lpm_ver and altera_mf_ver do not analyse yet)", false},
     };
-    return vendor == Vendor::Xilinx ? xilinx : altera;
+    static const std::vector<LibraryChoice> uvvm = {
+        {"uvvm", "uvvm_util, uvvm_assertions, uvvm_vvc_framework, bitvis_vip_scoreboard", true},
+        {"uvvm_vip",
+         "all verification components (AXI, UART, SPI, ...) and demo designs, need the first ones", false},
+    };
+    switch (vendor) {
+    case Vendor::Altera:
+        return altera;
+    case Vendor::Uvvm:
+        return uvvm;
+    case Vendor::Xilinx:
+        break;
+    }
+    return xilinx;
 }
 
 std::vector<std::string> defaultLibraries(Vendor vendor) {
@@ -143,7 +156,7 @@ std::vector<std::string> defaultLibraries(Vendor vendor) {
 int expectedLibraryCount(const std::vector<std::string>& ids) {
     int n = 0;
     for (const std::string& id : ids)
-        n += id == "altera_verilog" ? 4 : 1;
+        n += id == "altera_verilog" || id == "uvvm" ? 4 : id == "uvvm_vip" ? 23 : 1;
     return n;
 }
 
@@ -153,10 +166,35 @@ bool looksLikeInstall(Vendor vendor, const std::string& dir) {
     const fs::path d(dir);
     if (vendor == Vendor::Xilinx)
         return isDir(d / "data" / "vhdl" / "src" / "unisims");
+    if (vendor == Vendor::Uvvm) {
+        std::error_code ec;
+        return fs::is_regular_file(d / "script" / "component_list.txt", ec) && isDir(d / "uvvm_util");
+    }
     return isDir(d / "eda" / "sim_lib") || isDir(d / "quartus" / "eda" / "sim_lib");
 }
 
+const char* vendorKey(Vendor vendor) {
+    switch (vendor) {
+    case Vendor::Altera:
+        return "altera";
+    case Vendor::Uvvm:
+        return "uvvm";
+    case Vendor::Xilinx:
+        break;
+    }
+    return "xilinx";
+}
+
+Vendor vendorFromKey(const std::string& key) {
+    for (const Vendor v : {Vendor::Altera, Vendor::Uvvm})
+        if (key == vendorKey(v))
+            return v;
+    return Vendor::Xilinx;
+}
+
 std::vector<std::string> installEnvironmentVariables(Vendor vendor) {
+    if (vendor == Vendor::Uvvm)
+        return {"UVVM_HOME"};
     return vendor == Vendor::Xilinx ? std::vector<std::string>{"XILINX_VIVADO"}
                                     : std::vector<std::string>{"QUARTUS_ROOTDIR", "ALTERA_ROOT"};
 }
@@ -165,12 +203,13 @@ std::vector<std::string> defaultInstallRoots(Vendor vendor) {
     std::vector<std::string> roots;
     const std::vector<std::string> bases =
 #ifdef _WIN32
-        {"C:", "D:", "E:", "C:/cad", "D:/cad", "E:/cad", "C:/tools", "D:/tools"};
+        {"C:", "D:", "E:", "C:/cad", "D:/cad", "E:/cad", "C:/tools", "D:/tools", envVar("USERPROFILE")};
 #else
         {"/opt", "/tools", "/usr/local", envVar("HOME")};
 #endif
     const std::vector<std::string> names =
-        vendor == Vendor::Xilinx
+        vendor == Vendor::Uvvm ? std::vector<std::string>{"UVVM", "uvvm"}
+        : vendor == Vendor::Xilinx
             ? std::vector<std::string>{"Xilinx"}
             : std::vector<std::string>{"intelFPGA_pro", "intelFPGA", "altera", "intelFPGA_lite"};
     for (const std::string& b : bases) {
@@ -244,7 +283,9 @@ std::vector<std::string> buildScriptArgs(const ScriptRequest& r, std::string* er
     std::string only;
     for (const std::string& l : r.libraries)
         only += (only.empty() ? "" : ",") + l;
-    std::vector<std::string> a = {r.vendor == Vendor::Xilinx ? "--vivado" : "--quartus",
+    std::vector<std::string> a = {r.vendor == Vendor::Xilinx ? "--vivado"
+                                  : r.vendor == Vendor::Uvvm ? "--uvvm"
+                                                             : "--quartus",
                                   r.installDir,
                                   "--out",
                                   r.outDir,

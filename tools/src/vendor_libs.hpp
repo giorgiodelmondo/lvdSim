@@ -11,7 +11,7 @@ namespace lvd::tools {
 /// where the vendor installations are, the argument list of scripts/libs/compile_libs.{sh,bat} and how to
 /// read what it prints. Nothing here starts a process.
 
-enum class Vendor { Xilinx, Altera };
+enum class Vendor { Xilinx, Altera, Uvvm };
 
 struct LibraryChoice {
     std::string id;          ///< word accepted by the script's --only
@@ -23,7 +23,8 @@ struct LibraryChoice {
 /// --only.
 const std::vector<LibraryChoice>& libraryChoices(Vendor vendor);
 std::vector<std::string> defaultLibraries(Vendor vendor);
-/// How many library folders the script creates for these ids (altera_verilog makes four).
+/// How many library folders the script creates for these ids (altera_verilog makes four, uvvm four and
+/// uvvm_vip 23).
 int expectedLibraryCount(const std::vector<std::string>& ids);
 
 /// An installation found on disk or named by an environment variable.
@@ -34,17 +35,21 @@ struct InstallCandidate {
 };
 
 /// Does this folder look like a Vivado (data/vhdl/src/unisims) or Quartus (eda/sim_lib, or
-/// quartus/eda/sim_lib) install.
+/// quartus/eda/sim_lib) install, or UVVM (script/component_list.txt and uvvm_util).
 bool looksLikeInstall(Vendor vendor, const std::string& dir);
 
 /// Candidates: first the folders named by `envValues` (the values of XILINX_VIVADO, or QUARTUS_ROOTDIR and
-/// ALTERA_ROOT; empty ones are ignored), then the valid version folders one or two levels below each of
-/// `roots`, newest name first. A QUARTUS_ROOTDIR that points at <version>/quartus is reported as <version>.
-/// Duplicates are listed once.
+/// ALTERA_ROOT, or UVVM_HOME; empty ones are ignored), then the valid version folders one or two levels below
+/// each of `roots`, newest name first. A QUARTUS_ROOTDIR that points at <version>/quartus is reported as
+/// <version>. Duplicates are listed once.
 std::vector<InstallCandidate> detectInstalls(Vendor vendor, const std::vector<std::string>& envValues,
                                              const std::vector<std::string>& roots);
 /// The folders worth scanning on this machine (C:/Xilinx, D:/cad/Xilinx, C:/intelFPGA_pro, /opt/Xilinx, ...).
 std::vector<std::string> defaultInstallRoots(Vendor vendor);
+/// Name of a vendor in settings and options: xilinx, altera, uvvm.
+const char* vendorKey(Vendor vendor);
+/// The vendor of a name as above, Xilinx if it is none.
+Vendor vendorFromKey(const std::string& key);
 /// Environment variable names consulted for a vendor.
 std::vector<std::string> installEnvironmentVariables(Vendor vendor);
 /// detectInstalls with the real environment and default roots.
@@ -57,8 +62,8 @@ struct ScriptRequest {
     std::vector<std::string> libraries;
     bool quiet = false;
 };
-/// Arguments after the script name: --vivado|--quartus DIR --out DIR --only a,b[,c] [--quiet]. Empty install,
-/// output or library list gives an error text in `error`.
+/// Arguments after the script name: --vivado|--quartus|--uvvm DIR --out DIR --only a,b[,c] [--quiet]. Empty
+/// install, output or library list gives an error text in `error`.
 std::vector<std::string> buildScriptArgs(const ScriptRequest& request, std::string* error = nullptr);
 
 /// compile_libs.bat or compile_libs.sh: <appDir>/scripts/libs (bundled), <appDir>/../scripts/libs, then every

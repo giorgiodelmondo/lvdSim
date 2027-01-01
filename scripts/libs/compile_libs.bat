@@ -1,24 +1,29 @@
 rem SPDX-License-Identifier: GPL-3.0-or-later
 @echo off
 setlocal enabledelayedexpansion
-rem Compile the Vivado and Quartus (Altera/Intel) simulation libraries with the lvdsim tools into one output directory
+rem Compile the Vivado and Quartus (Altera/Intel) simulation libraries and those of UVVM with the lvdsim tools into one output directory
 rem and write a lvdsim.ini that maps them. Same options and behaviour as compile_libs.sh; see docs\libraries.md.
-rem   compile_libs.bat [--out DIR] [--vivado DIR] [--quartus DIR] [--only LIST] [--quiet]
+rem   compile_libs.bat [--out DIR] [--vivado DIR] [--quartus DIR] [--uvvm DIR] [--only LIST] [--quiet]
 rem   --quartus: Quartus folder (default %QUARTUS_ROOTDIR%, then %ALTERA_ROOT%); the version folder or its quartus subfolder.
+rem   --uvvm: UVVM as cloned or unpacked from its project (default %UVVM_HOME%).
 rem   --only: comma list of unisim, unimacro, unisim_verilog, xpm (Xilinx, default unisim,unimacro) and
 rem           altera_mf, lpm, sgate, altera_primitives (Altera default set), altera_lnsim, altera_verilog,
 rem           cyclone10gx, twentynm, tennm (device atoms, need altera_lnsim); secureip-skip is accepted.
-rem           Without --only: the Xilinx default, or the Altera default when only --quartus is given.
+rem           UVVM: uvvm (uvvm_util, uvvm_assertions, uvvm_vvc_framework, bitvis_vip_scoreboard, the default),
+rem           uvvm_vip (all other components, need uvvm).
+rem           Without --only: the defaults of what is named with --vivado, --quartus and --uvvm, else of Xilinx.
 rem Exit status is non-zero if unisim or unimacro fail, or on a usage or source error (2).
 rem vlib, vmap, vcom, vlog must be on PATH. Files with a `protect block are skipped; a failing file never stops the run.
 
 set "VIVADO=%XILINX_VIVADO%"
 set "QUARTUS=%QUARTUS_ROOTDIR%"
 if "%QUARTUS%"=="" set "QUARTUS=%ALTERA_ROOT%"
+set "UVVM=%UVVM_HOME%"
 set "OUT="
 set "ONLY="
 set "GOTV=0"
 set "GOTQ=0"
+set "GOTU=0"
 set "QUIET=0"
 goto args
 :moreonly
@@ -33,6 +38,7 @@ goto moreonly
 if "%~1"=="" goto argsdone
 if /i "%~1"=="--vivado" (set "VIVADO=%~2" & set "GOTV=1" & shift & shift & goto args)
 if /i "%~1"=="--quartus" (set "QUARTUS=%~2" & set "GOTQ=1" & shift & shift & goto args)
+if /i "%~1"=="--uvvm" (set "UVVM=%~2" & set "GOTU=1" & shift & shift & goto args)
 if /i "%~1"=="--out" (set "OUT=%~2" & shift & shift & goto args)
 if /i "%~1"=="--only" (set "ONLY=%~2" & shift & shift & goto moreonly)
 if /i "%~1"=="--jobs" (echo note: --jobs ignored 1>&2 & shift & shift & goto args)
@@ -42,24 +48,27 @@ if /i "%~1"=="--help" goto usage
 echo unknown option "%~1" 1>&2
 goto usage
 :usage
-echo usage: compile_libs.bat [--out DIR] [--vivado DIR] [--quartus DIR] [--only LIST] [--quiet]
+echo usage: compile_libs.bat [--out DIR] [--vivado DIR] [--quartus DIR] [--uvvm DIR] [--only LIST] [--quiet]
 exit /b 2
 :argsdone
 
 if "%ONLY%"=="" (
-  if "%GOTQ%"=="1" (
-    if "%GOTV%"=="1" (set "ONLY=unisim,unimacro,altera_mf,lpm,sgate,altera_primitives") else (set "ONLY=altera_mf,lpm,sgate,altera_primitives")
-  ) else (set "ONLY=unisim,unimacro")
+  if "%GOTV%"=="1" set "ONLY=,unisim,unimacro"
+  if "%GOTQ%"=="1" set "ONLY=!ONLY!,altera_mf,lpm,sgate,altera_primitives"
+  if "%GOTU%"=="1" set "ONLY=!ONLY!,uvvm"
+  if "!ONLY!"=="" set "ONLY=,unisim,unimacro"
+  set "ONLY=!ONLY:~1!"
 )
 if "%OUT%"=="" (
   set "OUT=.\altera_libs"
+  echo ,%ONLY%, | findstr /i /c:",uvvm," /c:",uvvm_vip," >nul && set "OUT=.\uvvm_libs"
   echo ,%ONLY%, | findstr /i /c:",unisim" /c:",unimacro," /c:",xpm," >nul && set "OUT=.\vivado_libs"
 )
 set "WANT= "
 set "ONLY2=%ONLY:,= %"
 for %%w in (%ONLY2%) do (
   set "known="
-  for %%k in (unisim unimacro unisim_verilog xpm altera_mf lpm sgate altera_primitives altera_lnsim altera_verilog cyclone10gx twentynm tennm secureip-skip) do if /i "%%w"=="%%k" set "known=1"
+  for %%k in (unisim unimacro unisim_verilog xpm altera_mf lpm sgate altera_primitives altera_lnsim altera_verilog cyclone10gx twentynm tennm uvvm uvvm_vip secureip-skip) do if /i "%%w"=="%%k" set "known=1"
   if not defined known (echo unknown library "%%w" in --only 1>&2 & exit /b 2)
   if /i not "%%w"=="secureip-skip" set "WANT=!WANT!%%w "
 )
@@ -78,6 +87,7 @@ if "%NEEDA%"=="1" (
   if not defined ASIM if exist "%QUARTUS%\quartus\eda\sim_lib\" set "ASIM=%QUARTUS%\quartus\eda\sim_lib"
   if not defined ASIM (echo Quartus simulation sources not found under "%QUARTUS%" ^(looked for eda\sim_lib^): use --quartus or set QUARTUS_ROOTDIR 1>&2 & exit /b 2)
 )
+echo %WANT% | findstr /i /c:" uvvm " /c:" uvvm_vip " >nul && if not exist "%UVVM%\script\component_list.txt" (echo UVVM not found in "%UVVM%" ^(looked for script\component_list.txt^): use --uvvm or set UVVM_HOME 1>&2 & exit /b 2)
 if not exist "%OUT%\logs\" mkdir "%OUT%\logs"
 for %%i in ("%OUT%") do set "OUT=%%~fi"
 set "LVDSIM_INI=%OUT%\lvdsim.ini"
@@ -100,9 +110,10 @@ echo %WANT% | findstr /i /c:" altera_primitives " >nul && call :altera_primitive
 echo %WANT% | findstr /i /c:" altera_lnsim " >nul && call :altera_lnsim
 for %%f in (cyclone10gx twentynm tennm) do echo %WANT% | findstr /i /c:" %%f " >nul && call :family %%f
 echo %WANT% | findstr /i /c:" altera_verilog " >nul && call :altera_verilog
+echo %WANT% | findstr /i /c:" uvvm " /c:" uvvm_vip " >nul && call :uvvm
 
 echo.
-echo library            files ok   failed  skipped    time
+echo library                       files ok   failed  skipped    time
 type "%OUT%\logs\summary.txt"
 echo output: %OUT%   (lvdsim.ini written; logs in %OUT%\logs)
 for /f "usebackq delims=" %%l in ("%OUT%\logs\failed.txt") do (set "L=%%l" & echo !L:~0,200!)
@@ -240,6 +251,38 @@ call :cfile vlog "%ASIM%\%~2"
 call :finish 0
 exit /b 0
 
+:uvvm
+rem script\component_list.txt of UVVM names the components, script\compile_order.txt of each its library and files
+set "BASE=0"
+set "VIPS=0"
+echo %WANT% | findstr /i /c:" uvvm " >nul && set "BASE=1"
+echo %WANT% | findstr /i /c:" uvvm_vip " >nul && set "VIPS=1"
+for /f "usebackq tokens=1" %%c in ("%UVVM%\script\component_list.txt") do (
+  set "CMP=%%c"
+  set "DO=%VIPS%"
+  if /i "!CMP:~0,5!"=="uvvm_" set "DO=%BASE%"
+  if /i "!CMP!"=="bitvis_vip_scoreboard" set "DO=%BASE%"
+  if "!DO!"=="1" call :ucomponent %%c
+)
+if not exist "%OUT%\uvvm_util\" echo warning: no uvvm_util library in %OUT%; the components need it 1>&2
+exit /b 0
+
+:ucomponent
+set "UDIR=%UVVM%\%~1\script"
+if not exist "%UDIR%\compile_order.txt" (echo source not found: %UDIR%\compile_order.txt 1>&2 & set "RC=1" & exit /b 0)
+set "ULIB="
+for /f "usebackq tokens=1-3" %%a in ("%UDIR%\compile_order.txt") do if "%%a %%b"=="# library" if not defined ULIB set "ULIB=%%c"
+if not defined ULIB (echo no library name in %UDIR%\compile_order.txt 1>&2 & set "RC=1" & exit /b 0)
+call :start %ULIB%
+call :newlib %ULIB%
+set "OPTS=-2008 -explicit -work %ULIB%"
+for /f "usebackq eol=# tokens=1" %%f in ("%UDIR%\compile_order.txt") do (
+  set "F=%%f"
+  call :cfile vcom "%UDIR%\!F:/=\!"
+)
+call :finish 1
+exit /b 0
+
 :start
 set "LIBNAME=%~1"
 set "OK=0" & set "FAIL=0" & set "SKIP=0" & set "FAILED="
@@ -278,8 +321,8 @@ exit /b 0
 call :secs T1
 set /a T=T1-T0
 if !T! lss 0 set /a T+=86400
-set "ROW=%LIBNAME%                  "
-set "ROW=!ROW:~0,18!"
+set "ROW=%LIBNAME%                             "
+set "ROW=!ROW:~0,29!"
 set "A=         %OK%"
 set "B=         %FAIL%"
 set "C=         %SKIP%"

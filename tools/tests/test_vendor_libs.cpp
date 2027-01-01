@@ -110,6 +110,35 @@ TEST_CASE("looksLikeInstall", "[vendor]") {
     CHECK_FALSE(looksLikeInstall(Vendor::Altera, ""));
 }
 
+TEST_CASE("UVVM: detection, libraries and arguments", "[vendor]") {
+    Tree t;
+    t.file("src/UVVM/script/component_list.txt");
+    t.dir("src/UVVM/uvvm_util");
+    t.dir("src/other/script");
+    CHECK(looksLikeInstall(Vendor::Uvvm, t.str("src/UVVM")));
+    CHECK_FALSE(looksLikeInstall(Vendor::Uvvm, t.str("src/other")));
+    CHECK_FALSE(looksLikeInstall(Vendor::Xilinx, t.str("src/UVVM")));
+    const auto found = detectInstalls(Vendor::Uvvm, {t.str("src/UVVM")}, {t.str("src")});
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].fromEnvironment);
+    CHECK(installEnvironmentVariables(Vendor::Uvvm) == std::vector<std::string>{"UVVM_HOME"});
+
+    CHECK(defaultLibraries(Vendor::Uvvm) == std::vector<std::string>{"uvvm"});
+    CHECK(expectedLibraryCount({"uvvm", "uvvm_vip"}) == 27);
+
+    ScriptRequest r;
+    r.vendor = Vendor::Uvvm;
+    r.installDir = "D:/src/UVVM";
+    r.outDir = "o";
+    r.libraries = {"uvvm", "uvvm_vip"};
+    CHECK(buildScriptArgs(r) ==
+          std::vector<std::string>{"--uvvm", "D:/src/UVVM", "--out", "o", "--only", "uvvm,uvvm_vip"});
+
+    for (const Vendor v : {Vendor::Xilinx, Vendor::Altera, Vendor::Uvvm})
+        CHECK(vendorFromKey(vendorKey(v)) == v);
+    CHECK(vendorFromKey("something") == Vendor::Xilinx);
+}
+
 TEST_CASE("buildScriptArgs", "[vendor]") {
     ScriptRequest r;
     r.vendor = Vendor::Altera;

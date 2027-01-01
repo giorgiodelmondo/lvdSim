@@ -1133,6 +1133,8 @@ With **Use these libraries in simulations** ticked, the output folder joins the 
 window gets `-L altera_mf -L lpm ...` for the libraries found there, and the Library dock lists them. You still analyse your own
 design with `vcom -L ...` as usual. The script also writes a `lvdsim.ini` in the output folder mapping the library names.
 
+The vendor **UVVM** compiles the verification library of that name from a folder where you cloned or unpacked it, see [libraries.md](libraries.md#uvvm-and-osvvm).
+
 ### Using the libraries: examples
 
 **altera_mf** (the Altera example; no Quartus files in the repository). Compile the libraries once into a folder, then:

@@ -76,7 +76,7 @@ const std::vector<Option>& optionTable() {
              const QStringList wh = v[0].split('x');
              o.dialogSize = QSize(wh.value(0).toInt(), wh.value(1).toInt());
          }},
-        {"--dialog-vendor", 1, "NAME", Use::Always, "compile-libs: xilinx or altera",
+        {"--dialog-vendor", 1, "NAME", Use::Always, "compile-libs: xilinx, altera or uvvm",
          [](O& o, const V& v) { o.dialogVendor = v[0]; }},
         {"--dialog-install", 1, "DIR", Use::Always, "compile-libs: the installation of the vendor tools",
          [](O& o, const V& v) { o.dialogInstall = v[0]; }},

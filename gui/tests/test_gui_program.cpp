@@ -200,6 +200,8 @@ private slots:
             << 0;
         QTest::newRow("compile libraries of the other vendor")
             << QStringList{"--show-dialog", "compile-libs", "--dialog-vendor", "xilinx"} << 0;
+        QTest::newRow("compile UVVM")
+            << QStringList{"--show-dialog", "compile-libs", "--dialog-vendor", "uvvm"} << 0;
         QTest::newRow("a run that cannot start")
             << QStringList{"--show-dialog",    "compile-libs",   "--dialog-vendor", "xilinx",
                            "--dialog-install", "no/such/folder", "--dialog-out",    "out",

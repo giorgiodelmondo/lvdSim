@@ -181,4 +181,17 @@ rc=$?; [ $rc -eq 0 ] || { cat "$T/run6.txt"; fail "altera_lnsim run returned $rc
 grep -q "skipped (encrypted" "$T/run6.txt" || fail "encrypted altera_lnsim.sv not reported"
 grep -q '^altera_lnsim  *1  *0  *1 ' "$T/run6.txt" || { cat "$T/run6.txt"; fail "altera_lnsim row (1 ok, 0 failed, 1 skipped) missing"; }
 sh "$HERE/compile_libs.sh" --quartus "$T/nowhere" --out "$T/out7" > /dev/null 2>&1; [ $? -eq 2 ] || fail "missing Quartus accepted"
+
+# 8. A made-up UVVM tree: the lists name the components, the libraries and the files
+V="$T/uvvm"; mkdir -p "$V/script" "$T/run8"
+printf 'uvvm_util\r\nbitvis_vip_x\r\n' > "$V/script/component_list.txt"
+for c in uvvm_util bitvis_vip_x; do mkdir -p "$V/$c/script" "$V/$c/src"; printf '# library %s\r\n../src/p.vhd\r\n' $c > "$V/$c/script/compile_order.txt"; done
+echo 'package p is constant k : integer := 7; end package;' > "$V/uvvm_util/src/p.vhd"
+echo 'library uvvm_util; package p is constant k : integer := uvvm_util.p.k + 1; end package;' > "$V/bitvis_vip_x/src/p.vhd"
+sh "$HERE/compile_libs.sh" --uvvm "$V" --out "$T/out8" > "$T/run8.txt" 2>&1 || { cat "$T/run8.txt"; fail "UVVM default run"; }
+grep -q '^uvvm_util  *1  *0  *0 ' "$T/run8.txt" || { cat "$T/run8.txt"; fail "uvvm_util row missing"; }
+! grep -q '^bitvis_vip_x' "$T/run8.txt" || fail "the default of UVVM compiled a component"
+sh "$HERE/compile_libs.sh" --uvvm "$V" --out "$T/out8" --only uvvm,uvvm_vip > "$T/run9.txt" 2>&1 || { cat "$T/run9.txt"; fail "UVVM run with components"; }
+grep -q '^bitvis_vip_x  *1  *0  *0 ' "$T/run9.txt" || { cat "$T/run9.txt"; fail "bitvis_vip_x row missing"; }
+sh "$HERE/compile_libs.sh" --uvvm "$T/nowhere" --out "$T/out9" > /dev/null 2>&1; [ $? -eq 2 ] || fail "missing UVVM accepted"
 echo "PASS: compile_libs.sh ($T)"

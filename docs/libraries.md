@@ -226,9 +226,17 @@ library is mapped to its path without a `lvdsim.ini` entry (an entry of your own
 dialog shows the folders with a Remove button. So after compiling, `vsim work.top` started from the GUI sees `altera_mf`, `lpm`, `unisim` and the others at once; designs still have to be analysed with `vcom -L ...` as usual.
 
 If the script is not found (the GUI looks in `<program dir>/scripts/libs`, `<program dir>/../scripts/libs` and then upwards through the source tree) the dialog says so and Start stays disabled.
-`lvdsim-gui --show-dialog compile-libs [--dialog-vendor altera] [--dialog-run] --screenshot out.png` renders the dialog headless; `--open-menu Tools` adds the open menu to a window screenshot.
+`lvdsim-gui --show-dialog compile-libs [--dialog-vendor altera|uvvm] [--dialog-run] --screenshot out.png` renders the dialog headless; `--open-menu Tools` adds the open menu to a window screenshot.
 Pure parts (detection, argument list, script location, output parsing) are in `tools/src/vendor_libs.*` with Catch2 tests; the dialog has a QTest with a fake script.
 
-## OSVVM and UVVM
+## UVVM and OSVVM
 
-They are not part of this script: see [OSVVM, UVVM and cocotb](verification-libraries.md).
+The scripts and the window compile UVVM too, from a folder where you cloned or unpacked it:
+
+```sh
+scripts/libs/compile_libs.sh --uvvm /path/to/UVVM --out /path/to/libs                          # the base: uvvm_util, uvvm_assertions, uvvm_vvc_framework, bitvis_vip_scoreboard
+scripts/libs/compile_libs.sh --uvvm /path/to/UVVM --out /path/to/libs --only uvvm,uvvm_vip     # and all verification components
+```
+
+`UVVM_HOME` names the folder without `--uvvm`; in the window choose the vendor "UVVM". The names, files and their order are read from the lists in UVVM itself. OSVVM computes
+its lists with Tcl scripts, so it is compiled with those. More on both in [OSVVM, UVVM, VUnit and cocotb](verification-libraries.md).

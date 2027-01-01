@@ -174,6 +174,29 @@ private slots:
         QVERIFY(d.useLibraries());
     }
 
+    void uvvmIsAVendorOfItsOwn() {
+        const QString script = makeScript(base() + "/s_uvvm", 0, false);
+        CompileLibsDialog d(config("uvvm", script));
+        d.setVendor(Vendor::Uvvm);
+        QCOMPARE(int(d.vendor()), int(Vendor::Uvvm));
+        QCOMPARE(d.selectedLibraries(), QStringList{"uvvm"});
+        d.setInstallDir(base());
+        d.setOutputDir(base() + "/out uvvm");
+        QVERIFY(!d.start());
+        QVERIFY(d.summaryLabel()->text().contains("does not look like UVVM"));
+
+        const QString uvvm = base() + "/src/UVVM";
+        QVERIFY(QDir().mkpath(uvvm + "/script") && QDir().mkpath(uvvm + "/uvvm_util"));
+        QFile list(uvvm + "/script/component_list.txt");
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.close();
+        d.setInstallDir(uvvm);
+        QVERIFY(d.commandText().contains("--uvvm"));
+        QVERIFY(d.start());
+        QVERIFY(d.waitUntilFinished());
+        QCOMPARE(d.lastExitCode(), 0);
+    }
+
     void commandLineConstruction() {
         const QString script = makeScript(base() + "/with space", 0, false);
         CompileLibsDialog d(config("cmd", script));
