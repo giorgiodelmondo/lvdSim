@@ -69,7 +69,7 @@ value, carry on. Changed the testbench? Recompile and restart: your rows are sti
 |---|---|
 | **Windows** | run the `-setup.exe`, or unzip the `-portable.zip` and add its folder to `PATH`. The files are not signed yet: if Windows shows a warning, choose *More info*, then *Run anyway* |
 | **Linux** | `sh lvdsim-<version>-linux-x86_64.run` (installs into your home, no root; [options](docs/packaging.md#linux)) |
-| **macOS** (preview) | no download yet; [built and tested by a workflow](docs/building-macos.md) on Apple silicon, not yet used by hand on a Mac |
+| **macOS** (preview) | Apple silicon, macOS 15 or newer: open the `-macos-arm64.dmg` and copy `lvdsim.app` to *Applications*. It is not signed by Apple: after the first attempt to start it, choose *Open Anyway* in *System Settings > Privacy & Security*. [Built and tested by a workflow](docs/building-macos.md), not yet used by hand on a Mac |
 
 **2. Run the example** in the animation above. Copy the `examples` folder to a place where you can write, then:
 
